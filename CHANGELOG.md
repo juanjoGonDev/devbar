@@ -31,6 +31,14 @@ Todas las novedades relevantes de DevBar. El formato sigue
 - **Apagar o cerrar sesión pasa por el mismo cierre ordenado** que salir de
   DevBar o actualizar, y al salir se cancelan las descargas de actualización
   en curso.
+## [0.16.1] - 2026-11-28
+
+### Seguridad
+
+- **Vulnerabilidad corregida en `minimatch`**, que usan las herramientas de
+  empaquetado (electron-builder) y de lint. No forma parte de la app, así que
+  en DevBar no cambia nada; con esto el proyecto se queda sin alertas de
+  seguridad abiertas.
 
 ## [0.16.0] - 2026-11-28
 
