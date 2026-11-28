@@ -351,6 +351,23 @@ describe('src/main/install-schedule.ts', () => {
     });
   });
 
+  it('keeps the schedule when the quit closes the modal it was asking in', async () => {
+    let close: (answer: ConfirmAnswer) => void = () => undefined;
+    const h = harness({
+      pending: new Promise((resolve) => {
+        close = resolve;
+      }),
+    });
+    h.schedule.schedule('1.3.0', at(28, 22).getTime());
+    h.fire(at(29, 8)); // missed: the modal asks
+    const answered = h.schedule.confirm('1.3.0');
+    h.schedule.stop();
+    close({ decision: 'cancel' }); // the quit closed it
+    await expect(answered).resolves.toBeNull();
+    expect(h.stored()?.version).toBe('1.3.0');
+    expect(h.armed()).toEqual([]);
+  });
+
   it('stops for the quit: no timer, no rearm on wake, record kept', () => {
     const h = harness();
     h.schedule.schedule('1.3.0', at(28, 22).getTime());

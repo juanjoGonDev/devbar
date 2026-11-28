@@ -224,6 +224,9 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
      */
     async confirm(version: string): Promise<{ resume: boolean } | null> {
       const answer = await deps.confirmInstall(version);
+      // The quit closed the modal: nobody answered, and the schedule waits
+      // for the next launch untouched.
+      if (stopped) return null;
       if (answer.decision === 'later')
         schedule(version, answer.at, answer.resume);
       // «Ahora no» to the very install a due schedule was waiting to run (or
