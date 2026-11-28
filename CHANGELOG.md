@@ -3,6 +3,15 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.16.2] - 2026-11-28
+
+### Cambiado
+
+- **El proyecto usa pnpm 12.** Su configuración (versiones exactas, espera de
+  3 días antes de instalar una versión nueva, parches de seguridad de
+  dependencias) pasa a `pnpm-workspace.yaml`, que es donde pnpm la lee desde la
+  versión 11. En la app no cambia nada; para compilar DevBar hace falta pnpm 12.
+
 ## [0.16.1] - 2026-11-28
 
 ### Seguridad

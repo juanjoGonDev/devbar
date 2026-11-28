@@ -69,13 +69,16 @@ pnpm run fetch-electron   # one-time: downloads the Electron binary for `pnpm st
 pnpm start
 ```
 
-> Requires pnpm ≥ 10.16 and Node 22.22.2+, 24.15.0+ or 26+ (enforced via
-> `engine-strict`; jsdom sets that range)
+> Requires pnpm 12 and Node 22.22.2+, 24.15.0+ or 26+ (enforced via
+> `engineStrict`; jsdom sets that range)
 > on macOS, Windows and Linux — no bash needed (the dev build runs in Node).
-> Use the pnpm pinned in `package.json` (`pnpm@10.32.1`), e.g. via corepack
-> (`corepack enable`) — other pnpm versions can flag the lockfile as out of
-> sync. After a `git pull` that changes dependencies, run `pnpm install`
-> again before building.
+> Use the pnpm pinned in `package.json` (`pnpm@12.23.0`), e.g.
+> `npm install -g pnpm@12.23.0`: a pnpm 10 install cannot switch to it, and
+> other pnpm versions can flag the lockfile as out of sync. pnpm's settings
+> (supply-chain cooldown, security overrides, allowed build scripts, the
+> hoisted `node_modules`) live in `pnpm-workspace.yaml`; pnpm 11+ reads none
+> from `package.json` or `.npmrc`. After a `git pull` that changes
+> dependencies, run `pnpm install` again before building.
 > Electron 42 no longer ships a postinstall, so `pnpm start` (dev mode)
 > needs `fetch-electron` once. Packaging (`pnpm run pack`) downloads its
 > own Electron and does not need this step.
