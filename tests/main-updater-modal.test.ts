@@ -172,6 +172,49 @@ describe('src/main/updater.ts — install modal', () => {
     }
   });
 
+  it('recovers a scheduled install at launch with automatic updates off', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness({ autoUpdate: () => false });
+    const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    h.setScheduled({ version: '1.3.0', at, resume: true });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() =>
+      expect(h.updater.status().phase.state).toBe('ready-to-install'),
+    );
+    expect(h.updater.staged()?.version).toBe('1.3.0');
+    expect(h.asked).toEqual([]); // held by its schedule, armed again
+    expect(h.scheduled()).toEqual({ version: '1.3.0', at, resume: true });
+    h.updater.cancelScheduledInstall();
+    log.mockRestore();
+  });
+
+  it('leaves a newer release alone with automatic updates off, dropping the old schedule', async () => {
+    const h = harness({ autoUpdate: () => false });
+    h.setScheduled({
+      version: '1.2.5',
+      at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      resume: true,
+    });
+    await h.updater.runUpdateCheck();
+    expect(h.calls).not.toContain('download');
+    expect(h.updater.available()).toBeNull();
+    expect(h.scheduled()).toBeNull();
+    expect(h.banners).toEqual([]);
+  });
+
+  it('checks nothing with automatic updates off and nothing scheduled', async () => {
+    let checks = 0;
+    const h = harness({
+      autoUpdate: () => false,
+      checkForUpdate: () => {
+        checks += 1;
+        return Promise.resolve(update);
+      },
+    });
+    await h.updater.runUpdateCheck();
+    expect(checks).toBe(0);
+  });
+
   it('asks about a newer version, dropping the schedule of the older one', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();

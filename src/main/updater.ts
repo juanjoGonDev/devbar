@@ -401,7 +401,12 @@ export function createUpdater(injected: UpdaterDeps): Updater {
      * is reported as such — never as "up to date".
      */
     async runUpdateCheck({ manual = false } = {}) {
-      if (!manual && !deps.autoUpdate()) return status();
+      // With automatic updates off, an install the user scheduled is still
+      // theirs: the check runs only to stage that version again (a restart
+      // forgot the staged copy), never to discover another one.
+      const automatic = manual || deps.autoUpdate();
+      const scheduled = schedule.current()?.version ?? null;
+      if (!automatic && scheduled === null) return status();
       if (manual && isSettledPhase(phase.get()))
         phase.set({ state: 'checking' });
       let found: AvailableUpdate | null;
@@ -419,6 +424,10 @@ export function createUpdater(injected: UpdaterDeps): Updater {
         return status();
       }
       lastUpdateCheckAt = new Date().toISOString();
+      if (!automatic && found?.version !== scheduled) {
+        schedule.cancel(); // that release is no longer the one on offer
+        return status();
+      }
       // A simulated update owns the slot until the dev panel releases it, and
       // the install modal owns it while it waits (a phone installs that one);
       // a newer release is picked up by the next check.
@@ -443,7 +452,8 @@ export function createUpdater(injected: UpdaterDeps): Updater {
         // the download is on disk — one notice ("reinicia") beats two.
         if (deps.stageableAsset(found, deps.installedAppPath())) {
           // The switch may have gone off while the check was in flight.
-          if (manual || deps.autoUpdate()) void stageUpdate(found, manual);
+          if (manual || deps.autoUpdate() || found.version === scheduled)
+            void stageUpdate(found, manual);
         } else notifyUpdateAvailable(found, manual);
       }
       broadcastStatus();
