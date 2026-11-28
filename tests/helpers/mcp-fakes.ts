@@ -24,6 +24,7 @@ import { createClientStore } from '../../src/main/mcp/client-store.js';
 import { createConfirmDesk } from '../../src/main/mcp/confirm-desk.js';
 import { createConfigChanges } from '../../src/main/mcp/config-changes.js';
 import type { McpRuntime } from '../../src/main/mcp/runtime.js';
+import { createTemporaryItems } from '../../src/main/mcp/temporary-items.js';
 import { fakeConfigPort, type FakeConfigPort } from './mcp-config-fakes.js';
 import { createSession, type Session } from '../../src/main/mcp/session.js';
 import type { ToolDef } from '../../src/main/mcp/tools/tool-kit.js';
@@ -201,6 +202,8 @@ export interface McpHarness {
   timers: { fn: () => void; ms: number }[];
   firstApprovals: Set<string>;
   port: FakeConfigPort;
+  /** What the temporary-items list last wrote, as JSON. */
+  temporaryFile: { content: string | null };
   /** Approves the connected client with these scopes. */
   approve(scopes?: Partial<McpScopes>): void;
   close(): Promise<void>;
@@ -252,13 +255,23 @@ export async function mcpHarness(
   });
   const firstApprovals = new Set<string>();
   const port = fakeConfigPort(runtime);
+  const changes = createConfigChanges(port);
+  const temporaryFile = { content: null as string | null };
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   const session = createSession(serverSide, {
     clients,
     audit,
     desk,
     runtime,
-    changes: createConfigChanges(port),
+    changes,
+    temporary: createTemporaryItems({
+      load: () => temporaryFile.content,
+      save: (content) => {
+        temporaryFile.content = content;
+      },
+      changes,
+      audit,
+    }),
     tools,
     version: '0.12.0',
     firstApprovals,
@@ -285,6 +298,7 @@ export async function mcpHarness(
     timers,
     firstApprovals,
     port,
+    temporaryFile,
     approve: (scopes) => {
       const id = clients.list()[0]?.id;
       if (!id) throw new Error('no client identified yet');

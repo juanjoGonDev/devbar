@@ -18,6 +18,7 @@ import type {
 import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
+import type { TemporarySlice } from '../temporary-items.js';
 
 /**
  * What every MCP tool of DevBar is made of: its scope (the permission that
@@ -88,6 +89,8 @@ export interface ToolContext {
   lastUndo(): McpAuditEntry | null;
   /** Its undo was used: the audit entry stops offering it. */
   retireUndo(entryId: string): void;
+  /** Created as temporary: removed when this session ends. */
+  markTemporary(slice: TemporarySlice): void;
 }
 
 export interface ToolDef<S extends Shape = Shape> {

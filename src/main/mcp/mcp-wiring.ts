@@ -80,7 +80,7 @@ const timers = {
 /** What a local endpoint is built from. */
 export type McpCore = Omit<McpParts, 'control'>;
 
-/** The app's MCP folder (socket, token, audit, backups). */
+/** The app's MCP folder (socket, token, audit, backups, temporary items). */
 function mcpHome(appHomeDir: string): string {
   return path.join(appHomeDir, 'mcp');
 }

@@ -8,6 +8,7 @@ import { importDiff } from '../import-diff.js';
 import { applyChange, given, handlerError } from './config-apply.js';
 import {
   reason,
+  temporary,
   WORKFLOW_INPUT,
   type GraphInput,
   type TriggerInput,
@@ -102,7 +103,13 @@ function workflowRaw(
   args: Record<string, unknown>,
   before: Workflow | null,
 ): Record<string, unknown> {
-  const fields = given(args, ['workflow', 'reason', 'trigger', 'graph']);
+  const fields = given(args, [
+    'workflow',
+    'reason',
+    'trigger',
+    'graph',
+    'temporary',
+  ]);
   return {
     ...(before ?? {
       trigger: { kind: 'manual', confirm: false },
@@ -138,7 +145,12 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     title: 'Create a workflow',
     description:
       'Create a workflow: a graph of pre-scripts (blocks; a block with several runs them in parallel) with a trigger — manual (default), startup, or schedule.',
-    input: { ...WORKFLOW_INPUT, name: z.string().min(1).max(200), reason },
+    input: {
+      ...WORKFLOW_INPUT,
+      name: z.string().min(1).max(200),
+      reason,
+      temporary,
+    },
     annotations: WRITES,
     run: (args, ctx) => {
       const after = validated(ctx, workflowRaw(ctx, args, null));
@@ -149,6 +161,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
         change: diffEntity(workflowFields(scriptNamer(ctx)), null, after),
         reason: args.reason,
         slice: { kind: 'workflow', id: after.id },
+        temporary: args.temporary,
         write: saveWorkflow(ctx, after),
         data: () => ({ id: after.id }),
       });

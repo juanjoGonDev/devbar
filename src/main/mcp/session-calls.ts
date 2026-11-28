@@ -68,6 +68,7 @@ export interface Calls {
 export function createCalls(
   deps: SessionDeps,
   current: () => McpClient | null,
+  sessionId: string,
 ): Calls {
   const allowed = isAllowed;
   const contextFor = (
@@ -160,6 +161,14 @@ export function createCalls(
       lastUndo: () => deps.audit.latestUndoable(client.id),
       retireUndo: (entryId) => {
         deps.audit.update(entryId, { undoToken: undefined });
+      },
+      markTemporary: (slice) => {
+        deps.temporary.add({
+          slice,
+          session: sessionId,
+          clientId: client.id,
+          clientName: client.name,
+        });
       },
     };
   };

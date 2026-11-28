@@ -12,6 +12,13 @@ export const reason = z
   .optional()
   .describe('Why, in a few words: shown to the user next to the diff.');
 
+export const temporary = z
+  .boolean()
+  .optional()
+  .describe(
+    'true for a throwaway/experimental item: DevBar removes it (a group with everything in it) when this MCP session ends, so never delete it yourself. Kept if a non-temporary workflow still uses it.',
+  );
+
 const env = z
   .union([
     z.record(z.string(), z.string()),

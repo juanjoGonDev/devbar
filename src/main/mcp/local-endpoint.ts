@@ -1,21 +1,25 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import type { ConfigChanges } from './config-changes.js';
 import type { McpEndpoint } from './mcp-control.js';
 import type { McpCore } from './mcp-wiring.js';
 import type { McpRuntime } from './runtime.js';
 import { createSession, type Session } from './session.js';
 import { createSocketEndpoint } from './socket-endpoint.js';
+import { createTemporaryItems } from './temporary-items.js';
 import { MCP_TOOLS } from './tools/catalog.js';
 
 /**
  * The local endpoint over the real network stack and disk: a Unix socket or
  * named pipe (src/main/mcp/socket-endpoint.ts) with one MCP session per
- * assistant connection, all of them closed when the switch goes off.
+ * assistant connection, all of them closed when the switch goes off. The
+ * temporary items a crash left behind are removed before it listens again.
  */
 
 const OWNER_ONLY_FILE = 0o600;
+const TEMPORARY_FILE = 'temporary.json';
 
 const timers = {
   setTimer: (fn: () => void, ms: number): unknown => setTimeout(fn, ms),
@@ -31,6 +35,20 @@ export function localEndpoint(
 ): McpEndpoint {
   const firstApprovals = new Set<string>();
   const sessions = new Set<Session>();
+  const temporaryPath = path.join(core.home, TEMPORARY_FILE);
+  const temporary = createTemporaryItems({
+    load: () => {
+      try {
+        return fs.readFileSync(temporaryPath, 'utf8');
+      } catch {
+        return null;
+      }
+    },
+    save: (content) =>
+      fs.writeFileSync(temporaryPath, content, { mode: OWNER_ONLY_FILE }),
+    changes: core.changes,
+    audit: core.audit,
+  });
   const endpoint = createSocketEndpoint({
     home: core.home,
     platform: process.platform,
@@ -54,6 +72,7 @@ export function localEndpoint(
       const session = createSession(transport, {
         ...core,
         runtime,
+        temporary,
         tools: MCP_TOOLS,
         version,
         firstApprovals,
@@ -70,6 +89,11 @@ export function localEndpoint(
   });
   return {
     ...endpoint,
+    start: async () => {
+      // No session is open yet: whatever is still listed outlived its own.
+      await temporary.sweep();
+      await endpoint.start();
+    },
     stop: async () => {
       // An open session would otherwise keep answering until it hangs up.
       await Promise.all([...sessions].map((session) => session.close()));

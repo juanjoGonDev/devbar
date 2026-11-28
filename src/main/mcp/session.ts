@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   McpServer,
   type RegisteredTool,
@@ -11,6 +12,7 @@ import type { ConfirmDesk } from './confirm-desk.js';
 import type { McpRuntime } from './runtime.js';
 import { createCalls, isAllowed, text } from './session-calls.js';
 import { registerResources } from './session-resources.js';
+import type { TemporaryItems } from './temporary-items.js';
 import type { ToolDef } from './tools/tool-kit.js';
 
 /**
@@ -31,6 +33,8 @@ export interface SessionDeps {
   desk: ConfirmDesk;
   runtime: McpRuntime;
   changes: ConfigChanges;
+  /** What this session creates as temporary, removed when it closes. */
+  temporary: TemporaryItems;
   tools: readonly ToolDef[];
   version: string;
   /** «Ask the first time» answers, shared by every session of the app. */
@@ -46,7 +50,7 @@ export interface Session {
 }
 
 const PENDING_TOOL = 'devbar_access';
-const INSTRUCTIONS = `DevBar is a menu-bar launcher for local development services. A group is a project folder with commands (long-running services such as dev servers), actions (one-off tasks such as a build) and pre-scripts (steps that workflows run). Wherever a tool asks for a group, command, action, pre-script or workflow, its id or its name is accepted. The user grants this client its permissions in DevBar › Settings › MCP; some calls wait until the user confirms them in DevBar, and are rejected when nobody answers within 60 seconds. Configuration changes show the user a diff to approve, unless the user allowed this client to skip it, and can always be undone (undo_last_change).`;
+const INSTRUCTIONS = `DevBar is a menu-bar launcher for local development services. A group is a project folder with commands (long-running services such as dev servers), actions (one-off tasks such as a build) and pre-scripts (steps that workflows run). Wherever a tool asks for a group, command, action, pre-script or workflow, its id or its name is accepted. The user grants this client its permissions in DevBar › Settings › MCP; some calls wait until the user confirms them in DevBar, and are rejected when nobody answers within 60 seconds. Configuration changes show the user a diff to approve, unless the user allowed this client to skip it, and can always be undone (undo_last_change). For throwaway or experimental items pass \`temporary: true\` to the create_* tools: DevBar removes them when this session ends, so never leave non-temporary scratch items behind and never delete temporary ones yourself.`;
 
 function pendingText(client: McpClient | null): string {
   if (client?.status === 'revoked')
@@ -73,7 +77,8 @@ export function createSession(
     clientId === null ? null : deps.clients.get(clientId);
   const allowed = isAllowed;
 
-  const { call, contextFor } = createCalls(deps, current);
+  const sessionId = randomUUID();
+  const { call, contextFor } = createCalls(deps, current, sessionId);
 
   // ── Tools ─────────────────────────────────────────────────────────────
 
@@ -158,6 +163,7 @@ export function createSession(
     stopFollowing();
     stopListening();
     await server.close();
+    await deps.temporary.sweep(sessionId);
   };
   server.server.onclose = () => void close();
   void server.connect(transport);

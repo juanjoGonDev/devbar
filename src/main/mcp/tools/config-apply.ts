@@ -21,6 +21,8 @@ export interface ChangeRequest {
   change: EntityDiff;
   reason?: string | undefined;
   slice: UndoSlice;
+  /** Created with `temporary: true`: DevBar removes it when the session ends. */
+  temporary?: boolean | undefined;
   /** Runs once confirmed; answers an error to report, or null. */
   write(): Promise<string | null>;
   /** What the assistant reads back on success. */
@@ -47,6 +49,8 @@ export async function applyChange(
   const undoToken = ctx.changes.backup(request.slice);
   const error = await request.write();
   if (error) throw new ToolError(error, 'error', request.target);
+  if (request.temporary && request.slice.kind !== 'all')
+    ctx.markTemporary(request.slice);
   return {
     data: {
       ok: true,
