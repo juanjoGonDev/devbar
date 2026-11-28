@@ -363,7 +363,8 @@ const REDACTIONS: [RegExp, string][] = [
 /**
  * `home` (the machine's own home dir) wherever it appears, as written, with
  * the other separator or with doubled ones (JSON) — case-insensitively for
- * a Windows drive path.
+ * a Windows drive path. Only whole: home `/Users/jo` leaves `/Users/john`
+ * to the generic rules instead of turning it into `~hn`.
  */
 function redactHome(text: string, home: string | undefined): string {
   if (!home || home.length < 3) return text;
@@ -373,7 +374,10 @@ function redactHome(text: string, home: string | undefined): string {
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
     .join('[\\\\/]+');
   const flags = /^[A-Za-z]:/u.test(home) ? 'giu' : 'gu';
-  return text.replace(new RegExp(pattern, flags), '~');
+  return text.replace(
+    new RegExp(`${pattern}(?![\\p{L}\\p{N}._-])`, flags),
+    '~',
+  );
 }
 
 /** Home paths and known secret shapes out of a text about to leave. */

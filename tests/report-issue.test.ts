@@ -428,6 +428,16 @@ describe('secret redaction at the export boundary', () => {
     expect(redactSecrets(log)).toBe(log);
   });
 
+  it('replaces the home dir only whole, never the start of a longer name', () => {
+    const text = redactSecrets(
+      'open /Users/jo/app and /Users/john/app',
+      '/Users/jo',
+    );
+    expect(text).toContain('open ~/app');
+    expect(text).not.toContain('~hn');
+    expect(text).not.toContain('john');
+  });
+
   it('leaves ordinary log lines untouched', () => {
     const log = '12:00 start pnpm -v\nexit 0\nreintentando servicio web';
     const report = prepareIssueReport(ctx, log);
