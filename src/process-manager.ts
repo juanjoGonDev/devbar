@@ -11,6 +11,7 @@ import {
   buildSpawnArgs,
   forceKillTrees,
   killGroup,
+  releaseSoftKill,
   resolveSpawnEnv,
   serviceSpawnOptions,
 } from './process/spawn.js';
@@ -439,7 +440,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         // while the child is still alive, so its later exit may run
         // against a replaced state and never delete it — a stale entry
         // could then match a reused pid.
-        if (child.pid != null) this.killRequested.delete(child.pid);
+        if (child.pid != null) {
+          this.killRequested.delete(child.pid);
+          releaseSoftKill(child.pid); // its Ctrl+C helper has no more to do
+        }
         for (const timer of timers) clearTimeout(timer);
         if (!ok) {
           // Failed stop (kill error or the 6.5 s give-up): the child may

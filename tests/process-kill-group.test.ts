@@ -26,6 +26,14 @@ const mocks = vi.hoisted(() => ({
   throwOnExecFile: false,
   /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
   throwOnFile: null as string | null,
+  /** Every process `execFile` launched, to see what was killed. */
+  helpers: [] as Array<{
+    file: string;
+    timeout: number | undefined;
+    killed: boolean;
+    exitCode: number | null;
+    kill: () => boolean;
+  }>,
   /** What the next `spawnSync` calls return, in order (then success). */
   syncResults: [] as SyncResult[],
   syncCalls: [] as Array<{
@@ -48,7 +56,7 @@ vi.mock('node:child_process', () => ({
   execFile: (
     file: string,
     args: readonly string[],
-    _options: unknown,
+    options: { timeout?: number },
     callback: (error: Error | null) => void,
   ) => {
     if (mocks.throwOnExecFile) throw new Error('spawn taskkill ENOENT');
@@ -60,7 +68,18 @@ vi.mock('node:child_process', () => ({
       throw new Error('spawn taskkill EMFILE');
     mocks.execFileCalls.push({ file, args });
     mocks.lastCallback = callback;
-    return {};
+    const helper = {
+      file,
+      timeout: options.timeout,
+      killed: false,
+      exitCode: null as number | null,
+      kill: () => {
+        helper.killed = true;
+        return true;
+      },
+    };
+    mocks.helpers.push(helper);
+    return helper;
   },
   spawn: () => {
     throw new Error('this suite never spawns');
@@ -101,6 +120,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.throwOnFile = null;
     mocks.syncCalls.length = 0;
     mocks.syncResults.length = 0;
+    mocks.helpers.length = 0;
   });
 
   describe('nothing to signal', () => {
@@ -225,6 +245,21 @@ describe('src/process/spawn.ts — killGroup', () => {
         args: ['/pid', '4242', '/T'],
       });
       expect(mocks.execFileCalls).toHaveLength(2);
+    });
+
+    it('ends the Ctrl+C helper with the stop, well inside the grace period', async () => {
+      sharedConsole(false);
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
+      const helper = mocks.helpers.find((h) => h.file === 'powershell.exe');
+      // Below stop()'s 5 s escalation: it never outlives the forced kill.
+      expect(helper?.timeout).toBeLessThan(5_000);
+      spawnModule.releaseSoftKill(4242);
+      expect(helper?.killed).toBe(true);
+      // Released once: a second call is a no-op.
+      expect(() => spawnModule.releaseSoftKill(4242)).not.toThrow();
     });
 
     it('never sends Ctrl+C to a console the service shares with DevBar', async () => {

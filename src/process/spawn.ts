@@ -243,13 +243,16 @@ function softKillTree(pid: number): Error | null {
     // Ctrl+C only for a service with a console of its own (a GUI-launched
     // DevBar hides each one's): one started from a terminal shares DevBar's,
     // where the event would also hit DevBar and the terminal itself.
-    if (serviceSpawnOptions().windowsHide)
-      execFile(
+    if (serviceSpawnOptions().windowsHide) {
+      const helper = execFile(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
-        { windowsHide: true, timeout: 10_000 },
-        () => undefined,
+        // Under stop()'s 5 s escalation: never alive past the forced kill.
+        { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
+        () => softKillHelpers.delete(pid),
       );
+      softKillHelpers.set(pid, helper);
+    }
     execFile(
       'taskkill',
       ['/pid', String(pid), '/T'],
@@ -260,6 +263,21 @@ function softKillTree(pid: number): Error | null {
   } catch {
     return forceKillTree(pid);
   }
+}
+
+/** How long the Ctrl+C helper may run: less than stop()'s 5 s grace. */
+const CTRL_C_HELPER_TIMEOUT_MS = 4_000;
+
+/** The Ctrl+C helper of each service being stopped, by service pid. */
+const softKillHelpers = new Map<number, { kill: () => boolean }>();
+
+/**
+ * The stop of `pid` settled: a Ctrl+C helper still running (PowerShell is
+ * slow to start) has nothing left to do, and must not outlive it.
+ */
+export function releaseSoftKill(pid: number): void {
+  softKillHelpers.get(pid)?.kill();
+  softKillHelpers.delete(pid);
 }
 
 /**
