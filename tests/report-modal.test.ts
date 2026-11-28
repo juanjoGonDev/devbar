@@ -101,6 +101,16 @@ describe('renderer/report-modal.ts', () => {
     expect(win.callCount('copyReport')).toBe(1);
   });
 
+  it('holds the GitHub button until it knows whether gh will be used', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    expect(github?.disabled).toBe(true);
+    await win.settle('reportGhAvailable', true);
+    expect(github?.disabled).toBe(false);
+    expect(github?.textContent).toContain('Crear issue con gh');
+  });
+
   it('keeps the browser flow when gh cannot create the issue', async () => {
     const opened = await openReport();
     win = opened.win;
@@ -183,6 +193,7 @@ describe('renderer/report-modal.ts', () => {
     document
       .getElementById('report-issue')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await win.settleNewest('reportGhAvailable', true);
     expect(github?.disabled).toBe(false);
   });
 

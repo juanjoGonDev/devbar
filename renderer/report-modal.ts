@@ -127,11 +127,18 @@ function showGitHubPath(dlg: HTMLDialogElement, gh: boolean): void {
 async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++ghGeneration;
   showGitHubPath(dlg, false);
+  // Held until the answer is in: the label must not change to «Crear issue
+  // con gh» under a pointer already on its way to click it.
+  const button = dlg.querySelector<HTMLButtonElement>('[data-github]');
+  if (button) button.disabled = true;
   try {
     const gh = await window.api.reportGhAvailable();
     if (generation === ghGeneration) showGitHubPath(dlg, gh);
   } catch {
     // No answer: the browser flow, which never publishes on its own.
+  } finally {
+    if (button && generation === ghGeneration)
+      button.disabled = publishing || issueCreated;
   }
 }
 
