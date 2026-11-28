@@ -148,6 +148,15 @@ describe('renderer/config/updates-pane.ts', () => {
       expect(win.callCount('cancelScheduledInstall')).toBe(1);
     });
 
+    it('names what its cancel button cancels', async () => {
+      win = await openConfigWindow();
+      const cancel = button('cancel-scheduled-install');
+      expect(cancel.getAttribute('aria-label')).toBe(
+        'Cancelar la instalación programada',
+      );
+      expect(tipOf(cancel)).toBe('Cancelar la instalación programada');
+    });
+
     it('hides the cancel button with nothing scheduled', async () => {
       win = await openConfigWindow();
       await win.settle('getUpdateStatus', staged('9.9.9'));

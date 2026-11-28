@@ -247,6 +247,18 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(choice('tonight').textContent).toContain('Esta noche');
     });
 
+    it('moves the focus into the choices, and back to «Posponer…»', async () => {
+      await openInstall();
+      byId('pc-btn-later').click();
+      expect(document.activeElement).toBe(choice('hour'));
+      choice('tomorrow').click();
+      byId('pc-btn-back').click();
+      expect(document.activeElement).toBe(byId('pc-btn-later'));
+      byId('pc-btn-later').click();
+      // The checked choice is the one to land on.
+      expect(document.activeElement).toBe(choice('tomorrow'));
+    });
+
     it('asks for a time before scheduling', async () => {
       const gate = await openInstall();
       byId('pc-btn-later').click();

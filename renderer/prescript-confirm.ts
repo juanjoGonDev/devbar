@@ -155,7 +155,11 @@ const choices = Array.from(
 function showPostpone(open: boolean): void {
   byId('pc-ask', HTMLElement).hidden = open;
   byId('pc-postpone', HTMLElement).hidden = !open;
-  if (!open) return;
+  if (!open) {
+    // Back where the user left: on «Posponer…».
+    byId('pc-btn-later', HTMLButtonElement).focus();
+    return;
+  }
   const now = new Date();
   for (const button of choices) {
     const time = button.querySelector('[data-postpone-time]');
@@ -167,6 +171,8 @@ function showPostpone(open: boolean): void {
       label.textContent =
         at.getDate() === now.getDate() ? 'Esta noche' : 'Mañana por la noche';
   }
+  // Into the group, on its tab stop: the checked choice, or the first.
+  (choices.find((b) => b.tabIndex === 0) ?? choices[0])?.focus();
 }
 
 /** `fromArrow`: keyboard navigation keeps the focus on the radio itself. */
