@@ -63,13 +63,8 @@ async function init(): Promise<void> {
       context.confirmLabel;
   if (context.cancelLabel)
     byId('pc-btn-cancel', HTMLButtonElement).textContent = context.cancelLabel;
-  // A third answer (installing an update later): shown only when offered,
-  // with «Ahora no» stepping back to a quiet button beside it.
+  // A third answer (installing an update later): shown only when offered.
   byId('pc-btn-later', HTMLButtonElement).hidden = context.postpone !== true;
-  byId('pc-btn-cancel', HTMLButtonElement).classList.toggle(
-    'pc-quiet',
-    context.postpone === true,
-  );
   if (context.secs != null) {
     const button = byId(
       context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',

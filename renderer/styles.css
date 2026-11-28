@@ -5201,7 +5201,8 @@ body.prescript-confirm {
   letter-spacing: 0.02em;
   color: var(--muted);
 }
-.prescript-confirm #pc-title {
+.prescript-confirm #pc-title,
+.prescript-confirm #pc-postpone-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -5255,19 +5256,14 @@ body.prescript-confirm {
   background: var(--error);
   color: #fff;
 }
-/* An update install: «Reiniciar e instalar» on its own row, then
-   «Posponer…» (secondary) beside a quiet «Ahora no». */
+/* An update install: «Reiniciar e instalar» (green) on its own row, then
+   «Posponer…» (blue) beside «Ahora no» (red). */
 #pc-ask .pc-buttons:has(.pc-later:not([hidden])) .pc-confirm {
   flex-basis: 100%;
 }
 .prescript-confirm .pc-later {
-  background: var(--btn-bg);
-  color: inherit;
-  box-shadow: var(--btn-shadow);
-}
-.prescript-confirm .pc-quiet {
-  background: transparent;
-  color: var(--muted);
+  background: var(--accent);
+  color: #fff;
 }
 .prescript-confirm .pc-btn[hidden],
 .prescript-confirm .pc-card[hidden] {
