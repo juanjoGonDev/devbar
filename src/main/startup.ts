@@ -183,16 +183,24 @@ export function createStartup(deps: StartupDeps): Startup {
       const decision = deps.consumeSnapshot(canResume);
       const processes = [...decision.resume, ...decision.actions];
       // No window may exist yet (tray app) — then a toast is a harmless no-op.
-      const report = (label: string, done: number, total: number): void => {
+      // «Restaurados: 2 servicios y 1 acción», or «Restaurados 1 de 2
+      // servicios» as an error when not everything came back.
+      const report = (
+        done: number,
+        counts: Array<[number, string, string]>,
+        [one, many]: [string, string],
+      ): void => {
+        const total = counts.reduce((sum, [n]) => sum + n, 0);
+        const what = counts
+          .filter(([n]) => n > 0)
+          .map(([n, single, plural]) => `${n} ${n === 1 ? single : plural}`)
+          .join(' y ');
         console.log(
-          `[resume] ${label}: ${done}/${total} (reason: ${decision.reason})`,
+          `[resume] ${many}: ${done}/${total} (reason: ${decision.reason})`,
         );
-        deps.broadcastToast(
-          'ok',
-          done === total
-            ? `${label}: ${done}`
-            : `${label}: ${done} de ${total}`,
-        );
+        if (done === total)
+          deps.broadcastToast('ok', `${total === 1 ? one : many}: ${what}`);
+        else deps.broadcastToast('error', `${many} ${done} de ${what}`);
       };
       if (processes.length > 0) {
         let started = 0;
@@ -202,10 +210,14 @@ export function createStartup(deps: StartupDeps): Startup {
           else
             console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
         }
-        const label = decision.actions.length
-          ? 'Restaurado'
-          : 'Servicios restaurados';
-        report(label, started, processes.length);
+        report(
+          started,
+          [
+            [decision.resume.length, 'servicio', 'servicios'],
+            [decision.actions.length, 'acción', 'acciones'],
+          ],
+          ['Restaurado', 'Restaurados'],
+        );
       }
       if (decision.workflows.length === 0) return;
       // A workflow runs again from its start, as at boot (no manual confirm),
@@ -217,7 +229,11 @@ export function createStartup(deps: StartupDeps): Startup {
         else console.warn(`[resume] ${id}: ${res.error ?? 'run failed'}`);
       });
       void Promise.all(runs).then(() =>
-        report('Workflows relanzados', succeeded, decision.workflows.length),
+        report(
+          succeeded,
+          [[decision.workflows.length, 'workflow', 'workflows']],
+          ['Relanzado', 'Relanzados'],
+        ),
       );
     },
 

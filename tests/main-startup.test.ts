@@ -120,7 +120,7 @@ describe('src/main/startup.ts', () => {
       h.startup.resumeSavedServices();
       expect(h.started).toEqual(['cmd:g1:web']);
       expect(h.toasts).toEqual([
-        { kind: 'ok', message: 'Servicios restaurados: 1' },
+        { kind: 'ok', message: 'Restaurado: 1 servicio' },
       ]);
       log.mockRestore();
     });
@@ -144,7 +144,10 @@ describe('src/main/startup.ts', () => {
         },
       });
       h.startup.resumeSavedServices();
-      expect(h.toasts[0]?.message).toBe('Servicios restaurados: 1 de 2');
+      expect(h.toasts[0]).toEqual({
+        kind: 'error',
+        message: 'Restaurados 1 de 2 servicios',
+      });
       expect(warn).toHaveBeenCalled();
       log.mockRestore();
       warn.mockRestore();
@@ -172,11 +175,13 @@ describe('src/main/startup.ts', () => {
       expect(h.started).toEqual(['cmd:g1:web', 'act:g1:build']);
       expect(runs).toEqual(['wf1:startup']);
       // Services and actions at once; the workflow once its run settles.
-      expect(h.toasts).toEqual([{ kind: 'ok', message: 'Restaurado: 2' }]);
+      expect(h.toasts).toEqual([
+        { kind: 'ok', message: 'Restaurados: 1 servicio y 1 acción' },
+      ]);
       await vi.waitFor(() =>
         expect(h.toasts).toEqual([
-          { kind: 'ok', message: 'Restaurado: 2' },
-          { kind: 'ok', message: 'Workflows relanzados: 1' },
+          { kind: 'ok', message: 'Restaurados: 1 servicio y 1 acción' },
+          { kind: 'ok', message: 'Relanzado: 1 workflow' },
         ]),
       );
       log.mockRestore();
@@ -198,7 +203,7 @@ describe('src/main/startup.ts', () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       h.startup.resumeSavedServices();
       expect(h.toasts).toEqual([
-        { kind: 'ok', message: 'Servicios restaurados: 1' },
+        { kind: 'ok', message: 'Restaurado: 1 servicio' },
       ]);
       log.mockRestore();
     });
@@ -223,8 +228,8 @@ describe('src/main/startup.ts', () => {
       h.startup.resumeSavedServices();
       await vi.waitFor(() =>
         expect(h.toasts).toEqual([
-          { kind: 'ok', message: 'Servicios restaurados: 1' },
-          { kind: 'ok', message: 'Workflows relanzados: 0 de 1' },
+          { kind: 'ok', message: 'Restaurado: 1 servicio' },
+          { kind: 'error', message: 'Relanzados 0 de 1 workflow' },
         ]),
       );
       expect(warn).toHaveBeenCalledWith('[resume] wf1: boom');
