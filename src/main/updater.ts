@@ -19,7 +19,7 @@ import { installStagedUpdate } from './install-staged-update.js';
 import {
   applyAndReport,
   copyPhaseCommand,
-  noticeAvailable,
+  createAvailableNotifier,
   noticeReady,
   showPhaseFile,
 } from './update-actions.js';
@@ -133,7 +133,6 @@ export function createUpdater(injected: UpdaterDeps): Updater {
   };
   let availableUpdate: AvailableUpdate | null = null;
   let lastUpdateCheckAt: string | null = null; // ISO of the last completed check
-  let updateNotifiedThisLaunch = false; // banner shown at most once per launch
   let stagedUpdate: StagedUpdate | null = null; // downloaded, waiting for restart
   let stagingVersion: string | null = null; // download in flight, avoid duplicates
   let asking = false; // the install modal is waiting for an answer
@@ -177,11 +176,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
   }
 
   /** Non-insistent notice for the manual (assisted) route. */
-  const notifyUpdateAvailable = (update: AvailableUpdate, manual: boolean) => {
-    const when = { manual, notifiedThisLaunch: updateNotifiedThisLaunch };
-    if (noticeAvailable(deps, BANNER_TITLE, update.version, when))
-      updateNotifiedThisLaunch = true;
-  };
+  const notifyUpdateAvailable = createAvailableNotifier(deps, BANNER_TITLE);
 
   function announceStaged(staged: StagedUpdate): void {
     // A newer release turned up while this one downloaded: this copy is no
@@ -277,6 +272,8 @@ export function createUpdater(injected: UpdaterDeps): Updater {
           version,
           kind: plan.kind,
         });
+      // The quit: no failure, no follow-up staging (`finally` still cleans).
+      else if (download.aborted) return null;
       else failure = download.reason;
     } catch (err) {
       failure = `no se pudo preparar: ${errorMessage(err)}`;
@@ -461,7 +458,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
           // The switch may have gone off while the check was in flight.
           if (manual || deps.autoUpdate() || found.version === scheduled)
             void stageUpdate(found, manual);
-        } else notifyUpdateAvailable(found, manual);
+        } else notifyUpdateAvailable(found.version, manual);
       }
       broadcastStatus();
       return status();

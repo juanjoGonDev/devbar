@@ -96,9 +96,9 @@ export function noticeReady(
 /**
  * The non-insistent «vX disponible» banner of the manual (assisted) route:
  * at most once per launch unless asked for, never over the open config
- * window. True when it was shown.
+ * window.
  */
-export function noticeAvailable(
+export function createAvailableNotifier(
   deps: {
     configFocused: () => boolean;
     showBannerNotification: (
@@ -108,13 +108,15 @@ export function noticeAvailable(
     ) => void;
   },
   title: string,
-  version: string,
-  when: { manual: boolean; notifiedThisLaunch: boolean },
-): boolean {
-  if (!shouldNotifyUpdate({ ...when, configFocused: deps.configFocused() }))
-    return false;
-  deps.showBannerNotification(title, `v${version} disponible.`, {
-    cta: { label: 'Ver', action: 'open-about' },
-  });
-  return true;
+): (version: string, manual: boolean) => void {
+  let notifiedThisLaunch = false;
+  return (version, manual) => {
+    const configFocused = deps.configFocused();
+    if (!shouldNotifyUpdate({ manual, notifiedThisLaunch, configFocused }))
+      return;
+    notifiedThisLaunch = true;
+    deps.showBannerNotification(title, `v${version} disponible.`, {
+      cta: { label: 'Ver', action: 'open-about' },
+    });
+  };
 }

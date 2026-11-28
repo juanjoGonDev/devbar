@@ -329,6 +329,31 @@ describe('src/main/updater.ts', () => {
       log.mockRestore();
     });
 
+    it('treats a download the quit aborted as no failure', async () => {
+      const abort = Object.assign(new Error('The operation was aborted'), {
+        name: 'AbortError',
+        code: 'ABORT_ERR',
+      });
+      let downloads = 0;
+      const h = harness({
+        downloadFile: (_url, dest) => {
+          downloads += 1;
+          return downloads === 1
+            ? Promise.reject(abort)
+            : Promise.resolve(dest);
+        },
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() => expect(downloads).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.banners).toEqual([]);
+      // Not marked as failed: the next check may stage it again.
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() => expect(downloads).toBe(2));
+      log.mockRestore();
+    });
+
     it('keeps the dir a locked staging fell back to out of the prune', async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const h = harness({
