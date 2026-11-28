@@ -42,7 +42,9 @@ export const RESUME_UPDATE_WINDOW_MS = 30 * 60 * 1000;
 /** `10m`, the default, is RESUME_WINDOW_MS. */
 export const DEFAULT_RESUME_WINDOW: ResumeWindow = '10m';
 
+/** In ms; null for no limit, 0 for «Nunca» (an update still has its own). */
 const RESUME_WINDOWS: Record<ResumeWindow, number | null> = {
+  never: 0,
   '10m': RESUME_WINDOW_MS,
   '30m': 30 * 60 * 1000,
   '1h': 60 * 60 * 1000,
@@ -275,7 +277,8 @@ export function consumeSnapshot(
         : snap.exit === 'update'
           ? Math.max(setting, RESUME_UPDATE_WINDOW_MS)
           : setting;
-    if (window !== null && clock.now() - snap.at > window)
+    // «Nunca»: not even a snapshot dated in the future comes back.
+    if (window === 0 || (window !== null && clock.now() - snap.at > window))
       return nothing('stale');
     if (snap.exit === 'quit') return nothing('user-quit');
     // v1 has no actions/workflows; a non-array reads as none.

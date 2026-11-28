@@ -526,6 +526,22 @@ describe('the resume window setting', () => {
     );
   });
 
+  it('never resumes a logoff or a crash with «Nunca», only an update', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'kill', { now: () => NOW + HOUR });
+    expect(consumeSnapshot(dir, () => true, 'never', clock).reason).toBe(
+      'stale',
+    );
+    saveSnapshot(dir, ['cmd:g1:a'], 'live', clock);
+    expect(consumeSnapshot(dir, () => true, 'never', clock).reason).toBe(
+      'stale',
+    );
+    // An update follows the install dialog's checkbox, for 30 minutes.
+    saveSnapshot(dir, ['cmd:g1:a'], 'update', clock);
+    expect(
+      consumeSnapshot(dir, () => true, 'never', after(25 * 60 * 1000)).reason,
+    ).toBe('fresh');
+  });
+
   it('still never resumes a deliberate quit', () => {
     saveSnapshot(dir, ['cmd:g1:a'], 'quit', clock);
     expect(consumeSnapshot(dir, () => true, 'unlimited', clock).reason).toBe(

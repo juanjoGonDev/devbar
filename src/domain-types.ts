@@ -315,7 +315,8 @@ export interface McpSettings {
 }
 
 /** «Volver a iniciar lo que estaba en marcha»: how long it holds. */
-export type ResumeWindow = '10m' | '30m' | '1h' | '4h' | '24h' | 'unlimited';
+export type ResumeWindow =
+  'never' | '10m' | '30m' | '1h' | '4h' | '24h' | 'unlimited';
 
 export interface GlobalSettings {
   autostart: boolean;

@@ -340,6 +340,9 @@ describe('src/config-store/store.ts', () => {
         store.saveGlobalSettings({ resumeWindow: '4h' }).resumeWindow,
       ).toBe('4h');
       expect(
+        store.saveGlobalSettings({ resumeWindow: 'never' }).resumeWindow,
+      ).toBe('never');
+      expect(
         store.saveGlobalSettings({ resumeWindow: 'forever' as never })
           .resumeWindow,
       ).toBe('10m');

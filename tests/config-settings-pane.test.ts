@@ -148,6 +148,7 @@ describe('renderer/config/settings-pane.ts', () => {
       expect(select().disabled).toBe(false);
       expect(select().value).toBe('4h');
       expect([...select().options].map((o) => o.textContent?.trim())).toEqual([
+        'Nunca',
         '10 minutos',
         '30 minutos',
         '1 hora',
@@ -161,10 +162,10 @@ describe('renderer/config/settings-pane.ts', () => {
       win = await openConfigWindow();
       await answerBystanderSettingsReads(win);
       await win.settle('getSettings', settings());
-      select().value = 'unlimited';
+      select().value = 'never';
       select().dispatchEvent(new Event('change'));
       expect(win.argsFor('saveSettings').at(-1)?.[0]).toMatchObject({
-        resumeWindow: 'unlimited',
+        resumeWindow: 'never',
       });
     });
   });
