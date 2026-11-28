@@ -681,6 +681,21 @@ describe('looksLikeAppImage', () => {
   });
 });
 
+describe('bat version guard', () => {
+  it('refuses a version that is not a plain semver', () => {
+    for (const build of [buildSwapBat, buildInstallerBat])
+      expect(() =>
+        build({
+          pid: 1,
+          version: '1.0.0" & calc',
+          target: 'C:\\a\\DevBar.exe',
+          staged: 'C:\\a\\new.exe',
+          installer: 'C:\\a\\setup.exe',
+        }),
+      ).toThrow('versión de actualización no válida');
+  });
+});
+
 describe('bat logs carry the version being installed', () => {
   it('stamps every swap.log line with it', () => {
     const bat = buildSwapBat({

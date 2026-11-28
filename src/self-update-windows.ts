@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { isReleaseVersion } from './release-version.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -298,6 +299,13 @@ const BAT_ENV_CLEAR_LINES = [
  */
 const batPct = (value: string): string => value.replaceAll('%', '%%');
 
+/** The version lands in the bat: anything but a plain semver is refused. */
+function batVersion(version: string): string {
+  if (!isReleaseVersion(version))
+    throw new Error(`versión de actualización no válida: ${version}`);
+  return version;
+}
+
 /** Double-quote for .bat embedding, doubling any inner quote AND percent. */
 function batQuote(value: string): string {
   return `"${batPct(value).replaceAll('"', '""')}"`;
@@ -374,7 +382,7 @@ export function buildSwapBat({
     `set "staged=${batPct(staged)}"`,
     // (batPct: a literal % in a path would be expanded by cmd.exe on the SET line itself)
     'set "backup=%target%.devbar-old"',
-    `set "ver=v${batPct(version)}"`,
+    `set "ver=v${batVersion(version)}"`,
     'set "log=%~dp0swap.log"',
     'echo [%date% %time%] [%ver%] swap bat started >> "%log%"',
     ...BAT_ENV_CLEAR_LINES,
@@ -499,7 +507,7 @@ export function buildInstallerBat({
     // `set "name=value"` keeps everything to the final quote as the
     // value, and the later `start "" "%target%"` adds its own pair.
     `set "target=${batPct(target)}"`,
-    `set "ver=v${batPct(version)}"`,
+    `set "ver=v${batVersion(version)}"`,
     'set "log=%~dp0install.log"',
     'echo [%date% %time%] [%ver%] installer bat started (waiting for old pid) >> "%log%"',
     ...BAT_ENV_CLEAR_LINES,
