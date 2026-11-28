@@ -316,7 +316,10 @@ describe('src/main/confirm-queue.ts', () => {
         makeCommand({ confirm: true }),
         null,
       );
-      await expect(install).resolves.toEqual({ decision: 'cancel' });
+      await expect(install).resolves.toEqual({
+        decision: 'cancel',
+        yielded: true,
+      });
       expect(windows[0]?.win.closed).toBe(true);
       await tick();
       expect(windows).toHaveLength(2);
@@ -331,7 +334,10 @@ describe('src/main/confirm-queue.ts', () => {
         makeCommand({ confirm: true }),
         null,
       );
-      await expect(install).resolves.toEqual({ decision: 'cancel' });
+      await expect(install).resolves.toEqual({
+        decision: 'cancel',
+        yielded: true,
+      });
       await tick();
       expect(windows, 'only the script modal opened').toHaveLength(1);
       queue.resolveConfirm('t1', 'confirm');
@@ -349,7 +355,10 @@ describe('src/main/confirm-queue.ts', () => {
       );
       queue.resolveConfirm('t1', 'confirm');
       await expect(first).resolves.toBe(true);
-      await expect(install).resolves.toEqual({ decision: 'cancel' });
+      await expect(install).resolves.toEqual({
+        decision: 'cancel',
+        yielded: true,
+      });
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'confirm');
@@ -361,7 +370,10 @@ describe('src/main/confirm-queue.ts', () => {
       const install = queue.confirmInstall('1.3.0');
       await tick();
       const workflow = queue.confirmInteractive(script, null);
-      await expect(install).resolves.toEqual({ decision: 'cancel' });
+      await expect(install).resolves.toEqual({
+        decision: 'cancel',
+        yielded: true,
+      });
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'confirm');
@@ -373,7 +385,10 @@ describe('src/main/confirm-queue.ts', () => {
       const install = queue.confirmInstall('1.3.0');
       await tick();
       void queue.confirmScript(script, null);
-      await expect(install).resolves.toEqual({ decision: 'cancel' });
+      await expect(install).resolves.toEqual({
+        decision: 'cancel',
+        yielded: true,
+      });
     });
 
     it('stays open through a pipeline cancel, and off a phone', async () => {
@@ -404,7 +419,10 @@ describe('src/main/confirm-queue.ts', () => {
       void queue.confirmInteractive(script, null);
       await tick();
       const install = queue.confirmInstall('1.3.0');
-      await expect(install).resolves.toEqual({ decision: 'cancel' });
+      await expect(install).resolves.toEqual({
+        decision: 'cancel',
+        yielded: true,
+      });
       expect(windows).toHaveLength(1);
     });
   });

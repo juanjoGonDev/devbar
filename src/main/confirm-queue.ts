@@ -10,7 +10,9 @@ import type { RunningSet } from '../session-resume.js';
  * both ways of installing carry «Volver a iniciar lo que esté en marcha».
  */
 export type ConfirmAnswer =
-  | { decision: 'cancel' }
+  /** `yielded`: never the user's answer — the prompt stepped aside for
+   *  another one (it may come back). */
+  | { decision: 'cancel'; yielded?: true }
   | { decision: 'confirm'; resume: boolean }
   | { decision: 'later'; at: number; resume: boolean };
 
@@ -21,6 +23,7 @@ interface AnswerExtras {
 }
 
 const CANCEL: ConfirmAnswer = { decision: 'cancel' };
+const YIELDED: ConfirmAnswer = { decision: 'cancel', yielded: true };
 
 /**
  * The confirmation gate's whole state machine: the token → pending map, the
@@ -177,15 +180,19 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     decision: ConfirmDecision,
     { at, resume = true }: AnswerExtras = {},
   ): void {
+    // A «later» with no time to install at is no answer to act on.
+    if (decision === 'cancel') settle(token, CANCEL);
+    else if (decision === 'confirm') settle(token, { decision, resume });
+    else settle(token, at === undefined ? CANCEL : { decision, at, resume });
+  }
+
+  function settle(token: string, answer: ConfirmAnswer): void {
     const entry = pendingConfirms.get(token);
     if (!entry) return; // no-op guard => double-resolve safe
     pendingConfirms.delete(token); // delete FIRST so a re-entrant close is a no-op
     if (entry.timer) clearTimer(entry.timer);
     if (entry.win && !entry.win.isDestroyed()) entry.win.close();
-    // A «later» with no time to install at is no answer to act on.
-    if (decision === 'cancel') entry.resolve(CANCEL);
-    else if (decision === 'confirm') entry.resolve({ decision, resume });
-    else entry.resolve(at === undefined ? CANCEL : { decision, at, resume });
+    entry.resolve(answer);
     changed();
   }
 
@@ -258,7 +265,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       if (!yieldsTo(lower, origin)) continue;
       yieldGeneration[lower] += 1;
       for (const [token, entry] of pendingConfirms)
-        if (entry.origin === lower) resolveConfirm(token, 'cancel');
+        if (entry.origin === lower) settle(token, YIELDED);
     }
   }
 
@@ -325,9 +332,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     // it steps aside instead, like it does for one that arrives later.
     const show = (): Promise<ConfirmAnswer> =>
       [...pendingConfirms.values()].some((entry) => !isYielding(entry.origin))
-        ? Promise.resolve(CANCEL)
+        ? Promise.resolve(YIELDED)
         : openModal(context, origin);
-    return enqueue(show, origin, CANCEL);
+    return enqueue(show, origin, YIELDED);
   }
 
   function windowClosed(token: string, failure?: string): void {

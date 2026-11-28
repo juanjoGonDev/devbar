@@ -230,7 +230,10 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       // «Ahora no» to the very install a due schedule was waiting to run (or
       // to ask about): declined, so it neither installs nor asks again.
       const waiting = metOnTime || missedPending;
-      if (answer.decision === 'cancel' && waiting) save(null);
+      // A modal that only stepped aside (for a script's confirmation) was
+      // answered by nobody: the busy retry keeps its turn.
+      if (answer.decision === 'cancel' && !answer.yielded && waiting)
+        save(null);
       return answer.decision === 'confirm' ? { resume: answer.resume } : null;
     },
 

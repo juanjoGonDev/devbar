@@ -219,6 +219,16 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.calls).not.toContain('install');
     });
 
+    it('keeps a due install when its modal only stepped aside for another', async () => {
+      const h = harness({ answer: { decision: 'cancel', yielded: true } });
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.busy = true;
+      h.fire(); // due while the install modal is up: busy retry armed
+      await h.schedule.confirm('1.3.0'); // …which a script pushed aside
+      expect(h.stored()?.version).toBe('1.3.0');
+      expect(h.armed()).toHaveLength(1);
+    });
+
     it('keeps a schedule still ahead when the modal says «Ahora no»', async () => {
       const h = harness({ answer: { decision: 'cancel' } });
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
