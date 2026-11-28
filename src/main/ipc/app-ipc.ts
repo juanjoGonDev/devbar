@@ -319,13 +319,23 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   );
   // One-click bug report: the host assembles the report (and copies it to
   // the clipboard); here we only route the browser and surface failures.
-  ipc.handle('app:reportIssue', async (_event, options: unknown) => {
+  // One gh publication at a time: a concurrent request (a second window, a
+  // double click) shares the one in flight instead of opening a duplicate.
+  let ghReport: Promise<unknown> | null = null;
+  ipc.handle('app:reportIssue', (_event, options: unknown) => {
     // gh only on an explicit request: the dialog warned the user it
     // publishes without a review in the browser.
     const viaGh =
       typeof options === 'object' &&
       options !== null &&
       (options as { viaGh?: unknown }).viaGh === true;
+    if (!viaGh) return sendReport(false);
+    ghReport ??= sendReport(true).finally(() => {
+      ghReport = null;
+    });
+    return ghReport;
+  });
+  async function sendReport(viaGh: boolean) {
     let report: Awaited<ReturnType<AppIpcDeps['reportIssue']>>;
     try {
       report = await deps.reportIssue(viaGh);
@@ -358,7 +368,7 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
         error: errorMessage(err),
       };
     }
-  });
+  }
   // Whether the dialog may offer creating the issue with gh. A probe that
   // throws means no: the browser flow is always there.
   ipc.handle('app:reportGhAvailable', async () => {

@@ -316,6 +316,37 @@ describe('src/main/ipc/app-ipc.ts', () => {
       });
     });
 
+    it('runs one gh publication for concurrent requests', async () => {
+      let finish = (): void => undefined;
+      let runs = 0;
+      const h = harness({
+        reportIssue: () => {
+          runs += 1;
+          return new Promise((resolve) => {
+            finish = () =>
+              resolve({
+                url: 'https://github.test/issues/7',
+                bodyIncluded: true,
+                createdWithGh: true,
+              });
+          });
+        },
+      });
+      const first = h.ipc.invoke('app:reportIssue', { viaGh: true });
+      const second = h.ipc.invoke('app:reportIssue', { viaGh: true });
+      finish();
+      const expected = { ok: true, bodyIncluded: true, createdWithGh: true };
+      await expect(first).resolves.toEqual(expected);
+      await expect(second).resolves.toEqual(expected);
+      expect(runs).toBe(1);
+      expect(
+        h.calls.filter((c) => c === 'external:https://github.test/issues/7'),
+      ).toHaveLength(1);
+      // Once settled, a new report runs again.
+      void h.ipc.invoke('app:reportIssue', { viaGh: true });
+      expect(runs).toBe(2);
+    });
+
     it('says when gh failed and the URL flow took over', async () => {
       const h = harness({
         reportIssue: () =>

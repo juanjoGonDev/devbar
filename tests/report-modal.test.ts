@@ -157,6 +157,35 @@ describe('renderer/report-modal.ts', () => {
     expect(win.callCount('reportIssue')).toBe(1);
   });
 
+  it('keeps a gh publication in flight locked across a close and reopen', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    github?.click();
+    opened.dlg.close();
+    // Reopened while gh is still creating the issue: no second publication.
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(github?.disabled).toBe(true);
+    github?.click();
+    expect(win.callCount('reportIssue')).toBe(1);
+    await win.settle('reportIssue', {
+      ok: false,
+      ghFailed: true,
+      bodyIncluded: true,
+      error: 'HTTP 502',
+    });
+    // Finished without an issue: the next report may be sent.
+    expect(github?.disabled).toBe(false);
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(github?.disabled).toBe(false);
+  });
+
   it('says gh failed when the browser flow took over', async () => {
     const opened = await openReport();
     win = opened.win;

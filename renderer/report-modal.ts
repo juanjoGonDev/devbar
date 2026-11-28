@@ -23,6 +23,9 @@ const GH_LABEL = 'Crear issue con gh';
 let viaGh = false;
 /** gh already created this report's issue (even if its page never opened). */
 let issueCreated = false;
+/** A GitHub report is on its way: it outlives a close of the dialog, and no
+ *  second one may start (gh would publish a duplicate issue). */
+let publishing = false;
 
 function build(): HTMLDialogElement {
   const next = document.createElement('dialog');
@@ -205,9 +208,11 @@ async function runAction(
   } catch {
     setStatus(dlg, { ok: false, message: failure });
   } finally {
-    // The issue exists: this report is never published a second time.
+    // The issue exists, or another is still being sent: no second one.
     buttons.forEach(
-      (b) => (b.disabled = issueCreated && b.dataset.github !== undefined),
+      (b) =>
+        (b.disabled =
+          (issueCreated || publishing) && b.dataset.github !== undefined),
     );
   }
 }
@@ -218,11 +223,16 @@ export function openReportModal(): void {
   if (dialog && !dialog.isConnected) dialog = null;
   const dlg = dialog ?? build();
   dialog = dlg;
-  setStatus(dlg, null);
-  issueCreated = false;
-  dlg
-    .querySelector<HTMLButtonElement>('[data-github]')
-    ?.removeAttribute('disabled');
+  // A report still being sent keeps the GitHub button locked (and says so);
+  // one that finished leaves room for a new report.
+  if (publishing)
+    setStatus(dlg, { ok: false, message: 'Enviando el informe a GitHub…' });
+  else {
+    setStatus(dlg, null);
+    issueCreated = false;
+  }
+  const githubButton = dlg.querySelector<HTMLButtonElement>('[data-github]');
+  if (githubButton) githubButton.disabled = publishing;
   void loadPreview(dlg);
   void loadGhAvailability(dlg);
   if (!dlg.open) dlg.showModal();
@@ -231,10 +241,14 @@ export function openReportModal(): void {
   const github = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (github)
     github.onclick = () => {
-      if (issueCreated) return;
+      if (issueCreated || publishing) return;
+      publishing = true;
       void runAction(
         dlg,
-        () => window.api.reportIssue({ viaGh }),
+        () =>
+          window.api.reportIssue({ viaGh }).finally(() => {
+            publishing = false;
+          }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
       );
