@@ -118,6 +118,9 @@ export interface ShutdownController {
   onSessionEndNotice: () => void;
 }
 
+/** How long after 'query-session-end' its 'session-end' may come. */
+const NOTICE_TTL_MS = 60_000;
+
 export function createShutdownController(
   deps: ShutdownDeps,
 ): ShutdownController {
@@ -146,7 +149,7 @@ export function createShutdownController(
    * What ran at Windows' 'query-session-end': services Windows stops before
    * 'session-end' arrives still come back. Only that end reads it.
    */
-  let noticedServices: readonly string[] = [];
+  let noticed: { services: readonly string[]; at: number } | null = null;
 
   /**
    * What the next launch gets back: nothing after an update that said no,
@@ -159,10 +162,13 @@ export function createShutdownController(
         ? deps.runningSet()
         : { services: [], actions: [], workflows: [] };
     const services = deps.runningSet().services;
+    // A notice long gone was a logoff the user cancelled: not this end's.
+    const recent =
+      sessionEnded && noticed && now() - noticed.at <= NOTICE_TTL_MS
+        ? noticed.services
+        : [];
     return {
-      services: sessionEnded
-        ? [...new Set([...noticedServices, ...services])]
-        : services,
+      services: [...new Set([...recent, ...services])],
       actions: [],
       workflows: [],
     };
@@ -318,9 +324,9 @@ export function createShutdownController(
       // An update on its way writes its own snapshot.
       if (pendingExitReason === 'update') return;
       const tracker = deps.smokeMode ? null : deps.sessionResume();
-      noticedServices = deps.runningSet().services;
+      noticed = { services: deps.runningSet().services, at: now() };
       // Tracking goes on: the user may still cancel the logoff.
-      tracker?.snapshot('kill', noticedServices, {
+      tracker?.snapshot('kill', noticed.services, {
         actions: [],
         workflows: [],
       });

@@ -561,9 +561,12 @@ describe('src/main/shutdown.ts', () => {
     function noticed(): {
       h: ReturnType<typeof harness>;
       setRunning: (ids: string[]) => void;
+      later: (ms: number) => void;
     } {
       let running = ['cmd:g1:web', 'cmd:g1:api'];
+      let clock = 0;
       const h = harness({
+        now: () => clock,
         runningSet: () => ({ services: running, actions: [], workflows: [] }),
       });
       h.controller.onSessionEndNotice();
@@ -572,8 +575,20 @@ describe('src/main/shutdown.ts', () => {
         setRunning: (ids) => {
           running = ids;
         },
+        later: (ms) => {
+          clock += ms;
+        },
       };
     }
+
+    it('forgets a notice older than a minute: that logoff was cancelled', () => {
+      const { h, setRunning, later } = noticed();
+      setRunning(['cmd:g1:web']); // the user stopped api meanwhile
+      later(61_000);
+      h.blockStopAll(new Promise(() => undefined));
+      h.controller.onSessionEnd(true);
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web']);
+    });
 
     it('brings back at the session end what Windows stopped after the notice', () => {
       const { h, setRunning } = noticed();
