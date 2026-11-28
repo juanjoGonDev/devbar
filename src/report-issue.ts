@@ -329,8 +329,9 @@ const REDACTIONS: [RegExp, string][] = [
   [/\b[a-f0-9]{32,}\b/gi, '[redacted]'],
   // Absolute home paths (the logger opens with one): the username and the
   // filesystem layout need not travel with the report. The boundary (start,
-  // space, quote, paren, `=`, `[`, `,`) keeps URL PATHS like
-  // example.com/home/public intact; the user name may hold spaces when a
+  // space, a quote or backtick, `(`, `=`, `[`, `,`, `:`, `/`, `<`, `|`, `;`,
+  // `?` or `\`) keeps URL PATHS like example.com/home/public intact (a host
+  // name, not a boundary, precedes them); the user name may hold spaces when a
   // separator follows it, and Windows paths may use either separator — or a
   // run of them, as JSON escapes a backslash.
   [
