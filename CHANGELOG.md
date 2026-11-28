@@ -3,6 +3,35 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.17.0] - 2026-11-28
+
+### Añadido
+
+- **Instalar una actualización más tarde.** Al aviso de nueva versión se suma
+  «Instalar a las HH:MM» (por defecto 22:00, configurable en Ajustes ›
+  Actualizaciones). DevBar la instala sola a esa hora; si el equipo estaba
+  apagado o en reposo, pregunta al volver. Desde la bandeja y Actualizaciones
+  puedes instalarla ya o cancelar la programación.
+- **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
+  GitHub instalada y con sesión iniciada, «Reportar un fallo» crea la
+  incidencia directamente con todo el informe (DevBar avisa antes, porque se
+  publica sin revisarla en el navegador). Sin `gh`, todo sigue como antes.
+- **La versión de DevBar en cada línea de log**, en los errores recientes del
+  reporte y en los logs del instalador, para distinguir qué versión escribió
+  cada cosa tras una actualización.
+
+### Corregido
+
+- **Una actualización en Windows ya no falla con «EPERM» al prepararse**
+  cuando una copia anterior sigue abierta (por el instalador o el antivirus):
+  DevBar reutiliza la copia ya verificada o la prepara en otra carpeta.
+- **Los servicios se paran de forma ordenada en Windows.** Antes se mataban en
+  seco; ahora reciben Ctrl+C y solo se fuerzan si no han parado tras unos
+  segundos, para que terminen de escribir (por ejemplo en una base de datos).
+- **Apagar o cerrar sesión pasa por el mismo cierre ordenado** que salir de
+  DevBar o actualizar, y al salir se cancelan las descargas de actualización
+  en curso.
+
 ## [0.16.0] - 2026-11-28
 
 ### Añadido
