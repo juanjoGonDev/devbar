@@ -11,7 +11,7 @@ import {
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
 import { isWin, userShell } from '../platform.js';
-import { enhancedEnv } from '../path-helper.js';
+import { enhancedEnv, windowsTool } from '../path-helper.js';
 import { materializeEnv } from '../groups-model.js';
 import type { ResolvedTarget } from './state.js';
 
@@ -247,7 +247,7 @@ export function forceKillTrees(
     }
     try {
       const result = spawnSync(
-        'taskkill',
+        windowsTool('taskkill.exe'),
         ['/pid', String(child.pid), '/T', '/F'],
         { windowsHide: true, timeout: left },
       );
@@ -274,7 +274,7 @@ function forceKillTree(pid: number): Error | null {
     // stop() can reach its 6.5 s give-up, and without this line the give-up
     // would be unexplainable in the app log.
     execFile(
-      'taskkill',
+      windowsTool('taskkill.exe'),
       ['/pid', String(pid), '/T', '/F'],
       { windowsHide: true },
       (error) => {
@@ -301,7 +301,7 @@ function softKillTree(pid: number): Error | null {
     // where the event would also hit DevBar and the terminal itself.
     if (serviceSpawnOptions().windowsHide) {
       const helper = execFile(
-        'powershell.exe',
+        windowsTool('powershell.exe'),
         ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
         // Under stop()'s 5 s escalation: never alive past the forced kill.
         { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
@@ -310,7 +310,7 @@ function softKillTree(pid: number): Error | null {
       softKillHelpers.set(pid, helper);
     }
     execFile(
-      'taskkill',
+      windowsTool('taskkill.exe'),
       ['/pid', String(pid), '/T'],
       { windowsHide: true },
       () => undefined,

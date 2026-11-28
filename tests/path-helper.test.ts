@@ -4,9 +4,22 @@ import os from 'os';
 // Spy on os.homedir so tests are not coupled to the real user's home dir
 vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
 
-import { expandTilde, ensureStandardPaths } from '../src/path-helper.js';
+import {
+  expandTilde,
+  ensureStandardPaths,
+  windowsTool,
+} from '../src/path-helper.js';
 
 describe('path-helper', () => {
+  it('names Windows tools by their absolute System32 path', () => {
+    vi.stubEnv('SystemRoot', 'D:\\Win\\');
+    expect(windowsTool('taskkill.exe')).toBe('D:\\Win\\System32\\taskkill.exe');
+    expect(windowsTool('powershell.exe')).toBe(
+      'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+    vi.unstubAllEnvs();
+  });
+
   describe('expandTilde', () => {
     it('expands bare ~ to homedir', () => {
       expect(expandTilde('~')).toBe('/home/testuser');

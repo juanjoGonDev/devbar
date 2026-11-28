@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { isReleaseVersion } from './release-version.js';
+import { windowsTool } from './path-helper.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -176,7 +177,7 @@ export function portableContainerPath(execPath: string): string | null {
       // wmic is gone from current Windows images; CIM via powershell is
       // the portable way to ask "which exe is my parent".
       const out = execFileSync(
-        'powershell.exe',
+        windowsTool('powershell.exe'),
         [
           '-NoProfile',
           '-NonInteractive',

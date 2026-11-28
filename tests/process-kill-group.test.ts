@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import { windowsTool } from '../src/path-helper.js';
+
+/** The absolute System32 paths the stops run, never a PATH lookup. */
+const TASKKILL = windowsTool('taskkill.exe');
+const POWERSHELL = windowsTool('powershell.exe');
 
 /**
  * `killGroup` — the only place DevBar signals a service, and the one place
@@ -62,7 +67,7 @@ vi.mock('node:child_process', () => ({
     if (mocks.throwOnExecFile) throw new Error('spawn taskkill ENOENT');
     if (
       mocks.throwOnFile === 'taskkill-soft' &&
-      file === 'taskkill' &&
+      file.endsWith('taskkill.exe') &&
       !args.includes('/F')
     )
       throw new Error('spawn taskkill EMFILE');
@@ -223,7 +228,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
       expect(killGroup(fakeChild(4242), 'SIGKILL')).toBeNull();
       expect(mocks.execFileCalls).toEqual([
-        { file: 'taskkill', args: ['/pid', '4242', '/T', '/F'] },
+        { file: TASKKILL, args: ['/pid', '4242', '/T', '/F'] },
       ]);
       // A process-group signal would target a group id Windows does not have.
       expect(kill).not.toHaveBeenCalled();
@@ -234,14 +239,14 @@ describe('src/process/spawn.ts — killGroup', () => {
       const killGroup = await killGroupFor('win32');
       expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
       const [ctrlC, close] = mocks.execFileCalls;
-      expect(ctrlC?.file).toBe('powershell.exe');
+      expect(ctrlC?.file).toBe(POWERSHELL);
       const script = ctrlC?.args.at(-1) ?? '';
       expect(script).toContain('AttachConsole(4242)');
       expect(script).toContain('GenerateConsoleCtrlEvent(0, 0)');
       // No /F: a soft taskkill only closes windows, the forced one comes
       // after the grace period.
       expect(close).toEqual({
-        file: 'taskkill',
+        file: TASKKILL,
         args: ['/pid', '4242', '/T'],
       });
       expect(mocks.execFileCalls).toHaveLength(2);
@@ -253,7 +258,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
       const spawnModule = await import('../src/process/spawn.js');
       spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
-      const helper = mocks.helpers.find((h) => h.file === 'powershell.exe');
+      const helper = mocks.helpers.find((h) => h.file === POWERSHELL);
       // Below stop()'s 5 s escalation: it never outlives the forced kill.
       expect(helper?.timeout).toBeLessThan(5_000);
       spawnModule.releaseSoftKill(4242);
@@ -284,7 +289,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       const killGroup = await killGroupFor('win32');
       expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
       expect(mocks.execFileCalls).toEqual([
-        { file: 'taskkill', args: ['/pid', '4242', '/T'] },
+        { file: TASKKILL, args: ['/pid', '4242', '/T'] },
       ]);
     });
 
@@ -305,7 +310,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       const killGroup = await killGroupFor('win32');
       expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
       expect(mocks.execFileCalls).toEqual([
-        { file: 'taskkill', args: ['/pid', '4242', '/T', '/F'] },
+        { file: TASKKILL, args: ['/pid', '4242', '/T', '/F'] },
       ]);
     });
 
@@ -355,12 +360,12 @@ describe('src/process/spawn.ts — killGroup', () => {
       });
       expect(mocks.syncCalls).toEqual([
         {
-          file: 'taskkill',
+          file: TASKKILL,
           args: ['/pid', '11', '/T', '/F'],
           timeout: 2_000,
         },
         {
-          file: 'taskkill',
+          file: TASKKILL,
           args: ['/pid', '22', '/T', '/F'],
           timeout: 1_000,
         },
@@ -401,7 +406,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       // Out of budget before it started: launched, not awaited.
       expect(mocks.syncCalls).toEqual([]);
       expect(mocks.execFileCalls).toEqual([
-        { file: 'taskkill', args: ['/pid', '33', '/T', '/F'] },
+        { file: TASKKILL, args: ['/pid', '33', '/T', '/F'] },
       ]);
     });
 

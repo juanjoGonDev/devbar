@@ -10,6 +10,7 @@ import {
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { windowsTool } from '../src/path-helper.js';
 
 /**
  * The parts of the three platform updaters that touch the filesystem or hand
@@ -648,7 +649,7 @@ describe('platform updaters — staging and swap launch', () => {
       );
       mocks.syncResult = `\r\n${stub}\r\n`;
       expect(portableContainerPath(payloadPath('ok'))).toBe(stub);
-      expect(mocks.syncCalls[0]?.file).toBe('powershell.exe');
+      expect(mocks.syncCalls[0]?.file).toBe(windowsTool('powershell.exe'));
     });
 
     it('answers from cache instead of querying twice', () => {
