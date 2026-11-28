@@ -13,6 +13,13 @@ Todas las novedades relevantes de DevBar. El formato sigue
   esa hora; si el equipo estaba apagado o en reposo, pregunta al volver. Desde
   la bandeja y Actualizaciones puedes instalarla ya o cancelar la
   programación.
+- **Lo que tenías en marcha vuelve tras actualizar.** El aviso de nueva
+  versión incluye «Volver a iniciar lo que esté en marcha» (marcado por
+  defecto, con cuántos servicios, acciones y workflows son): al reiniciarse,
+  DevBar arranca de nuevo los servicios, repite las acciones en curso y lanza
+  otra vez desde el principio los workflows que se estaban ejecutando. Vale
+  también para una instalación pospuesta, y si lo desmarcas no se reanuda
+  nada.
 - **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
   GitHub instalada y con sesión iniciada, «Reportar un fallo» crea la
   incidencia directamente con todo el informe (DevBar avisa antes, porque se

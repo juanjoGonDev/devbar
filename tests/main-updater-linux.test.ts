@@ -158,7 +158,12 @@ describe('src/main/updater.ts — Linux flow and reporting', () => {
         confirmInstall: (version) => {
           h.asked.push(version);
           return new Promise<ConfirmAnswer>((resolve) => {
-            answer = (decision) => resolve({ decision });
+            answer = (decision) =>
+              resolve(
+                decision === 'confirm'
+                  ? { decision, resume: true }
+                  : { decision },
+              );
           });
         },
         stageableAsset: () => ({

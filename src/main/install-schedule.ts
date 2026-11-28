@@ -13,6 +13,8 @@ export interface ScheduledInstall {
   version: string;
   /** ISO instant the install is due. */
   at: string;
+  /** Bring back what runs at that moment (the dialog's checkbox). */
+  resume: boolean;
 }
 
 export interface InstallScheduleStore {
@@ -29,7 +31,7 @@ export interface InstallScheduleDeps {
   /** The modal is open or an update step is running. */
   busy: () => boolean;
   /** Install the staged update with no modal (the user chose the time). */
-  install: () => void;
+  install: (resume: boolean) => void;
   /** Ask with the normal install modal. */
   ask: () => void;
   /** The schedule changed: the windows repaint the update status. */
@@ -54,7 +56,9 @@ export function normalizeScheduledInstall(
   const { version, at } = value as Record<string, unknown>;
   if (typeof version !== 'string' || version === '') return null;
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
-  return { version, at };
+  // Absent in a record written before the checkbox existed: bring back.
+  const { resume } = value as Record<string, unknown>;
+  return { version, at, resume: resume !== false };
 }
 
 export function createInstallSchedule(deps: InstallScheduleDeps) {
@@ -114,11 +118,15 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       return wait(BUSY_RETRY_MS);
     }
     save(null);
-    deps.install();
+    deps.install(scheduled.resume);
   }
 
-  function schedule(version: string, at: number): ScheduledInstall {
-    const next = { version, at: new Date(at).toISOString() };
+  function schedule(
+    version: string,
+    at: number,
+    resume = true,
+  ): ScheduledInstall {
+    const next = { version, at: new Date(at).toISOString(), resume };
     save(next);
     arm();
     return next;
@@ -135,11 +143,15 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       disarm();
     },
 
-    /** The modal's answer as «install now?»; a «later» schedules it. */
-    async confirm(version: string): Promise<boolean> {
+    /**
+     * The modal's answer as «install now?»: with whether to bring back what
+     * runs, or null for no. A «later» schedules it instead.
+     */
+    async confirm(version: string): Promise<{ resume: boolean } | null> {
       const answer = await deps.confirmInstall(version);
-      if (answer.decision === 'later') schedule(version, answer.at);
-      return answer.decision === 'confirm';
+      if (answer.decision === 'later')
+        schedule(version, answer.at, answer.resume);
+      return answer.decision === 'confirm' ? { resume: answer.resume } : null;
     },
 
     /**

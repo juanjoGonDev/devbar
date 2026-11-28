@@ -5269,6 +5269,26 @@ body.prescript-confirm {
 .prescript-confirm .pc-card[hidden] {
   display: none;
 }
+/* «Volver a iniciar lo que esté en marcha», on an update install. */
+.prescript-confirm .pc-resume {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm .pc-resume[hidden] {
+  display: none;
+}
+.prescript-confirm .pc-resume small {
+  display: block;
+  color: var(--muted);
+}
+.prescript-confirm .pc-resume small:empty {
+  display: none;
+}
 /* «¿Cuándo la instalo?», the «Posponer…» view of the same window. */
 .prescript-confirm .pc-postpone-note,
 .prescript-confirm #pc-postpone-error {

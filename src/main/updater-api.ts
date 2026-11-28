@@ -24,7 +24,8 @@ export interface Updater {
   /** A staged update matching the release can be swapped in right now. */
   canInstallStaged: () => boolean;
   /** applyUpdate without the restart dialog, staged updates only. */
-  installStagedHeadless: () => Promise<ApplyUpdateResult>;
+  /** `resume` (default true): bring back what runs after the relaunch. */
+  installStagedHeadless: (resume?: boolean) => Promise<ApplyUpdateResult>;
   available: () => AvailableUpdate | null;
   staged: () => StagedUpdate | null;
   setSimulatedUpdate: (update: AvailableUpdate | null) => void;

@@ -23,7 +23,7 @@ export interface InstallStagedDeps extends Pick<
    * everything on every platform (a native dialog can open behind other
    * windows on some Linux window managers). Resolves the user's answer.
    */
-  confirmInstall: (version: string) => Promise<boolean>;
+  confirmInstall: (version: string) => Promise<{ resume: boolean } | null>;
   pid: number;
   updatesDir: () => string;
   spawnSwap: (input: {
@@ -34,14 +34,18 @@ export interface InstallStagedDeps extends Pick<
   }) => void;
 }
 
+/** The answer: whether to bring back what runs, or why nothing installs. */
 async function confirmed(
   deps: InstallStagedDeps,
   staged: StagedUpdate,
-): Promise<ApplyUpdateResult | null> {
+): Promise<{ resume: boolean } | ApplyUpdateResult> {
   try {
-    return (await deps.confirmInstall(staged.version))
-      ? null
-      : { ok: false, cancelled: true };
+    return (
+      (await deps.confirmInstall(staged.version)) ?? {
+        ok: false,
+        cancelled: true,
+      }
+    );
   } catch (err) {
     return { ok: false, error: errorMessage(err) };
   }
@@ -52,11 +56,14 @@ export async function installStagedUpdate(
   phase: PhaseStore,
   staged: StagedUpdate,
   target: string,
-  { ask = true }: { ask?: boolean } = {},
+  // A headless install (a phone, «Instalar ahora», a scheduled time) brings
+  // back what runs unless told otherwise.
+  { ask = true, resume = true }: { ask?: boolean; resume?: boolean } = {},
 ): Promise<ApplyUpdateResult> {
   if (ask) {
-    const refusal = await confirmed(deps, staged);
-    if (refusal) return refusal;
+    const answer = await confirmed(deps, staged);
+    if ('ok' in answer) return answer;
+    resume = answer.resume;
     // While the modal waited, another surface (a phone) may have started the
     // swap: a second one would race it over the same target and backup.
     if (isBusyPhase(phase.get())) return { ok: false, busy: true };
@@ -82,7 +89,7 @@ export async function installStagedUpdate(
   phase.set({ state: 'restarting', version: staged.version });
   // The script polls for our exit, so a short delay is enough to let this
   // reply (IPC or HTTP) reach its caller before we go.
-  deps.markUpdateExit();
+  deps.markUpdateExit(resume);
   deps.quitAfter(200);
   return { ok: true, quitting: true, inPlace: true };
 }

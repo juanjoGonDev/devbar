@@ -39,7 +39,7 @@ function harness(
     },
     stagedVersion: () => state.staged,
     busy: () => state.busy,
-    install: () => calls.push('install'),
+    install: (resume) => calls.push(resume ? 'install' : 'install:no-resume'),
     ask: () => calls.push('ask'),
     changed: () => calls.push('changed'),
     now: () => clock,
@@ -76,20 +76,23 @@ function harness(
 describe('src/main/install-schedule.ts', () => {
   describe('the install modal', () => {
     it('installs on «Reiniciar e instalar»', async () => {
-      const h = harness({ answer: { decision: 'confirm' } });
-      await expect(h.schedule.confirm('1.3.0')).resolves.toBe(true);
+      const h = harness({ answer: { decision: 'confirm', resume: false } });
+      await expect(h.schedule.confirm('1.3.0')).resolves.toEqual({
+        resume: false,
+      });
       expect(h.asked).toEqual(['1.3.0']);
       expect(h.stored()).toBeNull();
     });
 
     it('persists the chosen time and arms it on «Posponer…»', async () => {
       const h = harness({
-        answer: { decision: 'later', at: at(28, 22).getTime() },
+        answer: { decision: 'later', at: at(28, 22).getTime(), resume: false },
       });
-      await expect(h.schedule.confirm('1.3.0')).resolves.toBe(false);
+      await expect(h.schedule.confirm('1.3.0')).resolves.toBeNull();
       expect(h.stored()).toEqual({
         version: '1.3.0',
         at: at(28, 22).toISOString(),
+        resume: false,
       });
       expect(h.armed()).toHaveLength(1);
       expect(h.armed()[0]?.ms).toBe(10 * 60 * 60 * 1000);
@@ -98,7 +101,7 @@ describe('src/main/install-schedule.ts', () => {
 
     it('leaves nothing scheduled on «Ahora no»', async () => {
       const h = harness({ answer: { decision: 'cancel' } });
-      await expect(h.schedule.confirm('1.3.0')).resolves.toBe(false);
+      await expect(h.schedule.confirm('1.3.0')).resolves.toBeNull();
       expect(h.stored()).toBeNull();
       expect(h.armed()).toEqual([]);
     });
@@ -111,6 +114,13 @@ describe('src/main/install-schedule.ts', () => {
       h.fire();
       expect(h.calls.filter((c) => c === 'install')).toHaveLength(1);
       expect(h.stored()).toBeNull();
+    });
+
+    it('installs with the resume choice the user made when postponing', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime(), false);
+      h.fire();
+      expect(h.calls).toContain('install:no-resume');
     });
 
     it('waits a minute while an update is mid-flight', () => {
@@ -171,7 +181,11 @@ describe('src/main/install-schedule.ts', () => {
   describe('a freshly staged version', () => {
     it('is held by a schedule for it that is still ahead', () => {
       const h = harness({
-        stored: { version: '1.3.0', at: at(28, 22).toISOString() },
+        stored: {
+          version: '1.3.0',
+          at: at(28, 22).toISOString(),
+          resume: true,
+        },
       });
       expect(h.schedule.holds('1.3.0')).toBe(true);
       expect(h.armed()).toHaveLength(1);
@@ -179,7 +193,11 @@ describe('src/main/install-schedule.ts', () => {
 
     it('is asked about when its time passed while DevBar was closed', () => {
       const h = harness({
-        stored: { version: '1.3.0', at: at(27, 22).toISOString() },
+        stored: {
+          version: '1.3.0',
+          at: at(27, 22).toISOString(),
+          resume: true,
+        },
       });
       expect(h.schedule.holds('1.3.0')).toBe(false);
       expect(h.stored()).toBeNull();
@@ -187,7 +205,11 @@ describe('src/main/install-schedule.ts', () => {
 
     it('supersedes a schedule for an older version', () => {
       const h = harness({
-        stored: { version: '1.2.0', at: at(28, 22).toISOString() },
+        stored: {
+          version: '1.2.0',
+          at: at(28, 22).toISOString(),
+          resume: true,
+        },
       });
       expect(h.schedule.holds('1.3.0')).toBe(false);
       expect(h.stored()).toBeNull();

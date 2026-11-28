@@ -21,7 +21,7 @@ import * as selfUpdate from './self-update.js';
 import * as trayIcon from './tray-icon.js';
 import * as updateCheck from './update-check.js';
 import { ProcessManager } from './process-manager.js';
-import { SessionResumeTracker, consumeSnapshot } from './session-resume.js';
+import * as sessionState from './session-resume.js';
 import { isMac, platformLabel } from './platform.js';
 import { loadShellPath, expandTilde } from './path-helper.js';
 import { RepoWatcher } from './repo-watcher.js';
@@ -87,7 +87,7 @@ const repoWatcher = new RepoWatcher();
 /** Group-level transient errors (not persisted). */
 const groupErrors = new Map<string, string | null>();
 // Created in whenReady (it needs the app-data dir); null until then.
-let sessionResume: SessionResumeTracker | null = null;
+let sessionResume: sessionState.SessionResumeTracker | null = null;
 let menuBar: Menubar | null = null;
 
 const registry = createWindowRegistry(() => menuBar?.window ?? null);
@@ -183,6 +183,7 @@ const tray = createTrayController({
 const confirms = createConfirmQueue({
   openWindow: (token) => appWindows.ensurePrescriptConfirmWindow(token),
   logo: host.confirmLogo,
+  running: () => sessionState.runningSet(processManager, workflowRunner),
 });
 
 const chrome = {
@@ -238,7 +239,7 @@ const updater = createUpdater({
   refreshTrayIcon: tray.refreshIcon,
   showBannerNotification: notifications.showBannerNotification,
   toast,
-  markUpdateExit: () => shutdown.markUpdateExit(),
+  markUpdateExit: (resume) => shutdown.markUpdateExit(resume),
   quitAfter: (ms) => setTimeout(() => app.quit(), ms),
   configFocused: () =>
     Boolean(registry.config && (registry.config as BrowserWindow).isFocused()),
@@ -251,7 +252,7 @@ const startup = createStartup({
   processManager,
   configStore,
   workflowRunner,
-  consumeSnapshot: (canResume) => consumeSnapshot(appHome(), canResume),
+  consumeSnapshot: (gate) => sessionState.consumeSnapshot(appHome(), gate),
   broadcastToast: toast,
   showCompletionNotification: notifications.showCompletionNotification,
   wasOpenedAtLogin: host.wasOpenedAtLogin,
@@ -304,7 +305,7 @@ const shutdown = createShutdownController({
   workflowRunner,
   processManager,
   sessionResume: () => sessionResume,
-  runningCommandIds: () => processManager.runningCommandIds(),
+  runningSet: () => sessionState.runningSet(processManager, workflowRunner),
   releaseConfigCloseGuard: appWindows.releaseConfigCloseGuard,
   stopUpdates: () => updater.stop(),
   appQuit: () => app.quit(),
@@ -446,7 +447,7 @@ app.whenReady().then(() => {
   syncRepoWatchers();
 
   if (!SMOKE_MODE) {
-    sessionResume = new SessionResumeTracker(appHome());
+    sessionResume = new sessionState.SessionResumeTracker(appHome());
     startup.resumeSavedServices();
   }
 

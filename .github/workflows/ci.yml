@@ -194,7 +194,6 @@ jobs:
           tests/process-manager-stop.test.ts
           tests/prescript-confirm-window.test.ts
           tests/main-confirm-queue.test.ts
-          tests/main-running-set.test.ts
           tests/main-startup.test.ts
           tests/postpone-choices.test.ts
 

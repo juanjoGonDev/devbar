@@ -36,7 +36,8 @@ export interface LinuxUpdateDeps extends VerifiedDownloadDeps {
   runProcess: RunProcess;
   pathExists: (target: string) => boolean;
   openExternal: (url: string) => void;
-  markUpdateExit: () => void;
+  /** `resume`: bring back what runs after the relaunch. */
+  markUpdateExit: (resume: boolean) => void;
   relaunch: () => void;
   quitAfter: (ms: number) => void;
 }
@@ -150,7 +151,7 @@ export function createLinuxUpdateFlow(
     phase.set({ state: 'restarting', version });
     // The package replaced the files on disk; relaunching starts the new
     // build. Marked as an update exit so the relaunch resumes the services.
-    deps.markUpdateExit();
+    deps.markUpdateExit(true);
     deps.relaunch();
     deps.quitAfter(200);
     return { ok: true, quitting: true, inPlace: true };

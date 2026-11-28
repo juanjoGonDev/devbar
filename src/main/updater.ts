@@ -151,7 +151,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     confirmInstall: injected.confirmInstall,
     stagedVersion: () => stagedUpdate?.version ?? null,
     busy: () => asking || stagingVersion !== null || isBusyPhase(phase.get()),
-    install: () => void updater.installStagedHeadless(),
+    install: (resume) => void updater.installStagedHeadless(resume),
     ask: () => void applyUpdateAndReport(),
     changed: () => broadcastStatus(),
   });
@@ -381,11 +381,12 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     pruneStagedUpdates,
     applyUpdate,
     canInstallStaged: () => swappable() !== null,
-    installStagedHeadless: async () => {
+    installStagedHeadless: async (resume = true) => {
       const ready = swappable();
       if (!ready) return { ok: false, error: 'not_staged' };
       return installStagedUpdate(deps, phase, ready.staged, ready.target, {
         ask: false,
+        resume,
       });
     },
     available: () => availableUpdate,

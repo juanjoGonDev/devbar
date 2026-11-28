@@ -209,6 +209,12 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       .filter((entry) => entry.kind === 'command' && entry.status === 'running')
       .map((entry) => entry.id);
   }
+  /** The actions in flight: an update's restart re-runs them. */
+  runningActionIds(): string[] {
+    return this.allStates()
+      .filter((entry) => entry.kind === 'action' && entry.status === 'running')
+      .map((entry) => entry.id);
+  }
   /** Root pid of every running command: what a socket scan walks down from. */
   runningCommandRoots(): Array<{ id: string; pid: number }> {
     return this.runningCommandIds().flatMap((id) => {

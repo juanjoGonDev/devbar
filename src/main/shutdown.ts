@@ -1,4 +1,8 @@
-import type { ResumeExitReason } from '../session-resume.js';
+import type {
+  ResumeExitReason,
+  ResumeExtras,
+  RunningSet,
+} from '../session-resume.js';
 import { errorMessage } from './ipc-validators.js';
 
 /**
@@ -42,7 +46,11 @@ export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 interface ResumeTrackerLike {
-  flush: (exit: ResumeExitReason, ids?: readonly string[]) => boolean;
+  flush: (
+    exit: ResumeExitReason,
+    ids?: readonly string[],
+    extras?: ResumeExtras,
+  ) => boolean;
 }
 
 export interface ShutdownDeps {
@@ -59,7 +67,8 @@ export interface ShutdownDeps {
   };
   /** Read late: the tracker only exists once the app-data dir is known. */
   sessionResume: () => ResumeTrackerLike | null;
-  runningCommandIds: () => string[];
+  /** What runs now: services, actions and workflow runs. */
+  runningSet: () => RunningSet;
   /** Drop the config window's unsaved-changes veto before the windows go. */
   releaseConfigCloseGuard: () => void;
   /** No update check or download may start or keep running past the quit. */
@@ -74,7 +83,12 @@ export interface ShutdownDeps {
 export interface ShutdownController {
   phase: () => ShutdownPhase;
   /** Record this exit as an UPDATE, so the relaunch may resume the services. */
-  markUpdateExit: () => void;
+  /**
+   * Record this exit as an UPDATE. `resume`: whether the relaunch brings
+   * back what was running (the install dialog's checkbox; headless installs
+   * pass true).
+   */
+  markUpdateExit: (resume: boolean) => void;
   cleanup: () => Promise<void>;
   onBeforeQuit: (event: { preventDefault(): void }) => void;
   onTerminalSignal: () => void;
@@ -104,6 +118,14 @@ export function createShutdownController(
    *  update flows to `update`. A `quit` snapshot is never resumed — a
    *  deliberate stop stays a stop. */
   let pendingExitReason: ResumeExitReason = 'quit';
+  /** The install dialog's «Volver a iniciar…»: unchecked, nothing resumes. */
+  let resumeAfterUpdate = true;
+
+  /** What the next launch gets back: nothing after an update that said no. */
+  const resumableSet = (): RunningSet =>
+    pendingExitReason === 'update' && !resumeAfterUpdate
+      ? { services: [], actions: [], workflows: [] }
+      : deps.runningSet();
 
   async function performShutdownCleanup(): Promise<void> {
     try {
@@ -115,22 +137,24 @@ export function createShutdownController(
       }
       deps.repoWatcher.closeAll();
       deps.remoteServer.close();
+      // Session resume: capture what runs BEFORE anything is cancelled or
+      // stopped (afterwards there is nothing left to hand over). Smoke mode
+      // runs on CI hosts without user services — skip it.
+      const tracker = deps.smokeMode ? null : deps.sessionResume();
+      const running = tracker ? resumableSet() : null;
       // Cancel every workflow run still in flight.
       if (deps.workflowRunner.anyRunning()) {
         try {
           deps.workflowRunner.cancelAll();
         } catch (_) {}
       }
-      // Session resume: capture the running set BEFORE the services are
-      // stopped (after stopAll there is nothing left to hand over), with the
-      // exit reason that decides whether the next launch may resume it. Smoke
-      // mode runs on CI hosts without user services — skip it.
-      const tracker = deps.smokeMode ? null : deps.sessionResume();
-      let resumeIds: string[] | null = null;
-      if (tracker) {
-        resumeIds = deps.runningCommandIds();
-        tracker.flush(pendingExitReason, resumeIds);
-      }
+      // Written with the exit reason that decides whether the next launch
+      // may resume it.
+      if (tracker && running)
+        tracker.flush(pendingExitReason, running.services, {
+          actions: running.actions,
+          workflows: running.workflows,
+        });
       // Every running service — commands, actions AND pre-scripts: stopAll
       // walks the manager's own state, not just the configured commands. Each
       // stop escalates to SIGKILL / taskkill /F after 5 s; the overall deadline
@@ -149,12 +173,13 @@ export function createShutdownController(
         // next launch would start a second copy (port conflicts, duplicate
         // work). Rewrite the snapshot without it — successfully stopped
         // commands keep their resume entries.
-        if (resumeIds && tracker) {
+        if (running && tracker) {
           const survivors = new Set(stopped.failed);
-          tracker.flush(
-            pendingExitReason,
-            resumeIds.filter((id) => !survivors.has(id)),
-          );
+          const gone = (id: string): boolean => !survivors.has(id);
+          tracker.flush(pendingExitReason, running.services.filter(gone), {
+            actions: running.actions.filter(gone),
+            workflows: running.workflows,
+          });
         }
       }
     } catch (err) {
@@ -193,8 +218,9 @@ export function createShutdownController(
 
   return {
     phase: () => phase,
-    markUpdateExit: () => {
+    markUpdateExit: (resume) => {
       pendingExitReason = 'update';
+      resumeAfterUpdate = resume;
     },
     cleanup,
 

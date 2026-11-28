@@ -32,6 +32,31 @@ export const RESUME_STATE_FILE = 'session-resume.json';
 export const RESUME_WINDOW_MS = 10 * 60 * 1000;
 
 /**
+ * The window for an `update` exit: the swap or installer runs between the
+ * quit and the relaunch, and the Windows installer bat alone may wait ~5 min
+ * for DevBar to exit before the (slow, antivirus-scanned) setup even starts.
+ */
+export const RESUME_UPDATE_WINDOW_MS = 30 * 60 * 1000;
+
+/** What else was running besides the services: re-run on resume. */
+export interface ResumeExtras {
+  /** Action process ids (`act:<group>:<action>`), re-run from scratch. */
+  actions?: readonly string[];
+  /** Workflow ids, re-run from their start. */
+  workflows?: readonly string[];
+}
+
+/** Everything a session hands over: services, actions and workflow runs. */
+export interface RunningSet {
+  services: string[];
+  actions: string[];
+  workflows: string[];
+}
+
+/** What an id in the snapshot stands for, for the launch-time gate. */
+export type ResumeKind = 'service' | 'action' | 'workflow';
+
+/**
  * Why the snapshot was written.
  *  - `live`   — written while the app was running (change/refresh).
  *  - `kill`   — the last write on exit, after SIGINT/SIGTERM (install-local,
@@ -45,14 +70,16 @@ export const RESUME_WINDOW_MS = 10 * 60 * 1000;
 export type ResumeExitReason = 'live' | 'kill' | 'quit' | 'update';
 
 export interface ResumeSnapshot {
-  /** Schema version. */
-  v: 1;
+  /** Schema version (v1 had `services` only; it is still read). */
+  v: 2;
   /** Epoch ms when the snapshot was taken. */
   at: number;
   /** Why the snapshot was written. */
   exit: ResumeExitReason;
   /** Process ids (`cmd:<group>:<command>`) that were running. */
   services: string[];
+  actions: string[];
+  workflows: string[];
 }
 
 /** Why a launch decided (or not) to resume. */
@@ -64,8 +91,12 @@ type ResumeReason =
   | 'user-quit' // previous session ended in a deliberate quit — deleted
   | 'empty'; // nothing left after filtering to valid ids — deleted
 interface ResumeDecision {
-  /** Process ids to start (order preserved from the snapshot). */
+  /** Service process ids to start (order preserved from the snapshot). */
   resume: string[];
+  /** Action process ids to re-run. */
+  actions: string[];
+  /** Workflow ids to run again from their start. */
+  workflows: string[];
   /** What the decision was and why — for logging. */
   reason: ResumeReason;
 }
@@ -116,19 +147,24 @@ export function saveSnapshot(
   services: readonly string[],
   exit: ResumeExitReason,
   clock: Clock = realClock,
+  extras: ResumeExtras = {},
 ): boolean {
+  const actions = [...(extras.actions ?? [])];
+  const workflows = [...(extras.workflows ?? [])];
   try {
     const file = snapshotFile(dir);
-    if (services.length === 0) {
+    if (services.length + actions.length + workflows.length === 0) {
       fs.rmSync(file, { force: true });
       return true;
     }
     fs.mkdirSync(dir, { recursive: true });
     const snap: ResumeSnapshot = {
-      v: 1,
+      v: 2,
       at: clock.now(),
       exit,
       services: [...services],
+      actions,
+      workflows,
     };
     const tmp = `${file}.tmp-${process.pid}`;
     try {
@@ -165,26 +201,33 @@ export function saveSnapshot(
  */
 export function consumeSnapshot(
   dir: string,
-  isValid: (id: string) => boolean,
+  isValid: (id: string, kind: ResumeKind) => boolean,
   clock: Clock = realClock,
 ): ResumeDecision {
   const file = snapshotFile(dir);
+  const nothing = (reason: ResumeReason): ResumeDecision => ({
+    resume: [],
+    actions: [],
+    workflows: [],
+    reason,
+  });
   let raw: string;
   try {
     raw = fs.readFileSync(file, 'utf8');
   } catch {
-    return { resume: [], reason: 'none' };
+    return nothing('none');
   }
   try {
     const parsed: unknown = JSON.parse(raw);
-    const snap = parsed as Partial<ResumeSnapshot> | null;
+    const snap = parsed as
+      (Omit<Partial<ResumeSnapshot>, 'v'> & { v?: unknown }) | null;
     if (
       typeof snap !== 'object' ||
       snap === null ||
       // Full persisted contract: an unknown schema version or exit reason
       // means the snapshot was written by another (future?) version —
       // do not start services under unknown semantics.
-      snap.v !== 1 ||
+      (snap.v !== 1 && snap.v !== 2) ||
       typeof snap.at !== 'number' ||
       !Number.isFinite(snap.at) ||
       (snap.exit !== 'live' &&
@@ -193,21 +236,34 @@ export function consumeSnapshot(
         snap.exit !== 'update') ||
       !Array.isArray(snap.services)
     ) {
-      return { resume: [], reason: 'corrupt' };
+      return nothing('corrupt');
     }
     // A clock rewind (at in the future) makes the age negative: treat it as
     // fresh rather than corrupt — the data itself is intact.
-    if (clock.now() - snap.at > RESUME_WINDOW_MS)
-      return { resume: [], reason: 'stale' };
-    const services = snap.services.filter(
-      (s): s is string => typeof s === 'string',
-    );
-    if (snap.exit === 'quit') return { resume: [], reason: 'user-quit' };
-    const valid = services.filter(isValid);
-    if (valid.length === 0) return { resume: [], reason: 'empty' };
-    return { resume: valid, reason: 'fresh' };
+    const window =
+      snap.exit === 'update' ? RESUME_UPDATE_WINDOW_MS : RESUME_WINDOW_MS;
+    if (clock.now() - snap.at > window) return nothing('stale');
+    if (snap.exit === 'quit') return nothing('user-quit');
+    // v1 has no actions/workflows; a non-array reads as none.
+    const valid = (list: unknown, kind: ResumeKind): string[] =>
+      Array.isArray(list)
+        ? list.filter(
+            (id): id is string => typeof id === 'string' && isValid(id, kind),
+          )
+        : [];
+    const decision: ResumeDecision = {
+      resume: valid(snap.services, 'service'),
+      actions: valid(snap.actions, 'action'),
+      workflows: valid(snap.workflows, 'workflow'),
+      reason: 'fresh',
+    };
+    const count =
+      decision.resume.length +
+      decision.actions.length +
+      decision.workflows.length;
+    return count === 0 ? nothing('empty') : decision;
   } catch {
-    return { resume: [], reason: 'corrupt' };
+    return nothing('corrupt');
   } finally {
     try {
       fs.rmSync(file, { force: true });
@@ -285,14 +341,18 @@ export class SessionResumeTracker {
    * live running set; the tracker's own copy may be <1 debounce old).
    * Cancels every pending timer — the app is going.
    */
-  flush(exit: ResumeExitReason, ids?: readonly string[]): boolean {
+  flush(
+    exit: ResumeExitReason,
+    ids?: readonly string[],
+    extras: ResumeExtras = {},
+  ): boolean {
     if (this.writeTimer !== null) {
       this.timers.clearTimeout(this.writeTimer);
       this.writeTimer = null;
     }
     if (ids !== undefined) this.pending = [...ids];
     this.stopRefresh();
-    return saveSnapshot(this.dir, this.pending, exit, this.clock);
+    return saveSnapshot(this.dir, this.pending, exit, this.clock, extras);
   }
 
   /** Drop everything without writing (never reached in normal exits). */
@@ -321,4 +381,28 @@ export class SessionResumeTracker {
       this.refreshTimer = null;
     }
   }
+}
+
+/**
+ * What runs right now, as a session hands it over: the services, the
+ * actions in flight and the workflow runs. Workflows run pre-scripts, never
+ * actions, so an action here was started on its own and re-runs on its own.
+ */
+export function runningSet(
+  processManager: {
+    runningCommandIds: () => string[];
+    runningActionIds: () => string[];
+  },
+  workflowRunner: {
+    runStates: () => ReadonlyArray<{ workflowId: string; status: string }>;
+  },
+): RunningSet {
+  return {
+    services: processManager.runningCommandIds(),
+    actions: processManager.runningActionIds(),
+    workflows: workflowRunner
+      .runStates()
+      .filter((run) => run.status === 'running')
+      .map((run) => run.workflowId),
+  };
 }

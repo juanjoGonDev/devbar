@@ -53,7 +53,12 @@ function harness(overrides: Partial<StartupDeps> = {}) {
       run: () => Promise.resolve(runResult),
       current: () => null,
     },
-    consumeSnapshot: () => ({ resume: [], reason: 'kill' }),
+    consumeSnapshot: () => ({
+      resume: [],
+      actions: [],
+      workflows: [],
+      reason: 'kill',
+    }),
     broadcastToast: (kind, message) => toasts.push({ kind, message }),
     showCompletionNotification: (_title, body) => notices.push(body),
     wasOpenedAtLogin: () => true,
@@ -105,7 +110,12 @@ describe('src/main/startup.ts', () => {
     it('restarts what the snapshot says was running', () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const h = harness({
-        consumeSnapshot: () => ({ resume: ['cmd:g1:web'], reason: 'update' }),
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: [],
+          workflows: [],
+          reason: 'update',
+        }),
       });
       h.startup.resumeSavedServices();
       expect(h.started).toEqual(['cmd:g1:web']);
@@ -121,7 +131,12 @@ describe('src/main/startup.ts', () => {
         .spyOn(console, 'warn')
         .mockImplementation(() => undefined);
       const h = harness({
-        consumeSnapshot: () => ({ resume: ['a', 'b'], reason: 'kill' }),
+        consumeSnapshot: () => ({
+          resume: ['a', 'b'],
+          actions: [],
+          workflows: [],
+          reason: 'kill',
+        }),
         processManager: {
           resolveTarget: () => null,
           start: (id) => (id === 'a' ? { ok: true } : { ok: false }),
@@ -135,6 +150,75 @@ describe('src/main/startup.ts', () => {
       warn.mockRestore();
     });
 
+    it('re-runs the actions and workflows that were running', () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const runs: string[] = [];
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: ['act:g1:build'],
+          workflows: ['wf1'],
+          reason: 'fresh',
+        }),
+        workflowRunner: {
+          run: (id, cause) => {
+            runs.push(`${id}:${cause}`);
+            return Promise.resolve({ ok: true, runId: 1 });
+          },
+          current: () => null,
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(h.started).toEqual(['cmd:g1:web', 'act:g1:build']);
+      expect(runs).toEqual(['wf1:startup']);
+      expect(h.toasts).toEqual([{ kind: 'ok', message: 'Restaurado: 3' }]);
+      log.mockRestore();
+    });
+
+    it('resumes an action or workflow only when nothing would ask first', () => {
+      const seen: string[] = [];
+      const gated: Workflow = {
+        id: 'wf-gated',
+        name: 'Gated',
+        enabled: true,
+        hidden: false,
+        trigger: { kind: 'manual', confirm: true },
+        graph: { blocks: [], edges: [] },
+      };
+      const plain: Workflow = {
+        ...gated,
+        id: 'wf-plain',
+        trigger: { kind: 'manual', confirm: false },
+      };
+      const h = harness({
+        configStore: {
+          listGroups: () => [],
+          listWorkflows: () => [gated, plain],
+        },
+        consumeSnapshot: (canResume) => {
+          for (const [id, kind] of [
+            ['act:g1:a', 'action'],
+            ['act:g1:gated', 'action'],
+            ['wf-gated', 'workflow'],
+            ['wf-plain', 'workflow'],
+            ['wf-gone', 'workflow'],
+          ] as const)
+            if (canResume(id, kind)) seen.push(id);
+          return { resume: [], actions: [], workflows: [], reason: 'kill' };
+        },
+        processManager: {
+          resolveTarget: (id) =>
+            id === 'act:g1:gated'
+              ? { kind: 'action', target: { command: 'x', confirm: true } }
+              : { kind: 'action', target: { command: 'pnpm build' } },
+          start: () => ({ ok: true }),
+          pushLog: () => undefined,
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(seen).toEqual(['act:g1:a', 'wf-plain']);
+    });
+
     it('never resumes an action, a blank command or a confirm-gated one', () => {
       const seen: string[] = [];
       const h = harness({
@@ -145,8 +229,8 @@ describe('src/main/startup.ts', () => {
             'cmd:g1:gated',
             'cmd:g1:web',
           ])
-            if (canResume(id)) seen.push(id);
-          return { resume: [], reason: 'kill' };
+            if (canResume(id, 'service')) seen.push(id);
+          return { resume: [], actions: [], workflows: [], reason: 'kill' };
         },
         processManager: {
           resolveTarget: (id) =>

@@ -127,7 +127,8 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
     showBannerNotification: (_title, body, options) =>
       (options?.logOnly ? notices : banners).push(body),
     toast: (kind, message) => toasts.push({ kind, message }),
-    markUpdateExit: () => calls.push('markUpdateExit'),
+    markUpdateExit: (resume) =>
+      calls.push(resume ? 'markUpdateExit' : 'markUpdateExit:no-resume'),
     quitAfter: (ms) => calls.push(`quit:${ms}`),
     configFocused: () => false,
     autoUpdate: () => true,
@@ -136,8 +137,10 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
       // «Posponer…» to an hour from now.
       return Promise.resolve<ConfirmAnswer>(
         confirm.answer === 'later'
-          ? { decision: 'later', at: Date.now() + 60 * 60 * 1000 }
-          : { decision: confirm.answer },
+          ? { decision: 'later', at: Date.now() + 60 * 60 * 1000, resume: true }
+          : confirm.answer === 'confirm'
+            ? { decision: 'confirm', resume: true }
+            : { decision: 'cancel' },
       );
     },
     installSchedule: {

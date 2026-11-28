@@ -11,6 +11,7 @@ import {
 } from '../autostart-schedule.js';
 import type { Group, LogEntry, Workflow } from '../domain-types.js';
 import { runnableScriptCount } from '../pipeline-graph.js';
+import type { ResumeKind } from '../session-resume.js';
 import type { RunResult } from '../pre-script-runner.js';
 import { startupWorkflow } from '../workflows.js';
 
@@ -47,8 +48,10 @@ export interface StartupDeps {
     current: (workflowId: string) => Promise<RunResult> | null;
   };
   /** Consumes (and deletes) the previous session's snapshot. */
-  consumeSnapshot: (canResume: (id: string) => boolean) => {
+  consumeSnapshot: (canResume: (id: string, kind: ResumeKind) => boolean) => {
     resume: string[];
+    actions: string[];
+    workflows: string[];
     reason: string;
   };
   broadcastToast: (kind: string, message: string) => void;
@@ -139,30 +142,50 @@ export function createStartup(deps: StartupDeps): Startup {
      * bypass a confirmation gate.
      */
     resumeSavedServices(): void {
-      const canResume = (id: string): boolean => {
+      // Nothing that would ask first is resumed unattended: no confirm-gated
+      // command or action, no workflow whose manual trigger confirms.
+      const canResume = (id: string, kind: ResumeKind): boolean => {
+        if (kind === 'workflow') {
+          const workflow = configStore.listWorkflows().find((w) => w.id === id);
+          if (!workflow) return false;
+          const { trigger } = workflow;
+          return !(trigger.kind === 'manual' && trigger.confirm);
+        }
         const resolved = processManager.resolveTarget(id);
-        if (!resolved || resolved.kind !== 'command') return false;
+        const expected = kind === 'service' ? 'command' : 'action';
+        if (!resolved || resolved.kind !== expected) return false;
         if (!resolved.target.command || !resolved.target.command.trim())
           return false;
         return !resolved.target.confirm;
       };
       const decision = deps.consumeSnapshot(canResume);
-      if (decision.resume.length === 0) return;
+      const processes = [...decision.resume, ...decision.actions];
+      const total = processes.length + decision.workflows.length;
+      if (total === 0) return;
       let started = 0;
-      for (const id of decision.resume) {
+      for (const id of processes) {
         const result = processManager.start(id);
         if (result.ok) started++;
         else console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
       }
+      // A workflow runs again from its start, as at boot (no manual confirm).
+      for (const id of decision.workflows) {
+        started++;
+        void workflowRunner.run(id, 'startup');
+      }
       console.log(
-        `[resume] ${started}/${decision.resume.length} services restored (reason: ${decision.reason})`,
+        `[resume] ${started}/${total} restored (reason: ${decision.reason})`,
       );
       // No window may exist yet (tray app) — then this is a harmless no-op.
+      const label =
+        total === decision.resume.length
+          ? 'Servicios restaurados'
+          : 'Restaurado';
       deps.broadcastToast(
         'ok',
-        started === decision.resume.length
-          ? `Servicios restaurados: ${started}`
-          : `Servicios restaurados: ${started} de ${decision.resume.length}`,
+        started === total
+          ? `${label}: ${started}`
+          : `${label}: ${started} de ${total}`,
       );
     },
 

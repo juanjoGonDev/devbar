@@ -163,6 +163,7 @@ describe('renderer/prescript-confirm.ts', () => {
           confirmLabel: 'Reiniciar e instalar',
           cancelLabel: 'Ahora no',
           postpone: true,
+          resumeCounts: { services: 3, actions: 0, workflows: 1 },
           clickToConfirm: true,
         }),
       );
@@ -209,7 +210,11 @@ describe('renderer/prescript-confirm.ts', () => {
       choice('tonight').click();
       byId('pc-btn-schedule').click();
       expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
-        ['t1', 'later', new Date(2026, 10, 28, 22, 0).getTime()],
+        [
+          't1',
+          'later',
+          { at: new Date(2026, 10, 28, 22, 0).getTime(), resume: true },
+        ],
       ]);
     });
 
@@ -223,7 +228,45 @@ describe('renderer/prescript-confirm.ts', () => {
       input.value = '08:30';
       byId('pc-btn-schedule').click();
       expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
-        ['t1', 'later', new Date(2026, 10, 29, 8, 30).getTime()],
+        [
+          't1',
+          'later',
+          { at: new Date(2026, 10, 29, 8, 30).getTime(), resume: true },
+        ],
+      ]);
+    });
+
+    it('offers to bring back what runs, checked, saying how much', async () => {
+      const gate = await openInstall();
+      const resume = byId('pc-resume-check') as HTMLInputElement;
+      expect(byId('pc-resume').hidden).toBe(false);
+      expect(resume.checked).toBe(true);
+      expect(byId('pc-resume').textContent).toContain(
+        'Volver a iniciar lo que esté en marcha',
+      );
+      expect(byId('pc-resume-hint').textContent).toBe(
+        '3 servicios, 1 workflow',
+      );
+      byId('pc-btn-confirm').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, detail: 1 }),
+      );
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        ['t1', 'confirm', { resume: true }],
+      ]);
+    });
+
+    it('sends the unchecked choice with a postponed install too', async () => {
+      const gate = await openInstall();
+      (byId('pc-resume-check') as HTMLInputElement).checked = false;
+      byId('pc-btn-later').click();
+      choice('tomorrow').click();
+      byId('pc-btn-schedule').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        [
+          't1',
+          'later',
+          { at: new Date(2026, 10, 29, 9, 0).getTime(), resume: false },
+        ],
       ]);
     });
 
@@ -250,10 +293,11 @@ describe('renderer/prescript-confirm.ts', () => {
       ]);
     });
 
-    it('has no «Posponer…» for a script', async () => {
+    it('has no «Posponer…» nor «Volver a iniciar…» for a script', async () => {
       const gate = await openGate('?token=t1');
       await gate.settle('getPrescriptConfirmContext', context());
       expect(byId('pc-btn-later').hidden).toBe(true);
+      expect(byId('pc-resume').hidden).toBe(true);
     });
 
     it('cancels from the cancel button', async () => {

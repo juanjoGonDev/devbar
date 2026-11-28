@@ -42,6 +42,11 @@ function harness(openFailure: Error | null = null) {
       (timer as unknown as Timer).cleared = true;
     },
     now: () => clock.now,
+    running: () => ({
+      services: ['cmd:g1:web', 'cmd:g1:api'],
+      actions: [],
+      workflows: ['wf1'],
+    }),
   });
   return { queue, windows, timers, clock };
 }
@@ -228,21 +233,40 @@ describe('src/main/confirm-queue.ts', () => {
         confirmLabel: 'Reiniciar e instalar',
         cancelLabel: 'Ahora no',
         postpone: true,
+        resumeCounts: { services: 2, actions: 0, workflows: 1 },
         clickToConfirm: true,
       });
       expect(timers).toHaveLength(0);
       queue.resolveConfirm('t1', 'confirm');
-      await expect(answer).resolves.toEqual({ decision: 'confirm' });
+      await expect(answer).resolves.toEqual({
+        decision: 'confirm',
+        resume: true,
+      });
+    });
+
+    it('carries the «Volver a iniciar…» choice with the answer', async () => {
+      const { queue } = harness();
+      const answer = queue.confirmInstall('1.3.0');
+      await tick();
+      queue.resolveConfirm('t1', 'confirm', { resume: false });
+      await expect(answer).resolves.toEqual({
+        decision: 'confirm',
+        resume: false,
+      });
     });
 
     it('answers «later» with the time the user chose', async () => {
       const { queue } = harness();
       const answer = queue.confirmInstall('1.3.0');
       await tick();
-      queue.resolveConfirm('t1', 'later', 1_800_000_000_000);
+      queue.resolveConfirm('t1', 'later', {
+        at: 1_800_000_000_000,
+        resume: false,
+      });
       await expect(answer).resolves.toEqual({
         decision: 'later',
         at: 1_800_000_000_000,
+        resume: false,
       });
     });
 
@@ -460,7 +484,10 @@ describe('src/main/confirm-queue.ts', () => {
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'confirm');
-      await expect(install).resolves.toEqual({ decision: 'confirm' });
+      await expect(install).resolves.toEqual({
+        decision: 'confirm',
+        resume: true,
+      });
     });
 
     it('never shows ahead of a real install queued after it', async () => {

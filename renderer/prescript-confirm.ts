@@ -19,15 +19,38 @@ let keyboardConfirms = false;
 // No yes at all, not even a click, before the question is on screen: the
 // window may show while its context is still loading. A no is always fine.
 let asked = false;
+/** An update install: its answer carries «Volver a iniciar…». */
+let installsUpdate = false;
 function decide(decision: 'confirm' | 'cancel'): void;
 function decide(decision: 'later', at: number): void;
 function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
   if (decided || !token) return;
   decided = true;
   if (countdownInterval) clearInterval(countdownInterval);
-  if (decision === 'later')
-    void window.api.resolvePrescriptConfirm(token, decision, at);
+  const resume = byId('pc-resume-check', HTMLInputElement).checked;
+  if (decision === 'later' && at !== undefined)
+    void window.api.resolvePrescriptConfirm(token, decision, { at, resume });
+  else if (decision === 'confirm' && installsUpdate)
+    void window.api.resolvePrescriptConfirm(token, decision, { resume });
   else void window.api.resolvePrescriptConfirm(token, decision);
+}
+
+const plural = (n: number, one: string, many: string): string =>
+  `${String(n)} ${n === 1 ? one : many}`;
+
+/** «3 servicios, 1 workflow»: what «Volver a iniciar…» brings back. */
+function resumeHint(counts: {
+  services: number;
+  actions: number;
+  workflows: number;
+}): string {
+  return [
+    counts.services ? plural(counts.services, 'servicio', 'servicios') : '',
+    counts.actions ? plural(counts.actions, 'acción', 'acciones') : '',
+    counts.workflows ? plural(counts.workflows, 'workflow', 'workflows') : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 async function init(): Promise<void> {
   if (!token) {
@@ -65,6 +88,12 @@ async function init(): Promise<void> {
     byId('pc-btn-cancel', HTMLButtonElement).textContent = context.cancelLabel;
   // A third answer (installing an update later): shown only when offered.
   byId('pc-btn-later', HTMLButtonElement).hidden = context.postpone !== true;
+  // Installing an update: whether the relaunch brings back what runs.
+  installsUpdate = context.postpone === true;
+  byId('pc-resume', HTMLElement).hidden = !installsUpdate;
+  byId('pc-resume-hint', HTMLElement).textContent = context.resumeCounts
+    ? resumeHint(context.resumeCounts)
+    : '';
   if (context.secs != null) {
     const button = byId(
       context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',

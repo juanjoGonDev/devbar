@@ -172,7 +172,27 @@ describe('src/main/ipc/runtime-ipc.ts', () => {
         decision: 'later',
         at,
       });
-      expect(h.confirms.resolveConfirm).toHaveBeenCalledWith('t1', 'later', at);
+      expect(h.confirms.resolveConfirm).toHaveBeenCalledWith('t1', 'later', {
+        at,
+        resume: true,
+      });
+      h.ipc.invoke('prescriptConfirm:resolve', {
+        token: 't1',
+        decision: 'confirm',
+        resume: false,
+      });
+      expect(h.confirms.resolveConfirm).toHaveBeenLastCalledWith(
+        't1',
+        'confirm',
+        { resume: false },
+      );
+      expect(() =>
+        h.ipc.invoke('prescriptConfirm:resolve', {
+          token: 't1',
+          decision: 'confirm',
+          resume: 'yes',
+        }),
+      ).toThrow();
       expect(() =>
         h.ipc.invoke('prescriptConfirm:resolve', {
           token: 't1',

@@ -3,10 +3,22 @@ import type { Action, Command, Group, PreScript } from '../domain-types.js';
 import type { PrescriptConfirmContext } from '../ipc-contract.js';
 import type { RemoteConfirmView } from '../ipc-contract/remote-wire.js';
 import type { ConfirmDecision } from './ipc-validators.js';
+import type { RunningSet } from '../session-resume.js';
 
-/** The modal's answer; «Posponer…» carries the time chosen there (epoch ms). */
+/**
+ * The modal's answer. «Posponer…» carries the time chosen there (epoch ms);
+ * both ways of installing carry «Volver a iniciar lo que esté en marcha».
+ */
 export type ConfirmAnswer =
-  { decision: 'confirm' | 'cancel' } | { decision: 'later'; at: number };
+  | { decision: 'cancel' }
+  | { decision: 'confirm'; resume: boolean }
+  | { decision: 'later'; at: number; resume: boolean };
+
+/** What an answer may carry besides its decision. */
+interface AnswerExtras {
+  at?: number;
+  resume?: boolean;
+}
 
 const CANCEL: ConfirmAnswer = { decision: 'cancel' };
 
@@ -74,6 +86,8 @@ export interface ConfirmQueueDeps {
   setTimer?: (fn: () => void, ms: number) => NodeJS.Timeout;
   clearTimer?: (timer: NodeJS.Timeout) => void;
   now?: () => number;
+  /** What runs now: the install modal says how much comes back. */
+  running?: () => RunningSet;
 }
 
 export interface ConfirmQueue {
@@ -107,11 +121,12 @@ export interface ConfirmQueue {
     groupName: string | null,
   ) => Promise<boolean>;
   cancelConfirm: () => void;
-  /** `at` goes with `later` only: the time a postponed install was set to. */
+  /** `at` goes with `later` (the time a postponed install was set to);
+   *  `resume`, with an install's answer (default: bring everything back). */
   resolveConfirm: (
     token: string,
     decision: ConfirmDecision,
-    at?: number,
+    extras?: AnswerExtras,
   ) => void;
   hasPending: (token: string) => boolean;
   /**
@@ -160,7 +175,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
   function resolveConfirm(
     token: string,
     decision: ConfirmDecision,
-    at?: number,
+    { at, resume = true }: AnswerExtras = {},
   ): void {
     const entry = pendingConfirms.get(token);
     if (!entry) return; // no-op guard => double-resolve safe
@@ -168,8 +183,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     if (entry.timer) clearTimer(entry.timer);
     if (entry.win && !entry.win.isDestroyed()) entry.win.close();
     // A «later» with no time to install at is no answer to act on.
-    if (decision !== 'later') entry.resolve({ decision });
-    else entry.resolve(at === undefined ? CANCEL : { decision, at });
+    if (decision === 'cancel') entry.resolve(CANCEL);
+    else if (decision === 'confirm') entry.resolve({ decision, resume });
+    else entry.resolve(at === undefined ? CANCEL : { decision, at, resume });
     changed();
   }
 
@@ -268,6 +284,19 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     return result;
   }
 
+  /** How much «Volver a iniciar…» would bring back, when it is known. */
+  function resumeCounts(): Pick<PrescriptConfirmContext, 'resumeCounts'> {
+    const running = deps.running?.();
+    if (!running) return {};
+    return {
+      resumeCounts: {
+        services: running.services.length,
+        actions: running.actions.length,
+        workflows: running.workflows.length,
+      },
+    };
+  }
+
   function askToInstall(
     version: string,
     origin: YieldingOrigin,
@@ -285,6 +314,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       confirmLabel: 'Reiniciar e instalar',
       cancelLabel: 'Ahora no',
       postpone: true,
+      ...resumeCounts(),
       clickToConfirm: true,
     };
     // Never over another confirmation (a workflow's opens outside the queue):

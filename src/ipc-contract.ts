@@ -157,6 +157,9 @@ export interface PrescriptConfirmContext {
   /** Offers «Posponer…»: a second view picks when to install the update,
    *  answered as `later` with that time. */
   postpone?: boolean;
+  /** An update install: how many services, actions and workflow runs
+   *  «Volver a iniciar lo que esté en marcha» would bring back. */
+  resumeCounts?: { services: number; actions: number; workflows: number };
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;
@@ -377,8 +380,9 @@ export interface DevBarApi
   resolvePrescriptConfirm(
     token: string,
     decision: 'confirm' | 'cancel' | 'later',
-    /** With `later`: when to install, in epoch ms. */
-    at?: number,
+    /** `at` with `later` (when to install, epoch ms); `resume` with an
+     *  update install (bring back what runs). */
+    extras?: { at?: number; resume?: boolean },
   ): Promise<SimpleResult>;
   quit(): Promise<SimpleResult>;
   /**

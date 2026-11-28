@@ -54,7 +54,8 @@ export interface AssistedUpdateDeps extends VerifiedDownloadDeps {
   ) => void;
   toast: (kind: string, message: string) => void;
   /** Record this exit as an UPDATE so the relaunch may resume the services. */
-  markUpdateExit: () => void;
+  /** `resume`: bring back what runs after the relaunch. */
+  markUpdateExit: (resume: boolean) => void;
   quitAfter: (ms: number) => void;
 }
 
@@ -130,7 +131,7 @@ export async function runAssistedUpdate(
   // this process; the single-instance lock means this is the only instance.
   // A small delay lets the Finder window surface first.
   phase.set({ state: 'restarting', version });
-  deps.markUpdateExit();
+  deps.markUpdateExit(true);
   deps.quitAfter(1200);
   return { ok: true, path: dest, quitting: true };
 }

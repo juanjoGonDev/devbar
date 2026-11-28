@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import {
+  ipcBooleanField,
   ipcConfirmDecision,
   ipcLaterAt,
   ipcRecord,
@@ -27,7 +28,7 @@ export interface RuntimeIpcDeps extends RuntimeActionsDeps {
     resolveConfirm: (
       token: string,
       decision: ConfirmDecision,
-      at?: number,
+      extras?: { at?: number; resume?: boolean },
     ) => void;
   };
 }
@@ -56,8 +57,15 @@ export function registerRuntimeIpc(
       const raw = ipcRecord(payload);
       const token = ipcString(raw.token, 'token');
       const decision = ipcConfirmDecision(raw.decision);
+      const resume =
+        raw.resume === undefined ? undefined : ipcBooleanField(raw, 'resume');
       if (decision === 'later')
-        deps.confirms.resolveConfirm(token, decision, ipcLaterAt(raw.at));
+        deps.confirms.resolveConfirm(token, decision, {
+          at: ipcLaterAt(raw.at),
+          resume: resume ?? true,
+        });
+      else if (resume !== undefined)
+        deps.confirms.resolveConfirm(token, decision, { resume });
       else deps.confirms.resolveConfirm(token, decision);
       return { ok: true };
     },

@@ -5,11 +5,12 @@ import {
   withDeadline,
   type ShutdownDeps,
 } from '../src/main/shutdown.js';
-import type { ResumeExitReason } from '../src/session-resume.js';
+import type { ResumeExitReason, ResumeExtras } from '../src/session-resume.js';
 
 interface Flush {
   exit: ResumeExitReason;
   ids: readonly string[] | undefined;
+  extras?: ResumeExtras | undefined;
 }
 
 function harness(overrides: Partial<ShutdownDeps> = {}) {
@@ -34,12 +35,16 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
       forceKillAll: () => calls.push('forceKillAll'),
     },
     sessionResume: () => ({
-      flush: (exit, ids) => {
-        flushes.push({ exit, ids });
+      flush: (exit, ids, extras) => {
+        flushes.push({ exit, ids, ...(extras ? { extras } : {}) });
         return true;
       },
     }),
-    runningCommandIds: () => ['cmd:g1:web', 'cmd:g1:api'],
+    runningSet: () => ({
+      services: ['cmd:g1:web', 'cmd:g1:api'],
+      actions: [],
+      workflows: [],
+    }),
     releaseConfigCloseGuard: () => calls.push('releaseGuard'),
     stopUpdates: () => calls.push('stopUpdates'),
     appQuit: () => calls.push('quit'),
@@ -132,13 +137,50 @@ describe('src/main/shutdown.ts', () => {
       const h = harness();
       await h.controller.cleanup();
       expect(h.flushes).toEqual([
-        { exit: 'quit', ids: ['cmd:g1:web', 'cmd:g1:api'] },
+        {
+          exit: 'quit',
+          ids: ['cmd:g1:web', 'cmd:g1:api'],
+          extras: { actions: [], workflows: [] },
+        },
+      ]);
+    });
+
+    it('captures the running actions and workflows before cancelling them', async () => {
+      let cancelled = false;
+      const h = harness({
+        workflowRunner: {
+          anyRunning: () => !cancelled,
+          cancelAll: () => {
+            cancelled = true;
+          },
+        },
+        runningSet: () => ({
+          services: ['cmd:g1:web'],
+          actions: cancelled ? [] : ['act:g1:build'],
+          workflows: cancelled ? [] : ['wf1'],
+        }),
+      });
+      h.controller.markUpdateExit(true);
+      await h.controller.cleanup();
+      expect(h.flushes[0]).toEqual({
+        exit: 'update',
+        ids: ['cmd:g1:web'],
+        extras: { actions: ['act:g1:build'], workflows: ['wf1'] },
+      });
+    });
+
+    it('resumes nothing after an update the user chose not to resume', async () => {
+      const h = harness();
+      h.controller.markUpdateExit(false);
+      await h.controller.cleanup();
+      expect(h.flushes).toEqual([
+        { exit: 'update', ids: [], extras: { actions: [], workflows: [] } },
       ]);
     });
 
     it('records an update exit once the updater marks one', async () => {
       const h = harness();
-      h.controller.markUpdateExit();
+      h.controller.markUpdateExit(true);
       await h.controller.cleanup();
       expect(h.flushes[0]?.exit).toBe('update');
     });

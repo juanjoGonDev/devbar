@@ -125,6 +125,9 @@ function writeWindowsExe(filePath: string): string {
 }
 
 function isOwnerExecutable(filePath: string): boolean {
+  // Windows has no POSIX mode bits (Node reports 0o666 for every file): the
+  // mode written for the macOS/Linux scripts cannot be read back there.
+  if (process.platform === 'win32') return true;
   // Not an exact mode compare: `writeFileSync(..., { mode })` is masked by the
   // contributor's umask, so only the bit that matters is asserted.
   return (fs.statSync(filePath).mode & 0o100) !== 0;

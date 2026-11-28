@@ -16,7 +16,12 @@ describe('src/main/updater.ts — install modal', () => {
       confirmInstall: (version) => {
         h.asked.push(version);
         return new Promise<ConfirmAnswer>((resolve) => {
-          answer = (decision) => resolve({ decision });
+          answer = (decision) =>
+            resolve(
+              decision === 'confirm'
+                ? { decision, resume: true }
+                : { decision },
+            );
         });
       },
     });
@@ -70,13 +75,13 @@ describe('src/main/updater.ts — install modal', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();
     const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-    h.setScheduled({ version: '1.3.0', at });
+    h.setScheduled({ version: '1.3.0', at, resume: true });
     await h.updater.runUpdateCheck();
     await vi.waitFor(() =>
       expect(h.updater.status().phase.state).toBe('ready-to-install'),
     );
     expect(h.asked).toEqual([]);
-    expect(h.scheduled()).toEqual({ version: '1.3.0', at });
+    expect(h.scheduled()).toEqual({ version: '1.3.0', at, resume: true });
     h.updater.cancelScheduledInstall(); // no timer left behind
     log.mockRestore();
   });
@@ -95,7 +100,7 @@ describe('src/main/updater.ts — install modal', () => {
     try {
       const h = harness();
       const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
-      h.setScheduled({ version: '1.3.0', at });
+      h.setScheduled({ version: '1.3.0', at, resume: true });
       let wake = (): void => undefined;
       h.updater.startCheckLoop((listener) => {
         wake = listener;
@@ -108,7 +113,7 @@ describe('src/main/updater.ts — install modal', () => {
       wake(); // a resume after the quit began must not rearm it
       await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
       expect(h.calls).not.toContain('spawnSwap');
-      expect(h.scheduled()).toEqual({ version: '1.3.0', at });
+      expect(h.scheduled()).toEqual({ version: '1.3.0', at, resume: true });
     } finally {
       vi.useRealTimers();
       log.mockRestore();
@@ -121,10 +126,35 @@ describe('src/main/updater.ts — install modal', () => {
     h.setScheduled({
       version: '1.2.5',
       at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      resume: true,
     });
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.asked).toEqual(['1.3.0']));
     expect(h.scheduled()).toBeNull();
+    log.mockRestore();
+  });
+
+  it('tells the shutdown not to bring anything back when the box was unchecked', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness({
+      confirmInstall: (version) => {
+        h.asked.push(version);
+        return Promise.resolve({ decision: 'confirm', resume: false });
+      },
+    });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.calls).toContain('quit:200'));
+    expect(h.calls).toContain('markUpdateExit:no-resume');
+    log.mockRestore();
+  });
+
+  it('brings everything back after a headless install', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.updater.canInstallStaged()).toBe(true));
+    await h.updater.installStagedHeadless();
+    expect(h.calls).toContain('markUpdateExit');
     log.mockRestore();
   });
 
@@ -153,7 +183,12 @@ describe('src/main/updater.ts — install modal', () => {
       confirmInstall: (version) => {
         h.asked.push(version);
         return new Promise<ConfirmAnswer>((resolve) => {
-          answer = (decision) => resolve({ decision });
+          answer = (decision) =>
+            resolve(
+              decision === 'confirm'
+                ? { decision, resume: true }
+                : { decision },
+            );
         });
       },
     });
@@ -178,7 +213,12 @@ describe('src/main/updater.ts — install modal', () => {
       confirmInstall: (version) => {
         h.asked.push(version);
         return new Promise<ConfirmAnswer>((resolve) => {
-          answer = (decision) => resolve({ decision });
+          answer = (decision) =>
+            resolve(
+              decision === 'confirm'
+                ? { decision, resume: true }
+                : { decision },
+            );
         });
       },
     });
