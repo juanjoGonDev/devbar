@@ -29,7 +29,16 @@ function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
   if (countdownInterval) clearInterval(countdownInterval);
   const resume = byId('pc-resume-check', HTMLInputElement).checked;
   if (decision === 'later' && at !== undefined)
-    void window.api.resolvePrescriptConfirm(token, decision, { at, resume });
+    // Main may refuse the time (it went by meanwhile, say): the window then
+    // takes a new answer, recomputed from the clock on the next click.
+    window.api
+      .resolvePrescriptConfirm(token, decision, { at, resume })
+      .catch(() => {
+        decided = false;
+        const error = byId('pc-postpone-error', HTMLElement);
+        error.textContent = 'Esa hora ya no vale: elige otra';
+        error.hidden = false;
+      });
   else if (decision === 'confirm' && installsUpdate)
     void window.api.resolvePrescriptConfirm(token, decision, { resume });
   else void window.api.resolvePrescriptConfirm(token, decision);
@@ -150,6 +159,8 @@ function pick(choice: PostponeChoice): void {
     const on = button.dataset.postpone === choice;
     button.classList.toggle('is-on', on);
     button.setAttribute('aria-checked', on ? 'true' : 'false');
+    // A radio group is one tab stop: the checked radio.
+    button.tabIndex = on ? 0 : -1;
   }
   otherTime.hidden = choice !== 'other';
   if (choice === 'other') otherTime.focus();
@@ -159,10 +170,27 @@ function pick(choice: PostponeChoice): void {
 byId('pc-btn-later', HTMLButtonElement).addEventListener('click', () => {
   if (asked) showPostpone(true);
 });
-for (const button of choices)
+const ARROW_STEP: Record<string, number> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+for (const [index, button] of choices.entries()) {
   button.addEventListener('click', () =>
     pick(button.dataset.postpone as PostponeChoice),
   );
+  // Radio keyboard: the arrows move the choice (and the focus), wrapping.
+  button.addEventListener('keydown', (event) => {
+    const step = ARROW_STEP[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const next = choices[(index + step + choices.length) % choices.length];
+    if (!next) return;
+    next.focus();
+    pick(next.dataset.postpone as PostponeChoice);
+  });
+}
 byId('pc-btn-back', HTMLButtonElement).addEventListener('click', () =>
   showPostpone(false),
 );

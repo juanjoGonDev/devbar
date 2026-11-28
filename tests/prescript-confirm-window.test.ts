@@ -193,6 +193,42 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(choice('tomorrow').textContent).toContain('09:00');
     });
 
+    it('exposes the choices as one radio group, moved through with the arrows', async () => {
+      await openInstall();
+      byId('pc-btn-later').click();
+      const radios = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-postpone]'),
+      );
+      expect(radios.map((r) => r.getAttribute('role'))).toEqual([
+        'radio',
+        'radio',
+        'radio',
+        'radio',
+      ]);
+      expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual([
+        'false',
+        'false',
+        'false',
+        'false',
+      ]);
+      // One tab stop for the whole group.
+      expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+      radios[0]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+      );
+      expect(document.activeElement).toBe(radios[1]);
+      expect(radios[1]?.getAttribute('aria-checked')).toBe('true');
+      expect(radios.map((r) => r.tabIndex)).toEqual([-1, 0, -1, -1]);
+      radios[1]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+      );
+      expect(radios[0]?.getAttribute('aria-checked')).toBe('true');
+      radios[0]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+      );
+      expect(radios[3]?.getAttribute('aria-checked')).toBe('true');
+    });
+
     it('asks for a time before scheduling', async () => {
       const gate = await openInstall();
       byId('pc-btn-later').click();
@@ -215,6 +251,29 @@ describe('renderer/prescript-confirm.ts', () => {
           'later',
           { at: new Date(2026, 10, 28, 22, 0).getTime(), resume: true },
         ],
+      ]);
+    });
+
+    it('takes a new answer when main refuses the time it was sent', async () => {
+      const gate = await openInstall();
+      byId('pc-btn-later').click();
+      choice('hour').click();
+      byId('pc-btn-schedule').click();
+      await gate.fail(
+        'resolvePrescriptConfirm',
+        new Error('Invalid IPC postponed install time'),
+      );
+      expect(byId('pc-postpone-error').hidden).toBe(false);
+      expect(byId('pc-postpone-error').textContent).toBe(
+        'Esa hora ya no vale: elige otra',
+      );
+      vi.setSystemTime(new Date(2026, 10, 28, 12, 20));
+      byId('pc-btn-schedule').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toHaveLength(2);
+      expect(gate.argsFor('resolvePrescriptConfirm')[1]).toEqual([
+        't1',
+        'later',
+        { at: new Date(2026, 10, 28, 13, 20).getTime(), resume: true },
       ]);
     });
 

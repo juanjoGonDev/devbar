@@ -44,16 +44,44 @@
         hora.
       </p>
       <div class="pc-choices" role="radiogroup" aria-label="Cuándo instalar">
-        <button type="button" class="pc-choice" data-postpone="hour">
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="0"
+          data-postpone="hour"
+        >
           En 1 hora <small data-postpone-time></small>
         </button>
-        <button type="button" class="pc-choice" data-postpone="tonight">
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="-1"
+          data-postpone="tonight"
+        >
           Esta noche <small data-postpone-time></small>
         </button>
-        <button type="button" class="pc-choice" data-postpone="tomorrow">
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="-1"
+          data-postpone="tomorrow"
+        >
           Mañana <small data-postpone-time></small>
         </button>
-        <button type="button" class="pc-choice" data-postpone="other">
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="-1"
+          data-postpone="other"
+        >
           Otra hora <small></small>
         </button>
       </div>
