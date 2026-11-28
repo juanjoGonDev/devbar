@@ -91,10 +91,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   pushLog(id: string, entry: LogEntry): void {
     let buffer = this.logs.get(id);
-    if (!buffer) {
-      buffer = [];
-      this.logs.set(id, buffer);
-    }
+    if (!buffer) this.logs.set(id, (buffer = []));
     const seq = this.getLogSeq(id) + 1;
     this.logSeqs.set(id, seq);
     entry.seq = seq;
@@ -221,6 +218,12 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     return this.allStates()
       .filter((entry) => entry.kind === 'action' && entry.status === 'running')
       .map((entry) => entry.id);
+  }
+  /** Everything still running, pre-scripts and confirm-gated ones included. */
+  runningIds(): string[] {
+    return [...this.states].flatMap(([id, s]) =>
+      s.status === 'running' ? [id] : [],
+    );
   }
   /** Root pid of every running command: what a socket scan walks down from. */
   runningCommandRoots(): Array<{ id: string; pid: number }> {

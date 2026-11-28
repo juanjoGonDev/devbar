@@ -28,6 +28,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
       cancelAll: () => calls.push('cancel'),
     },
     processManager: {
+      runningIds: () => [],
       stopAll: async () => {
         if (stopAllDelay) await stopAllDelay;
         return stopAllResult;
@@ -235,6 +236,7 @@ describe('src/main/shutdown.ts', () => {
     it('still finishes when stopAll blows up', async () => {
       const h = harness({
         processManager: {
+          runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => Promise.reject(new Error('wedged')),
         },
@@ -280,6 +282,7 @@ describe('src/main/shutdown.ts', () => {
       const h = harness({
         stopUpdates: () => order.push('stopUpdates'),
         processManager: {
+          runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
             order.push('stopAll');
@@ -299,6 +302,7 @@ describe('src/main/shutdown.ts', () => {
           throw new Error('timer gone');
         },
         processManager: {
+          runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
             stopped.push('stopAll');
@@ -321,6 +325,7 @@ describe('src/main/shutdown.ts', () => {
         now: () => clock,
         stopAllDeadlineMs: 8_000,
         processManager: {
+          runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
             clock += 6_000; // the stops took six seconds
@@ -344,6 +349,26 @@ describe('src/main/shutdown.ts', () => {
   });
 
   describe('the stop deadline', () => {
+    it('logs every survivor, resumable or not, when it goes by', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const h = harness({
+        stopAllDeadlineMs: 10,
+        reapsSettled: () => Promise.resolve(),
+        processManager: {
+          // A confirm-gated service and a pre-script are not resumable, but
+          // they still run.
+          runningIds: () => ['cmd:g1:gated', 'pre:g1:migrate'],
+          forceKillAll: () => undefined,
+          stopAll: () => new Promise(() => undefined),
+        },
+      });
+      await h.controller.cleanup();
+      expect(error).toHaveBeenCalledWith(
+        expect.stringContaining('cmd:g1:gated, pre:g1:migrate'),
+      );
+      error.mockRestore();
+    });
+
     it('drops what still runs from the resume snapshot when it goes by', async () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       let stopping = false;
@@ -357,6 +382,7 @@ describe('src/main/shutdown.ts', () => {
           workflows: [],
         }),
         processManager: {
+          runningIds: () => (stopping ? ['cmd:g1:api'] : []),
           forceKillAll: () => undefined,
           stopAll: () => {
             stopping = true;
@@ -390,6 +416,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
             stops += 1;
@@ -427,6 +454,7 @@ describe('src/main/shutdown.ts', () => {
           snapshot: () => true,
         }),
         processManager: {
+          runningIds: () => [],
           stopAll: () => new Promise(() => undefined),
           forceKillAll: () => order.push('forceKillAll'),
         },
@@ -534,6 +562,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          runningIds: () => [],
           forceKillAll: () => h.calls.push('forceKillAll'),
           stopAll: () => {
             stops += 1;

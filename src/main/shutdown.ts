@@ -72,6 +72,8 @@ export interface ShutdownDeps {
   workflowRunner: { anyRunning(): boolean; cancelAll(): unknown };
   processManager: {
     stopAll(): Promise<{ ok: boolean; failed: string[] }>;
+    /** Everything still running, whether it may be resumed or not. */
+    runningIds(): string[];
     /** Last resort, no grace: the process is about to be terminated. */
     forceKillAll(): void;
   };
@@ -213,8 +215,7 @@ export function createShutdownController(
       ).catch((err: unknown) => {
         // The deadline went by: whatever still runs is a survivor.
         console.error(`shutdown cleanup: ${errorMessage(err)}`);
-        const still = deps.runningSet();
-        return { ok: false, failed: [...still.services, ...still.actions] };
+        return { ok: false, failed: deps.processManager.runningIds() };
       });
       // A reap that outran its stop's budget still kills what would keep a
       // port: it gets whatever the deadline leaves.
