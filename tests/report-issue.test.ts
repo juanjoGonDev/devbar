@@ -451,18 +451,30 @@ describe('secret redaction at the export boundary', () => {
       expect(redactSecrets(line), line).not.toContain(tail);
   });
 
-  it('stays fast on lines built to make the URL rule backtrack', () => {
+  it('stays fast on lines built to make the URL and home rules backtrack', () => {
     const json = JSON.stringify(
       Array.from({ length: 4_000 }, (_, i) => ({ k: `v${String(i)}`, n: i })),
     ).slice(0, 64 * 1024);
+    const KIB64 = 64 * 1024;
     for (const line of [
       json,
       `x://${':'.repeat(200_000)}`,
       ':'.repeat(200_000),
+      '/'.repeat(KIB64),
+      '\\'.repeat(KIB64),
+      'ab12'.repeat(KIB64 / 4),
+      'abcd'.repeat(KIB64 / 4),
+      'a://:'.repeat(KIB64 / 5),
     ]) {
-      const started = performance.now();
-      redactSecrets(line);
-      expect(performance.now() - started, line.slice(0, 20)).toBeLessThan(100);
+      // The home dir too: its leading separators met every slash of a run.
+      for (const home of ['/Users/jo', 'C:\\Users\\jo']) {
+        const started = performance.now();
+        redactSecrets(line, home);
+        expect(
+          performance.now() - started,
+          `${line.slice(0, 8)}… with ${home}`,
+        ).toBeLessThan(100);
+      }
     }
     // …and still catches the connection strings it is for.
     const text = redactSecrets(
@@ -470,10 +482,15 @@ describe('secret redaction at the export boundary', () => {
         'redis://:redispw@cache:6379',
         'postgres://u:ab/cd@db/x',
         'mongodb+srv://app:m0ng0pw@cluster0.example.net/db',
+        'postgres://user:p@ss@db/x',
       ].join('\n'),
     );
-    for (const secret of ['redispw', 'ab/cd', 'm0ng0pw'])
+    for (const secret of ['redispw', 'ab/cd', 'm0ng0pw', 'p@ss'])
       expect(text).not.toContain(secret);
+    expect(text).toContain('postgres://[redacted]@db/x');
+    expect(text).toContain('redis://[redacted]@cache:6379');
+    // The home dir is still found after one or more separators.
+    expect(redactSecrets('at //Users/jo/app', '/Users/jo')).toBe('at ~/app');
   });
 
   it('takes an apostrophe in a user name as part of it', () => {

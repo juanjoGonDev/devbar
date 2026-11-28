@@ -310,10 +310,16 @@ const REDACTIONS: [RegExp, string][] = [
   // URLs with userinfo: ANY scheme, not just the web ones — a service log's
   // most likely secret is a connection string (postgres://, mysql://,
   // redis://, mongodb+srv://, amqp://) carrying its own password. The user
-  // may be empty (`redis://:pw@`) and the password hold an `@` or a `/`
-  // (`u:ab/cd@db`). A port followed by a path with an `@` (`host:8080/x@y`)
-  // is over-redacted: safer than leaving a password behind.
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]*:[^\s@]*@/gi, '$1[redacted]@'],
+  // may be empty (`redis://:pw@`) and the password hold a `/` (`u:ab/cd@db`)
+  // or `@`s (`user:p@ss@db`: up to the last one). A port followed by a path
+  // with an `@` (`host:8080/x@y`) is over-redacted: safer than leaving a
+  // password behind. Every part is bounded, and a scheme starts only where
+  // no scheme character precedes it: a long run of letters, hex or `a://:`
+  // repeats must not make the scan quadratic.
+  [
+    /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@)+/gi,
+    '$1[redacted]@',
+  ],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query
   // parameters (?token=x, &api_key=x — the ';' delimiter also covers
@@ -377,8 +383,11 @@ function redactHome(text: string, home: string | undefined): string {
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
     .join('[\\\\/]+');
   const flags = /^[A-Za-z]:/u.test(home) ? 'giu' : 'gu';
+  // A run of separators is matched from its start only: tried from every
+  // slash of a long `/////` run, the match would be quadratic.
+  const start = pattern.startsWith('[\\\\/]+') ? '(?<![\\\\/])' : '';
   return text.replace(
-    new RegExp(`${pattern}(?![\\p{L}\\p{N}._-])`, flags),
+    new RegExp(`${start}${pattern}(?![\\p{L}\\p{N}._-])`, flags),
     '~',
   );
 }
