@@ -29,11 +29,17 @@ const mocks = vi.hoisted(() => ({
   lastCallback: null as null | ((error: Error | null) => void),
   /** Makes `execFile` itself throw, the way a missing taskkill would. */
   throwOnExecFile: false,
-  /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
+  /** Throws for one call shape only (`taskkill-soft`: taskkill without /F;
+   *  `powershell`: the Ctrl+C helper). */
   throwOnFile: null as string | null,
   /** `pid ppid created` lines the Windows process-table read answers. */
   pidTable: '',
   tableReads: 0,
+  /** Holds every async table read until the test answers it. */
+  holdTables: false,
+  heldTables: [] as Array<() => void>,
+  /** Makes every async table read fail. */
+  tableError: null as Error | null,
   /** What the synchronous process-table read answers. */
   pidTableSync: '',
   /** What the next synchronous reads answer, in order (then `pidTableSync`). */
@@ -78,7 +84,9 @@ vi.mock('node:child_process', () => ({
     // `pidTable`, so the kill calls below stay what each test asserts.
     if (args.some((arg) => arg.includes('Win32_Process'))) {
       mocks.tableReads += 1;
-      queueMicrotask(() => callback(null, mocks.pidTable));
+      const answer = (): void => callback(mocks.tableError, mocks.pidTable);
+      if (mocks.holdTables) mocks.heldTables.push(answer);
+      else queueMicrotask(answer);
       return {};
     }
     if (mocks.throwOnExecFile) throw new Error('spawn taskkill ENOENT');
@@ -88,6 +96,8 @@ vi.mock('node:child_process', () => ({
       !args.includes('/F')
     )
       throw new Error('spawn taskkill EMFILE');
+    if (mocks.throwOnFile === 'powershell' && file.endsWith('powershell.exe'))
+      throw new Error('spawn powershell EMFILE');
     mocks.execFileCalls.push({ file, args });
     mocks.lastCallback = callback;
     const helper = {
@@ -145,6 +155,9 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.helpers.length = 0;
     mocks.pidTable = '';
     mocks.tableReads = 0;
+    mocks.holdTables = false;
+    mocks.heldTables.length = 0;
+    mocks.tableError = null;
     mocks.pidTableSync = '';
     mocks.pidTableSyncNext = [];
   });
@@ -303,16 +316,29 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(end).toHaveBeenCalledTimes(1);
     });
 
-    /** A Windows spawn module on fake timers, with 4242's tree in the table. */
-    async function windowsStop(table: string[]) {
+    /** A Windows spawn module on fake timers, with `table` as the table. */
+    async function windowsModule(table: string[]) {
       sharedConsole(true);
       vi.useFakeTimers();
       vi.resetModules();
       vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
       mocks.pidTable = table.join('\n');
-      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
+      return import('../src/process/spawn.js');
+    }
+
+    /** 4242's soft stop sent, its tree recorded first. */
+    async function windowsStop(
+      table: string[],
+      spawnedAt: number | null = null,
+    ) {
+      const spawnModule = await windowsModule(table);
+      const sent = spawnModule.softStop(
+        fakeChild(4242),
+        spawnedAt,
+        () => false,
+      );
       await vi.advanceTimersByTimeAsync(0); // the tree is read
+      await expect(sent).resolves.toBeNull();
       mocks.execFileCalls.length = 0;
       return spawnModule;
     }
@@ -322,9 +348,51 @@ describe('src/process/spawn.ts — killGroup', () => {
         .filter((c) => c.file === TASKKILL && c.args[0] === '/F')
         .map((c) => [...c.args]);
 
-    describe('the reap of descendants that outlived their root', () => {
+    describe('the soft stop and the reap of what outlived the root', () => {
       afterEach(() => {
         vi.useRealTimers();
+      });
+
+      it('reads the tree before Ctrl+C, waiting a second and a half at most', async () => {
+        sharedConsole(false);
+        const spawnModule = await windowsModule(['4242 1 1000']);
+        sharedConsole(false);
+        mocks.holdTables = true;
+        let sent = false;
+        void spawnModule
+          .softStop(fakeChild(4242), null, () => false)
+          .then(() => {
+            sent = true;
+          });
+        await vi.advanceTimersByTimeAsync(1_499);
+        expect(sent).toBe(false);
+        expect(mocks.helpers.some((h) => h.file === POWERSHELL)).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(sent).toBe(true); // the read never came: Ctrl+C anyway
+        expect(mocks.helpers.some((h) => h.file === POWERSHELL)).toBe(true);
+      });
+
+      it('takes a fresh read, never one already under way, shared by a stopAll', async () => {
+        const spawnModule = await windowsModule(['4242 1 1000', '5353 1 1100']);
+        mocks.holdTables = true;
+        void spawnModule.softStop(fakeChild(4242), null, () => false);
+        void spawnModule.softStop(fakeChild(5353), null, () => false);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.tableReads).toBe(1); // one read for both
+        // A stop asked while that read runs reads again.
+        void spawnModule.softStop(fakeChild(6464), null, () => false);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.tableReads).toBe(2);
+      });
+
+      it('finds the tree of a root already gone from its spawn time', async () => {
+        // 4242 exited before the read; 500 still names it as parent.
+        const spawnModule = await windowsStop(['500 4242 2000'], 1_500);
+        const reaping = spawnModule.reapTree(4242);
+        await vi.advanceTimersByTimeAsync(5_100);
+        expect(forced()).toEqual([['/F', '/PID', '500']]);
+        mocks.lastCallback?.(null);
+        await reaping;
       });
 
       it('gives them the rest of the grace, then forces them down', async () => {
@@ -360,6 +428,32 @@ describe('src/process/spawn.ts — killGroup', () => {
         expect(mocks.execFileCalls).toEqual([]);
       });
 
+      it('kills from the last read once the grace is over, reading nothing new', async () => {
+        const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
+        await vi.advanceTimersByTimeAsync(6_000); // stop() gave up
+        const reads = mocks.tableReads;
+        const reaping = spawnModule.reapTree(4242);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.tableReads).toBe(reads);
+        expect(forced()).toEqual([['/F', '/PID', '500']]);
+        mocks.lastCallback?.(null);
+        await reaping;
+      });
+
+      it('keeps the last survivors when a read fails, and says so', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
+        mocks.tableError = new Error('powershell timed out');
+        const reaping = spawnModule.reapTree(4242);
+        await vi.advanceTimersByTimeAsync(5_100);
+        expect(forced()).toEqual([['/F', '/PID', '500']]);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('powershell timed out'),
+        );
+        mocks.lastCallback?.(null);
+        await reaping;
+      });
+
       it('ends early, killing nothing, once they exit on their own', async () => {
         const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
         let done = false;
@@ -392,27 +486,16 @@ describe('src/process/spawn.ts — killGroup', () => {
         expect(forced()).toEqual([]);
       });
 
-      it('shares one table read among the stops under way', async () => {
-        const spawnModule = await windowsStop(['4242 1 1000', '5353 1 1100']);
-        mocks.tableReads = 0;
-        spawnModule.killGroup(fakeChild(5353), 'SIGTERM');
-        spawnModule.killGroup(fakeChild(6464), 'SIGTERM');
-        await vi.advanceTimersByTimeAsync(0);
-        expect(mocks.tableReads).toBe(1);
-      });
-
-      it('settles a stop at most a second after the grace', async () => {
+      it('lets the session-end kill take the trees stops already recorded', async () => {
         const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
-        await vi.advanceTimersByTimeAsync(1_000);
-        let released = false;
-        // 500 never exits, and its taskkill never answers.
-        void spawnModule.releaseSoftKill(4242).then(() => {
-          released = true;
-        });
-        await vi.advanceTimersByTimeAsync(4_999);
-        expect(released).toBe(false);
-        await vi.advanceTimersByTimeAsync(1);
-        expect(released).toBe(true);
+        // The root is gone by the session end; 500 still runs.
+        mocks.pidTableSync = '500 4242 2000';
+        spawnModule.forceKillTrees([fakeChild(4242)], 3_000);
+        expect(mocks.syncCalls.map((c) => c.args)).toContainEqual([
+          '/F',
+          '/PID',
+          '500',
+        ]);
       });
 
       it('lets a quit go on when a reap outlasts its budget', async () => {
@@ -421,6 +504,21 @@ describe('src/process/spawn.ts — killGroup', () => {
         const quitting = spawnModule.reapsSettled(10);
         await vi.advanceTimersByTimeAsync(10);
         await expect(quitting).resolves.toBeUndefined();
+      });
+    });
+
+    it('logs a Ctrl+C helper that cannot launch, and still closes the windows', async () => {
+      sharedConsole(false);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const killGroup = await killGroupFor('win32');
+      mocks.throwOnFile = 'powershell';
+      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('spawn powershell EMFILE'),
+      );
+      expect(mocks.execFileCalls).toContainEqual({
+        file: TASKKILL,
+        args: ['/pid', '4242', '/T'],
       });
     });
 

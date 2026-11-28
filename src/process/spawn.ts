@@ -206,6 +206,10 @@ export function forceKillTrees(
   const descendants = isWin
     ? treeSync(children, budgetMs / 2)
     : new Map<number, number>();
+  // Trees a stop under way recorded: their roots may be gone already.
+  for (const entry of stopping.values())
+    for (const [pid, created] of entry.recorded ?? [])
+      descendants.set(pid, created);
   for (const child of children) {
     if (!child.pid) continue;
     const left = deadline - now();
@@ -262,7 +266,10 @@ function readTableSync(timeoutMs: number): Map<number, ProcessEntry> {
         encoding: 'utf8',
       }),
     );
-  } catch {
+  } catch (error: unknown) {
+    console.warn(
+      `process table read failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return new Map();
   }
 }
@@ -292,71 +299,121 @@ function stillTheSame(
 }
 
 /**
- * The Windows stop timeline, from the moment the soft stop is SENT:
- *   0 s     Ctrl+C (and a soft taskkill /T); the tree is read meanwhile;
- *   5 s     STOP_GRACE_MS: taskkill /T /F of a root still running, and the
- *           reap's forced kill of descendants that outlived their root;
- *   6.5 s   STOP_GIVE_UP_MS: stop() reports the failure;
- *   ≤7.5 s  a stop settled after the grace waits REAP_KILL_MS more for its
- *           reap — under the shutdown's 8 s `stopAllDeadlineMs`, which then
- *           waits for any reap still under way with the time left.
+ * The Windows stop timeline, from stop():
+ *   0 s           a FRESH process-table read starts (the tree, root alive);
+ *   ≤1.5 s        SNAPSHOT_WAIT_MS: read or not, the soft stop is SENT —
+ *                 Ctrl+C plus a soft taskkill /T; the timers below start;
+ *   sent + 5 s    STOP_GRACE_MS: taskkill /T /F of a root still running,
+ *                 and the reap's forced kill of descendants that outlived it;
+ *   sent + 5.5 s  STOP_GIVE_UP_MS: stop() reports the failure;
+ *   + 0.5 s       REAP_KILL_MS: the reap's taskkill, the last thing a stop
+ *                 waits for — at most 1.5 + 5.5 + 0.5 = 7.5 s, under the
+ *                 shutdown's 8 s `stopAllDeadlineMs`.
  */
+const SNAPSHOT_WAIT_MS = 1_500;
 export const STOP_GRACE_MS = 5_000;
-export const STOP_GIVE_UP_MS = 6_500;
-const REAP_KILL_MS = 1_000;
+export const STOP_GIVE_UP_MS = 5_500;
+const REAP_KILL_MS = 500;
 /** How often a reap checks whether the outlived descendants are gone. */
 const REAP_POLL_MS = 500;
 
 /**
- * Each soft-stopped tree: its descendants, read as the stop was sent (a
- * child that ignores Ctrl+C — `start /b`, a detached node — survives its
- * root's exit, and nothing else would know it belonged to the service), and
- * when it was sent. The read races the Ctrl+C helper, which compiles its
- * console calls first, so the root normally still leads the tree.
+ * Each soft-stopped tree: its descendants, read before Ctrl+C (a child that
+ * ignores it — `start /b`, a detached node — survives its root's exit, and
+ * nothing else would know it belonged to the service), once read, and when
+ * the soft stop was sent.
  */
-const stopping = new Map<
-  number,
-  { tree: Promise<Map<number, number>>; sentAt: number }
->();
+interface StoppingTree {
+  tree: Promise<Map<number, number>>;
+  recorded: Map<number, number> | null;
+  sentAt: number;
+}
+const stopping = new Map<number, StoppingTree>();
 
-/** The read in flight: every caller meanwhile shares it. */
-let tableRead: Promise<Map<number, ProcessEntry>> | null = null;
+/** The read in flight, which polls share; and one not launched yet. */
+let tableRead: Promise<Map<number, ProcessEntry> | null> | null = null;
+let queuedRead: Promise<Map<number, ProcessEntry> | null> | null = null;
 
-/**
- * One read of Windows' process table (empty when it fails), shared by every
- * stop and reap that asks while it runs: a `stopAll` costs one PowerShell.
- */
-function readTable(): Promise<Map<number, ProcessEntry>> {
-  if (tableRead) return tableRead;
-  const read = new Promise<Map<number, ProcessEntry>>((resolve) => {
+/** One read of Windows' process table; null (logged) when it fails. */
+function launchRead(): Promise<Map<number, ProcessEntry> | null> {
+  const read = new Promise<Map<number, ProcessEntry> | null>((resolve) => {
     execFile(
       windowsTool('powershell.exe'),
       WINDOWS_PID_TABLE_ARGS,
       { windowsHide: true, timeout: 5_000 },
-      (error, stdout) =>
-        resolve(error ? new Map() : parseProcessTable(String(stdout))),
+      (error, stdout) => {
+        if (error) console.warn(`process table read failed: ${error.message}`);
+        resolve(error ? null : parseProcessTable(String(stdout)));
+      },
     );
   });
   tableRead = read;
   void read.then(() => {
-    tableRead = null;
+    if (tableRead === read) tableRead = null;
   });
   return read;
 }
 
-/** `work` settled, or `ms` went by: whichever comes first. */
-function within(work: Promise<unknown>, ms: number): Promise<void> {
+/**
+ * A read started after this call: what a stop records must show its root.
+ * Every stop asking in the same tick (a `stopAll`) shares it.
+ */
+function freshTable(): Promise<Map<number, ProcessEntry> | null> {
+  queuedRead ??= Promise.resolve().then(() => {
+    queuedRead = null;
+    return launchRead();
+  });
+  return queuedRead;
+}
+
+/** Any read under way, or a new one: what a reap's poll needs. */
+function readTable(): Promise<Map<number, ProcessEntry> | null> {
+  return tableRead ?? queuedRead ?? launchRead();
+}
+
+/** `work`'s value, or null once `ms` went by. */
+function before<T>(work: Promise<T>, ms: number): Promise<T | null> {
   let timer: NodeJS.Timeout | undefined;
   return Promise.race([
-    work.then(() => undefined),
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, ms);
+    work,
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), Math.max(0, ms));
     }),
   ]).finally(() => clearTimeout(timer));
 }
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The graceful stop. Windows first records the tree with a fresh read,
+ * waiting `SNAPSHOT_WAIT_MS` at most (once Ctrl+C ends the root, its
+ * children hang below nothing in the table); `spawnedAt` stands in for the
+ * root's creation time should the read miss it. Resolves when the soft
+ * stop was sent — the moment its grace starts — with the error that made
+ * it impossible; skipped once `done()`.
+ */
+export async function softStop(
+  child: ChildProcessWithoutNullStreams,
+  spawnedAt: number | null,
+  done: () => boolean,
+): Promise<Error | null> {
+  const pid = child.pid;
+  if (!isWin || !pid) return killGroup(child, 'SIGTERM');
+  const entry: StoppingTree = {
+    tree: freshTable().then((table) =>
+      descendantsSince(pid, table ?? new Map(), spawnedAt ?? undefined),
+    ),
+    recorded: null,
+    sentAt: Date.now(),
+  };
+  stopping.set(pid, entry);
+  entry.recorded = await before(entry.tree, SNAPSHOT_WAIT_MS);
+  void entry.tree.then((tree) => (entry.recorded = tree));
+  if (done()) return null;
+  entry.sentAt = Date.now();
+  return killGroup(child, 'SIGTERM');
+}
 
 /** Reaps still under way: a quit waits for them (`reapsSettled`). */
 const reaps = new Set<Promise<void>>();
@@ -366,7 +423,7 @@ const reaps = new Set<Promise<void>>();
  * stop gave up). Descendants recorded when it began get the rest of the
  * grace to finish what they write; those still running then are forced
  * down — they would keep the service's port. Windows only. Resolves once
- * they are gone or killed.
+ * they are gone or killed, `REAP_KILL_MS` after the grace at most.
  */
 export function reapTree(root: number): Promise<void> {
   const run = reap(root);
@@ -376,29 +433,31 @@ export function reapTree(root: number): Promise<void> {
 }
 
 /** Every reap under way finished, or `ms` went by. */
-export function reapsSettled(ms: number): Promise<void> {
-  return within(Promise.all(reaps), ms);
+export async function reapsSettled(ms: number): Promise<void> {
+  await before(Promise.all(reaps), ms);
 }
 
 async function reap(root: number): Promise<void> {
   const entry = stopping.get(root);
   stopping.delete(root);
   if (!entry) return;
-  const recorded = await entry.tree;
-  if (recorded.size === 0) return;
   const graceEnd = entry.sentAt + STOP_GRACE_MS;
-  // Gone ones, and pids reused since by another process, are left alone.
-  let survivors = stillTheSame(recorded, await readTable());
-  while (survivors.length > 0 && Date.now() < graceEnd) {
+  const recorded = await before(entry.tree, graceEnd - Date.now());
+  if (!recorded || recorded.size === 0) return;
+  // Each read drops the gone ones, and pids reused since by another
+  // process; past the grace no new read starts: the last one decides.
+  let survivors = [...recorded.keys()];
+  while (Date.now() < graceEnd) {
+    const table = await before(readTable(), graceEnd - Date.now());
+    if (table) survivors = stillTheSame(recorded, table);
+    if (survivors.length === 0) return;
     await sleep(Math.min(REAP_POLL_MS, graceEnd - Date.now()));
-    survivors = stillTheSame(recorded, await readTable());
   }
-  if (survivors.length === 0) return;
   await new Promise<void>((resolve) => {
     execFile(
       windowsTool('taskkill.exe'),
       killArgs(survivors),
-      { windowsHide: true },
+      { windowsHide: true, timeout: REAP_KILL_MS },
       (error) => {
         if (error)
           console.error(
@@ -438,24 +497,11 @@ function forceKillTree(pid: number): Error | null {
  * forced kill after the grace period is what guarantees the stop.
  */
 function softKillTree(pid: number): Error | null {
-  stopping.set(pid, {
-    tree: readTable().then((table) => descendantsSince(pid, table)),
-    sentAt: Date.now(),
-  });
+  // Ctrl+C only for a service with a console of its own (a GUI-launched
+  // DevBar hides each one's): one started from a terminal shares DevBar's,
+  // where the event would also hit DevBar and the terminal itself.
+  if (serviceSpawnOptions().windowsHide) sendCtrlC(pid);
   try {
-    // Ctrl+C only for a service with a console of its own (a GUI-launched
-    // DevBar hides each one's): one started from a terminal shares DevBar's,
-    // where the event would also hit DevBar and the terminal itself.
-    if (serviceSpawnOptions().windowsHide) {
-      const helper = execFile(
-        windowsTool('powershell.exe'),
-        ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
-        // Under the 5 s grace: never alive past the forced kill.
-        { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
-        () => softKillHelpers.delete(pid),
-      );
-      softKillHelpers.set(pid, helper);
-    }
     execFile(
       windowsTool('taskkill.exe'),
       ['/pid', String(pid), '/T'],
@@ -465,6 +511,30 @@ function softKillTree(pid: number): Error | null {
     return null;
   } catch {
     return forceKillTree(pid);
+  }
+}
+
+/** Launch the Ctrl+C helper; one that cannot even start is logged. */
+function sendCtrlC(pid: number): void {
+  const launchFailed = (error: Error): void =>
+    console.warn(`Ctrl+C helper for ${String(pid)} failed: ${error.message}`);
+  try {
+    const helper = execFile(
+      windowsTool('powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
+      // Under the 5 s grace: never alive past the forced kill.
+      { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
+      (error) => {
+        softKillHelpers.delete(pid);
+        // A string code (ENOENT…) is a launch failure; an exit code is the
+        // helper's own answer, refused when the console is already gone.
+        if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string')
+          launchFailed(error as Error);
+      },
+    );
+    softKillHelpers.set(pid, helper);
+  } catch (error: unknown) {
+    launchFailed(error instanceof Error ? error : new Error(String(error)));
   }
 }
 
@@ -478,16 +548,14 @@ const softKillHelpers = new Map<number, { kill: () => boolean }>();
  * The stop of `pid` settled: a Ctrl+C helper still running (PowerShell is
  * slow to start) has nothing left to do, and must not outlive it; nor must
  * a descendant that outlived the root (see `reapTree`). Resolves once the
- * reap finished, or `REAP_KILL_MS` after the grace at most.
+ * reap finished: `REAP_KILL_MS` after the grace at most.
  */
 export function releaseSoftKill(pid: number | undefined): Promise<void> {
   if (pid === undefined) return Promise.resolve();
   softKillHelpers.get(pid)?.kill();
   softKillHelpers.delete(pid);
-  const sentAt = stopping.get(pid)?.sentAt ?? 0;
-  const graceLeft = Math.max(0, sentAt + STOP_GRACE_MS - Date.now());
   // Descendants that ignored the Ctrl+C would keep the service's port.
-  return within(reapTree(pid), graceLeft + REAP_KILL_MS);
+  return reapTree(pid);
 }
 
 /**

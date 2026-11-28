@@ -31,9 +31,9 @@ vi.mock('node:child_process', () => ({
 
 vi.mock('../src/process/spawn.js', async (importActual) => ({
   ...(await importActual<typeof import('../src/process/spawn.js')>()),
-  killGroup: () => {
+  softStop: () => {
     queueMicrotask(() => mocks.child?.emit('exit', null, 'SIGTERM'));
-    return null;
+    return Promise.resolve(null);
   },
   // The reap's process-table read is slow: it answers when the test says.
   releaseSoftKill: () =>
@@ -70,7 +70,10 @@ describe('src/process-manager.ts — stop waits for the reap', () => {
     await vi.waitFor(() => expect(mocks.reaped).not.toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(done).toBe(false);
+    // Still running meanwhile: a start now would find the port held.
+    expect(pm.getState(makeCommandId('g1', 'c1')).status).toBe('running');
     mocks.reaped?.();
     await expect(stopped).resolves.toEqual({ ok: true, failed: [] });
+    expect(pm.getState(makeCommandId('g1', 'c1')).status).toBe('stopped');
   });
 });

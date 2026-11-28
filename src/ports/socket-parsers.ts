@@ -124,7 +124,8 @@ export function parseProcessTable(stdout: string): Map<number, ProcessEntry> {
 }
 
 /**
- * Every process below `root` (root excluded), with its creation time.
+ * Every process below `root` (root excluded), with its creation time;
+ * `rootCreated` (Unix ms) stands in for a root the table no longer shows.
  * Windows keeps a dead parent's pid in its children's ppid, and reuses pids:
  * a process that names a reused pid as parent (explorer.exe naming its long
  * gone userinit) was created BEFORE that pid's current owner, so an edge is
@@ -133,6 +134,7 @@ export function parseProcessTable(stdout: string): Map<number, ProcessEntry> {
 export function descendantsSince(
   root: number,
   table: ReadonlyMap<number, ProcessEntry>,
+  rootCreated?: number,
 ): Map<number, number> {
   const children = new Map<number, number[]>();
   for (const [pid, { parent }] of table) {
@@ -141,9 +143,10 @@ export function descendantsSince(
     children.set(parent, siblings);
   }
   const found = new Map<number, number>();
-  const rootCreated = table.get(root)?.created;
-  if (!rootCreated) return found;
-  const queue: Array<[number, number]> = [[root, rootCreated]];
+  // A root already gone: its creation time as recorded at spawn instead.
+  const created = table.get(root)?.created || rootCreated;
+  if (!created) return found;
+  const queue: Array<[number, number]> = [[root, created]];
   for (let next = queue.pop(); next; next = queue.pop()) {
     const [pid, created] = next;
     for (const child of children.get(pid) ?? []) {
