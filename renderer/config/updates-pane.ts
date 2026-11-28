@@ -1,6 +1,7 @@
 import { latestWins } from '../latest-wins.js';
 import { lastCheckLabel } from './about-pane.js';
 import { describeUpdate } from './update-view.js';
+import { updateFailureText } from '../update-errors.js';
 import type { UpdatePhase, UpdateStatus } from '../../src/ipc-contract.js';
 import type { ShowToast } from './toast.js';
 
@@ -109,10 +110,7 @@ export function wireUpdatesPane(
         if (res && res.ok && res.inPlace)
           showToast('Instalando y reiniciando…', 'ok');
         else if (res && !res.ok && !res.cancelled && !res.busy)
-          showToast(
-            `No se pudo actualizar: ${res.error || 'desconocido'}`,
-            'error',
-          );
+          showToast(updateFailureText(res.error), 'error');
         quitting = Boolean(res && res.quitting);
       } finally {
         // App is about to quit to install — leave the button disabled.

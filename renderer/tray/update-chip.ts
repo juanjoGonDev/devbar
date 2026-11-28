@@ -1,5 +1,6 @@
 import { latestWins } from '../latest-wins.js';
 import { scheduledInstallWhen } from '../scheduled-install.js';
+import { updateFailureText } from '../update-errors.js';
 import type { UpdatePhase, UpdateStatus } from '../../src/ipc-contract.js';
 import { showToast } from './host.js';
 import {
@@ -48,10 +49,7 @@ async function retry(phase: UpdatePhase): Promise<void> {
   // Progress and outcome arrive as phase pushes; only an error nobody else
   // shows gets a toast (same rule as the config window's updates pane).
   if (res && !res.ok && !res.cancelled && !res.busy)
-    showToast(
-      `No se pudo actualizar: ${typeof res.error === 'string' && res.error ? res.error : 'desconocido'}`,
-      'error',
-    );
+    showToast(updateFailureText(res.error), 'error');
 }
 
 let dismissedKey: string | null = null;
@@ -87,10 +85,7 @@ async function installNow(button: HTMLButtonElement): Promise<void> {
     button.disabled = false;
   });
   if (res && !res.ok && !res.busy)
-    showToast(
-      `No se pudo actualizar: ${typeof res.error === 'string' && res.error ? res.error : 'desconocido'}`,
-      'error',
-    );
+    showToast(updateFailureText(res.error), 'error');
 }
 
 function stripContent(phase: UpdatePhase): {

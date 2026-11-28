@@ -283,6 +283,19 @@ describe('renderer/tray.ts status strips', () => {
         expect(win.callCount('installUpdateNow')).toBe(1);
       });
 
+      it('words a copy that is no longer staged', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        click(strip().querySelector('.strip-text-btn') ?? strip());
+        await win.settle('installUpdateNow', {
+          ok: false,
+          error: 'not_staged',
+        });
+        expect(byId('toast').textContent).toBe(
+          'No se pudo actualizar: la actualización ya no está preparada; busca de nuevo',
+        );
+      });
+
       it('gives way to a running update step', async () => {
         const win = await openTray();
         await win.push('onUpdateStatus', scheduled());
