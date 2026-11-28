@@ -262,6 +262,21 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(() => spawnModule.releaseSoftKill(4242)).not.toThrow();
     });
 
+    it('ends the service stdin with the soft stop, answering a batch prompt', async () => {
+      // An npm/pnpm .cmd service makes cmd.exe ask «Terminate batch job
+      // (Y/N)?» after Ctrl+C: an ended stdin answers it with EOF.
+      sharedConsole(false);
+      const killGroup = await killGroupFor('win32');
+      const end = vi.fn();
+      const child = {
+        pid: 4242,
+        kill: () => true,
+        stdin: { end },
+      } as unknown as ChildProcessWithoutNullStreams;
+      killGroup(child, 'SIGTERM');
+      expect(end).toHaveBeenCalledTimes(1);
+    });
+
     it('never sends Ctrl+C to a console the service shares with DevBar', async () => {
       // Started from a terminal, the service shares it: Ctrl+C there would
       // also hit DevBar itself and the terminal's own process.

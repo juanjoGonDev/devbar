@@ -148,10 +148,14 @@ export function killGroup(
   signal: NodeJS.Signals,
 ): Error | null {
   if (!child?.pid) return null;
-  if (isWin)
-    return signal === 'SIGKILL'
-      ? forceKillTree(child.pid)
-      : softKillTree(child.pid);
+  if (isWin) {
+    if (signal === 'SIGKILL') return forceKillTree(child.pid);
+    // An npm/pnpm `.cmd` service makes cmd.exe ask «Terminate batch job
+    // (Y/N)?» on stdin after Ctrl+C: an ended stdin answers it with EOF
+    // instead of leaving it waiting for the forced stop.
+    child.stdin?.end();
+    return softKillTree(child.pid);
+  }
   try {
     process.kill(-child.pid, signal);
     return null;
