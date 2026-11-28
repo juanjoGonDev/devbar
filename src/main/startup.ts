@@ -190,37 +190,60 @@ export function createStartup(deps: StartupDeps): Startup {
       const processes = [...decision.resume, ...decision.actions];
       // No window may exist yet (tray app) — then a toast is a harmless no-op.
       // «Restaurados: 2 servicios y 1 acción», or «Restaurados 1 de 2
-      // servicios» as an error when not everything came back.
+      // servicios y 1 de 1 acción» as an error when not everything came back.
+      // Each kind is [done, total, singular, plural].
       const report = (
-        done: number,
-        counts: Array<[number, string, string]>,
+        counts: Array<[number, number, string, string]>,
         [one, many]: [string, string],
       ): void => {
-        const total = counts.reduce((sum, [n]) => sum + n, 0);
-        const what = counts
-          .filter(([n]) => n > 0)
-          .map(([n, single, plural]) => `${n} ${n === 1 ? single : plural}`)
-          .join(' y ');
+        const kinds = counts.filter(([, total]) => total > 0);
+        const done = kinds.reduce((sum, [n]) => sum + n, 0);
+        const total = kinds.reduce((sum, [, n]) => sum + n, 0);
+        const noun = (n: number, single: string, plural: string): string =>
+          n === 1 ? single : plural;
         console.log(
           `[resume] ${many}: ${done}/${total} (reason: ${decision.reason})`,
         );
         if (done === total)
-          deps.broadcastToast('ok', `${total === 1 ? one : many}: ${what}`);
-        else deps.broadcastToast('error', `${many} ${done} de ${what}`);
+          deps.broadcastToast(
+            'ok',
+            `${total === 1 ? one : many}: ${kinds
+              .map(([n, , single, plural]) => `${n} ${noun(n, single, plural)}`)
+              .join(' y ')}`,
+          );
+        else
+          deps.broadcastToast(
+            'error',
+            `${many} ${kinds
+              .map(
+                ([n, of, single, plural]) =>
+                  `${n} de ${of} ${noun(of, single, plural)}`,
+              )
+              .join(' y ')}`,
+          );
       };
       if (processes.length > 0) {
-        let started = 0;
-        for (const id of processes) {
-          const result = processManager.start(id);
-          if (result.ok) started++;
-          else
-            console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
-        }
+        const startAll = (ids: readonly string[]): number =>
+          ids.filter((id) => {
+            const result = processManager.start(id);
+            if (!result.ok)
+              console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
+            return result.ok;
+          }).length;
         report(
-          started,
           [
-            [decision.resume.length, 'servicio', 'servicios'],
-            [decision.actions.length, 'acción', 'acciones'],
+            [
+              startAll(decision.resume),
+              decision.resume.length,
+              'servicio',
+              'servicios',
+            ],
+            [
+              startAll(decision.actions),
+              decision.actions.length,
+              'acción',
+              'acciones',
+            ],
           ],
           ['Restaurado', 'Restaurados'],
         );
@@ -236,8 +259,7 @@ export function createStartup(deps: StartupDeps): Startup {
       });
       void Promise.all(runs).then(() =>
         report(
-          succeeded,
-          [[decision.workflows.length, 'workflow', 'workflows']],
+          [[succeeded, decision.workflows.length, 'workflow', 'workflows']],
           ['Relanzado', 'Relanzados'],
         ),
       );

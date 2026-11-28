@@ -167,6 +167,33 @@ describe('src/main/startup.ts', () => {
       warn.mockRestore();
     });
 
+    it('counts each kind apart in a partial restore', () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['a', 'b'],
+          actions: ['c'],
+          workflows: [],
+          reason: 'kill',
+        }),
+        processManager: {
+          resolveTarget: () => null,
+          start: (id) => (id === 'b' ? { ok: false } : { ok: true }),
+          pushLog: () => undefined,
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(h.toasts[0]).toEqual({
+        kind: 'error',
+        message: 'Restaurados 1 de 2 servicios y 1 de 1 acción',
+      });
+      log.mockRestore();
+      warn.mockRestore();
+    });
+
     it('re-runs the actions and workflows that were running', async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const runs: string[] = [];
