@@ -46,6 +46,7 @@ function harness(overrides: Partial<StartupDeps> = {}) {
       pushLog: (id, entry) => logs.push({ id, entry }),
     },
     configStore: {
+      getGlobalSettings: () => ({ resumeWindow: '4h' }),
       listGroups: () => groups,
       listWorkflows: () => [startupWorkflow()],
     },
@@ -101,6 +102,18 @@ const autoGroup = (id: string, overrides: Partial<Group> = {}): Group =>
 
 describe('src/main/startup.ts', () => {
   describe('resumeSavedServices', () => {
+    it('reads the snapshot within the window the user set', () => {
+      const windows: string[] = [];
+      const h = harness({
+        consumeSnapshot: (_gate, window) => {
+          windows.push(window);
+          return { resume: [], actions: [], workflows: [], reason: 'none' };
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(windows).toEqual(['4h']);
+    });
+
     it('does nothing when the snapshot is empty', () => {
       const h = harness();
       h.startup.resumeSavedServices();
@@ -258,6 +271,7 @@ describe('src/main/startup.ts', () => {
       };
       const h = harness({
         configStore: {
+          getGlobalSettings: () => ({ resumeWindow: '10m' }),
           listGroups: () => [],
           listWorkflows: () => [gated, plain],
         },

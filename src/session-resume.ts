@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ResumeWindow } from './domain-types.js';
 
 /**
  * Session resume — remember what was running so a restart brings it back.
@@ -37,6 +38,27 @@ export const RESUME_WINDOW_MS = 10 * 60 * 1000;
  * for DevBar to exit before the (slow, antivirus-scanned) setup even starts.
  */
 export const RESUME_UPDATE_WINDOW_MS = 30 * 60 * 1000;
+
+/** `10m`, the default, is RESUME_WINDOW_MS. */
+export const DEFAULT_RESUME_WINDOW: ResumeWindow = '10m';
+
+const RESUME_WINDOWS: Record<ResumeWindow, number | null> = {
+  '10m': RESUME_WINDOW_MS,
+  '30m': 30 * 60 * 1000,
+  '1h': 60 * 60 * 1000,
+  '4h': 4 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  unlimited: null,
+};
+
+export function isResumeWindow(value: unknown): value is ResumeWindow {
+  return typeof value === 'string' && Object.hasOwn(RESUME_WINDOWS, value);
+}
+
+/** The window in ms; null for no limit. An unknown value reads as 10 min. */
+export function resumeWindowMs(value: ResumeWindow): number | null {
+  return isResumeWindow(value) ? RESUME_WINDOWS[value] : RESUME_WINDOW_MS;
+}
 
 /** What else was running besides the services: re-run on resume. */
 export interface ResumeExtras {
@@ -205,6 +227,7 @@ export function saveSnapshot(
 export function consumeSnapshot(
   dir: string,
   isValid: (id: string, kind: ResumeKind) => boolean,
+  resumeWindow: ResumeWindow = DEFAULT_RESUME_WINDOW,
   clock: Clock = realClock,
 ): ResumeDecision {
   const file = snapshotFile(dir);
@@ -243,9 +266,17 @@ export function consumeSnapshot(
     }
     // A clock rewind (at in the future) makes the age negative: treat it as
     // fresh rather than corrupt — the data itself is intact.
+    // The user's window («Volver a iniciar lo que estaba en marcha»), and
+    // for an update never less than its installer may take.
+    const setting = resumeWindowMs(resumeWindow);
     const window =
-      snap.exit === 'update' ? RESUME_UPDATE_WINDOW_MS : RESUME_WINDOW_MS;
-    if (clock.now() - snap.at > window) return nothing('stale');
+      setting === null
+        ? null
+        : snap.exit === 'update'
+          ? Math.max(setting, RESUME_UPDATE_WINDOW_MS)
+          : setting;
+    if (window !== null && clock.now() - snap.at > window)
+      return nothing('stale');
     if (snap.exit === 'quit') return nothing('user-quit');
     // v1 has no actions/workflows; a non-array reads as none.
     const valid = (list: unknown, kind: ResumeKind): string[] =>

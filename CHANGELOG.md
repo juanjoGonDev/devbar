@@ -20,6 +20,12 @@ Todas las novedades relevantes de DevBar. El formato sigue
   otra vez desde el principio los workflows que se estaban ejecutando. Vale
   también para una instalación pospuesta, y si lo desmarcas no se reanuda
   nada.
+- **Tú decides cuánto tiempo vuelve lo que estaba en marcha.** En Ajustes ›
+  General › Inicio, «Volver a iniciar lo que estaba en marcha» fija cuánto
+  puede tardar DevBar en abrirse tras apagar el equipo, cerrar sesión o un
+  cierre inesperado para recuperar tus servicios: de 10 minutos (como hasta
+  ahora) a 24 horas, o sin límite. Tras una actualización siempre hay al
+  menos 30 minutos.
 - **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
   GitHub instalada y con sesión iniciada, «Reportar un fallo» te muestra
   antes el texto exacto del informe que se publicará (puedes editarlo) y

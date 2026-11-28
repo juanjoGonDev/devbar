@@ -19,6 +19,7 @@ function settings(extra: Partial<GlobalSettings> = {}): GlobalSettings {
     showHiddenGroupsFold: false,
     showHiddenWorkflowsFold: true,
     autoUpdate: false,
+    resumeWindow: '10m',
     mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
     ...extra,
   };
@@ -129,6 +130,42 @@ describe('renderer/config/settings-pane.ts', () => {
       expect(input('set-show-hidden-groups-fold').checked).toBe(true);
       expect(input('set-show-hidden-workflows-fold').checked).toBe(false);
       expect(input('set-auto-update').checked).toBe(true);
+    });
+  });
+
+  describe('the resume window', () => {
+    const select = (): HTMLSelectElement => {
+      const el = document.getElementById('set-resume-window');
+      if (!(el instanceof HTMLSelectElement)) throw new Error('no select');
+      return el;
+    };
+
+    it('offers every window, shows the stored one and holds while loading', async () => {
+      win = await openConfigWindow();
+      expect(select().disabled).toBe(true);
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings({ resumeWindow: '4h' }));
+      expect(select().disabled).toBe(false);
+      expect(select().value).toBe('4h');
+      expect([...select().options].map((o) => o.textContent?.trim())).toEqual([
+        '10 minutos',
+        '30 minutos',
+        '1 hora',
+        '4 horas',
+        '24 horas',
+        'Sin límite',
+      ]);
+    });
+
+    it('saves a new window with the other settings', async () => {
+      win = await openConfigWindow();
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings());
+      select().value = 'unlimited';
+      select().dispatchEvent(new Event('change'));
+      expect(win.argsFor('saveSettings').at(-1)?.[0]).toMatchObject({
+        resumeWindow: 'unlimited',
+      });
     });
   });
 

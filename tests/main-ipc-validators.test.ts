@@ -159,6 +159,15 @@ describe('src/main/ipc-validators.ts', () => {
   });
 
   describe('ipcGlobalSettingsPatch', () => {
+    it('accepts only a known resume window', () => {
+      expect(ipcGlobalSettingsPatch({ resumeWindow: 'unlimited' })).toEqual({
+        resumeWindow: 'unlimited',
+      });
+      expect(() => ipcGlobalSettingsPatch({ resumeWindow: '2h' })).toThrow(
+        /resumeWindow/,
+      );
+    });
+
     it('passes through only the fields present', () => {
       expect(
         ipcGlobalSettingsPatch({ autostart: true, maxLogLines: 500 }),

@@ -9,7 +9,12 @@ import {
   withheldGroupIds,
   type AutoStartPlan,
 } from '../autostart-schedule.js';
-import type { Group, LogEntry, Workflow } from '../domain-types.js';
+import type {
+  Group,
+  LogEntry,
+  ResumeWindow,
+  Workflow,
+} from '../domain-types.js';
 import { runnableScriptCount } from '../pipeline-graph.js';
 import { resumeGate, type ResumeKind } from '../session-resume.js';
 import type { RunResult } from '../pre-script-runner.js';
@@ -36,6 +41,7 @@ interface StartupProcessManager {
 }
 
 interface StartupConfigStore {
+  getGlobalSettings: () => { resumeWindow: ResumeWindow };
   listGroups: () => Group[];
   listWorkflows: () => Workflow[];
 }
@@ -49,8 +55,12 @@ export interface StartupDeps {
     /** Which run is the latest, and whether it still runs. */
     runState: (workflowId: string) => { runId: number; status: string } | null;
   };
-  /** Consumes (and deletes) the previous session's snapshot. */
-  consumeSnapshot: (canResume: (id: string, kind: ResumeKind) => boolean) => {
+  /** Consumes (and deletes) the previous session's snapshot, as fresh as
+   *  `resumeWindow` (the user's setting) allows. */
+  consumeSnapshot: (
+    canResume: (id: string, kind: ResumeKind) => boolean,
+    resumeWindow: ResumeWindow,
+  ) => {
     resume: string[];
     actions: string[];
     workflows: string[];
@@ -173,7 +183,10 @@ export function createStartup(deps: StartupDeps): Startup {
         workflow: (id) =>
           configStore.listWorkflows().find((w) => w.id === id) ?? null,
       });
-      const decision = deps.consumeSnapshot(canResume);
+      const decision = deps.consumeSnapshot(
+        canResume,
+        configStore.getGlobalSettings().resumeWindow,
+      );
       const processes = [...decision.resume, ...decision.actions];
       // No window may exist yet (tray app) — then a toast is a harmless no-op.
       // «Restaurados: 2 servicios y 1 acción», or «Restaurados 1 de 2

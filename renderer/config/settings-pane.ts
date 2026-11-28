@@ -1,6 +1,7 @@
 import { DEFAULT_MAX_LOG_LINES } from '../../src/domain-types.js';
 import type {
   GlobalSettings,
+  ResumeWindow,
   ThemePreference,
 } from '../../src/domain-types.js';
 import { wireNumberStepper } from './number-stepper.js';
@@ -9,6 +10,8 @@ import { errorMessage, type ShowToast } from './toast.js';
 export interface SettingsPaneElements {
   autostart: HTMLInputElement;
   autostartHint: HTMLElement;
+  /** «Volver a iniciar lo que estaba en marcha»: how long it holds. */
+  resumeWindow: HTMLSelectElement;
   autoUpdate: HTMLInputElement;
   silenceWarnings: HTMLInputElement;
   silenceErrors: HTMLInputElement;
@@ -80,6 +83,7 @@ export function createSettingsPane(
   function holdControls(held: boolean): void {
     for (const control of [
       els.autostart,
+      els.resumeWindow,
       els.autoUpdate,
       els.silenceWarnings,
       els.silenceErrors,
@@ -98,6 +102,7 @@ export function createSettingsPane(
   /** The on/off settings as stored (a load, or a save from anywhere). */
   function showStoredFlags(s: Partial<GlobalSettings>): void {
     els.autostart.checked = !!s.autostart;
+    els.resumeWindow.value = s.resumeWindow ?? '10m';
     els.autoUpdate.checked = s.autoUpdate !== false;
     els.silenceWarnings.checked = !!s.silenceWarnings;
     els.silenceErrors.checked = !!s.silenceErrors;
@@ -155,6 +160,7 @@ export function createSettingsPane(
         : Number(maxLogLinesRaw) || DEFAULT_MAX_LOG_LINES;
     const save = window.api.saveSettings({
       autostart: els.autostart.checked,
+      resumeWindow: els.resumeWindow.value as ResumeWindow,
       autoUpdate: els.autoUpdate.checked,
       // The theme saves on its own (its handler can roll a failure back).
       silenceWarnings: els.silenceWarnings.checked,
@@ -296,6 +302,7 @@ export function createSettingsPane(
     if (settingsLoaded) showStoredFlags(saved);
   });
   els.autostart.addEventListener('change', persistSettings);
+  els.resumeWindow.addEventListener('change', persistSettings);
   els.autoUpdate.addEventListener('change', persistSettings);
   els.silenceWarnings.addEventListener('change', persistSettings);
   els.silenceErrors.addEventListener('change', persistSettings);

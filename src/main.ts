@@ -252,7 +252,7 @@ const startup = createStartup({
   processManager,
   configStore,
   workflowRunner,
-  consumeSnapshot: (gate) => sessionState.consumeSnapshot(appHome(), gate),
+  consumeSnapshot: (g, w) => sessionState.consumeSnapshot(appHome(), g, w),
   broadcastToast: toast,
   showCompletionNotification: notifications.showCompletionNotification,
   wasOpenedAtLogin: host.wasOpenedAtLogin,

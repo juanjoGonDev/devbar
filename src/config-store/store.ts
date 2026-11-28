@@ -2,6 +2,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import Store from 'electron-store';
 import { DEFAULT_MAX_LOG_LINES } from '../domain-types.js';
+import { DEFAULT_RESUME_WINDOW, isResumeWindow } from '../session-resume.js';
 import type {
   CustomIcon,
   GlobalSettings,
@@ -57,6 +58,7 @@ const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   showHiddenGroupsFold: true,
   showHiddenWorkflowsFold: false,
   autoUpdate: true,
+  resumeWindow: DEFAULT_RESUME_WINDOW,
   mcp: {
     enabled: false,
     transport: 'stdio',
@@ -348,6 +350,9 @@ export function getGlobalSettings(): GlobalSettings {
   return {
     ...DEFAULT_GLOBAL_SETTINGS,
     ...stored,
+    resumeWindow: isResumeWindow(stored.resumeWindow)
+      ? stored.resumeWindow
+      : DEFAULT_RESUME_WINDOW,
     mcp: normalizeMcpSettings(stored.mcp),
   };
 }
@@ -365,6 +370,9 @@ export function saveGlobalSettings(
   next.showHiddenGroupsFold = Boolean(next.showHiddenGroupsFold);
   next.showHiddenWorkflowsFold = Boolean(next.showHiddenWorkflowsFold);
   next.autoUpdate = Boolean(next.autoUpdate);
+  next.resumeWindow = isResumeWindow(next.resumeWindow)
+    ? next.resumeWindow
+    : DEFAULT_RESUME_WINDOW;
   // Only saveMcpSettings (Settings › MCP's switch) moves the MCP server: not
   // the general settings save, nor an imported backup, nor an assistant.
   next.mcp = getGlobalSettings().mcp;

@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type { GlobalSettings } from '../domain-types.js';
+import { isResumeWindow } from '../session-resume.js';
 import type {
   ConfigSection,
   ImportPreview,
@@ -157,6 +158,11 @@ export function ipcGlobalSettingsPatch(
     )
       throw new TypeError('Invalid IPC theme');
     patch['theme'] = raw['theme'];
+  }
+  if (raw['resumeWindow'] !== undefined) {
+    if (!isResumeWindow(raw['resumeWindow']))
+      throw new TypeError('Invalid IPC resumeWindow');
+    patch['resumeWindow'] = raw['resumeWindow'];
   }
   for (const field of ['maxLogLines'] as const) {
     if (raw[field] !== undefined) patch[field] = ipcNumber(raw[field], field);

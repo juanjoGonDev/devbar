@@ -266,7 +266,8 @@ export function createShutdownController(
       }
       // A shutdown, reboot or logoff is not a deliberate «stop everything»:
       // the services come back, on every OS — if DevBar is launched again
-      // within the resume window (10 minutes); later, they stay stopped.
+      // within the resume window the user set (Ajustes › General › Inicio,
+      // 10 minutes by default); later, they stay stopped.
       if (pendingExitReason !== 'update') pendingExitReason = 'kill';
       if (!final) {
         scheduleQuitAfterCleanup();

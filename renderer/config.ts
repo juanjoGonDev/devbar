@@ -260,6 +260,7 @@ const settings = createSettingsPane(
   {
     autostart: setAutostart,
     autostartHint,
+    resumeWindow: byId('set-resume-window', HTMLSelectElement),
     autoUpdate: setAutoUpdate,
     silenceWarnings: setSilenceWarnings,
     silenceErrors: setSilenceErrors,
