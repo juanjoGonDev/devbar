@@ -44,6 +44,7 @@ function harness(
     appQuit: () => calls.push('quit'),
     copyReport: () => Promise.resolve({ ok: true }),
     reportPreview: () => ({ text: '', errors: 0, warnings: 0 }),
+    reportGhAvailable: () => Promise.resolve(false),
     reportIssue: () =>
       Promise.resolve({
         url: 'https://github.test/issues/new',

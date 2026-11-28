@@ -1,7 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import {
   app,
   BrowserWindow,
@@ -39,7 +39,8 @@ import {
 import { linuxWorkAreaNote, safeLinuxWorkArea } from './window-geometry.js';
 import { appHome } from '../app-paths.js';
 import { resolvedThemeIsDark, themeWindowBackground } from './theme.js';
-import { prepareIssueReport } from '../report-issue.js';
+import { issueTitle, prepareIssueReport } from '../report-issue.js';
+import { createGhIssue, ghReady, type RunFile } from '../gh-issue.js';
 import { countProblems } from '../report-problems.js';
 import {
   currentSession,
@@ -137,24 +138,35 @@ export function createElectronHost(options: ElectronHostOptions) {
     // click slurp the whole file.
     const file = logFilePath();
     const problems = recentProblems();
-    const report = prepareIssueReport(
-      {
-        version: app.getVersion(),
-        platform: process.platform,
-        arch: process.arch,
-        electron: process.versions.electron ?? '',
-        node: process.versions.node ?? '',
-        osRelease: os.release(),
-      },
-      readTail(file, REPORT_TAIL_BYTES),
-      {
-        problems,
-        session: currentSession(),
-        previousLog: readTail(previousLogPath(file), REPORT_TAIL_BYTES),
-      },
-    );
-    return { ...report, ...countProblems(problems) };
+    const ctx = {
+      version: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      electron: process.versions.electron ?? '',
+      node: process.versions.node ?? '',
+      osRelease: os.release(),
+    };
+    const report = prepareIssueReport(ctx, readTail(file, REPORT_TAIL_BYTES), {
+      problems,
+      session: currentSession(),
+      previousLog: readTail(previousLogPath(file), REPORT_TAIL_BYTES),
+    });
+    return { ...report, title: issueTitle(ctx), ...countProblems(problems) };
   };
+
+  /** gh, run straight (no shell), hidden, bounded by its timeout. */
+  const runFile: RunFile = (file, args, timeoutMs) =>
+    new Promise((resolve, reject) => {
+      execFile(
+        file,
+        [...args],
+        { timeout: timeoutMs, windowsHide: true, encoding: 'utf8' },
+        (error, stdout) => {
+          if (error) reject(new Error(error.message));
+          else resolve(stdout);
+        },
+      );
+    });
 
   return {
     rendererFile,
@@ -356,13 +368,42 @@ export function createElectronHost(options: ElectronHostOptions) {
      * pre-filled when it fits the URL, title-only otherwise. Pure logic in
      * src/report-issue.ts; this only reads the log and touches the OS.
      */
-    reportIssue: async (): Promise<{ url: string; bodyIncluded: boolean }> => {
+    reportIssue: async (
+      viaGh = false,
+    ): Promise<{
+      url: string;
+      bodyIncluded: boolean;
+      createdWithGh?: boolean;
+      ghFailed?: boolean;
+    }> => {
       const report = buildReport();
       // Awaited: the caller promises the report is on the clipboard before
       // the browser opens, and a refused write must fail the report.
       await clipboard.writeText(report.clipboardText);
-      return { url: report.url, bodyIncluded: report.bodyIncluded };
+      const prefilled = { url: report.url, bodyIncluded: report.bodyIncluded };
+      // Only when the dialog announced it: gh publishes with no review.
+      if (!viaGh) return prefilled;
+      try {
+        const url = await createGhIssue(
+          {
+            run: runFile,
+            tmpDir: () => os.tmpdir(),
+            writeFile: (target, text) =>
+              fs.writeFileSync(target, text, { mode: 0o600 }),
+            removeFile: (target) => fs.rmSync(target, { force: true }),
+          },
+          { title: report.title, body: report.clipboardText },
+        );
+        return { url, bodyIncluded: true, createdWithGh: true };
+      } catch (err) {
+        console.warn(
+          `[report] gh no pudo crear el issue: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return { ...prefilled, ghFailed: true };
+      }
     },
+    /** Whether the report can be created with the user's gh CLI. */
+    reportGhAvailable: (): Promise<boolean> => ghReady(runFile),
     /** Copy-only variant: same report, no browser launch — the user pastes
      *  it wherever they prefer. */
     copyReport: async (): Promise<{ ok: boolean; error?: string }> => {

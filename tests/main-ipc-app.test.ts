@@ -125,6 +125,7 @@ function harness(overrides: Partial<AppIpcDeps> = {}) {
       return Promise.resolve({ ok: true });
     },
     reportPreview: () => ({ text: 'REPORT', errors: 2, warnings: 1 }),
+    reportGhAvailable: () => Promise.resolve(true),
     setTimer: (fn) => timers.push(fn),
     newImportToken: () => 'tok',
     ...overrides,
@@ -182,6 +183,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         'app:version',
         'app:openNotificationSettings',
         'app:reportIssue',
+        'app:reportGhAvailable',
         'app:copyReport',
         'app:reportPreview',
         'app:openExternal',
@@ -242,6 +244,54 @@ describe('src/main/ipc/app-ipc.ts', () => {
       // browser stays closed rather than opening an issue with no report.
       expect(res).toEqual({ ok: false, error: 'clipboard busy' });
       expect(h.calls.some((call) => call.startsWith('external:'))).toBe(false);
+    });
+
+    it('creates the issue with gh only when the dialog announced it', async () => {
+      const asked: boolean[] = [];
+      const h = harness({
+        reportIssue: (viaGh) => {
+          asked.push(viaGh);
+          return Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: viaGh,
+          });
+        },
+      });
+      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+        ok: true,
+        bodyIncluded: true,
+        createdWithGh: true,
+      });
+      expect(h.calls).toContain('external:https://github.test/issues/7');
+      // Anything but an explicit `viaGh: true` is the URL flow.
+      await h.ipc.invoke('app:reportIssue', { viaGh: 'yes' });
+      await h.ipc.invoke('app:reportIssue');
+      expect(asked).toEqual([true, false, false]);
+    });
+
+    it('says when gh failed and the URL flow took over', async () => {
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues/new?title=x',
+            bodyIncluded: true,
+            ghFailed: true,
+          }),
+      });
+      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+        ok: true,
+        bodyIncluded: true,
+        ghFailed: true,
+      });
+    });
+
+    it('answers whether gh can create the issue', async () => {
+      expect(await harness().ipc.invoke('app:reportGhAvailable')).toBe(true);
+      const broken = harness({
+        reportGhAvailable: () => Promise.reject(new Error('boom')),
+      });
+      expect(await broken.ipc.invoke('app:reportGhAvailable')).toBe(false);
     });
 
     it('reports failure when the browser refuses to open', async () => {

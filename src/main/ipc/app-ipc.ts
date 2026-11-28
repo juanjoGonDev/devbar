@@ -107,7 +107,13 @@ export interface AppIpcDeps {
   openExternalAsync: (url: string) => Promise<unknown>;
   /** Builds the GitHub issue report, copies it to the clipboard and
    *  answers the URL to open (host-provided; see src/report-issue.ts). */
-  reportIssue: () => Promise<{ url: string; bodyIncluded: boolean }>;
+  reportIssue: (viaGh: boolean) => Promise<{
+    url: string;
+    bodyIncluded: boolean;
+    createdWithGh?: boolean;
+    ghFailed?: boolean;
+  }>;
+  reportGhAvailable: () => Promise<boolean>;
   copyReport: () => Promise<{ ok: boolean; error?: string }>;
   reportPreview: () => { text: string; errors: number; warnings: number };
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -294,10 +300,16 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   );
   // One-click bug report: the host assembles the report (and copies it to
   // the clipboard); here we only route the browser and surface failures.
-  ipc.handle('app:reportIssue', async () => {
-    let report: { url: string; bodyIncluded: boolean };
+  ipc.handle('app:reportIssue', async (_event, options: unknown) => {
+    // gh only on an explicit request: the dialog warned the user it
+    // publishes without a review in the browser.
+    const viaGh =
+      typeof options === 'object' &&
+      options !== null &&
+      (options as { viaGh?: unknown }).viaGh === true;
+    let report: Awaited<ReturnType<AppIpcDeps['reportIssue']>>;
     try {
-      report = await deps.reportIssue();
+      report = await deps.reportIssue(viaGh);
     } catch (err) {
       return { ok: false, error: errorMessage(err) };
     }
@@ -306,12 +318,26 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       // inside a try, so a browser that never opened still answered
       // { ok: true }.
       await deps.openExternalAsync(report.url);
-      return { ok: true, bodyIncluded: report.bodyIncluded };
+      return {
+        ok: true,
+        bodyIncluded: report.bodyIncluded,
+        ...(report.createdWithGh ? { createdWithGh: true } : {}),
+        ...(report.ghFailed ? { ghFailed: true } : {}),
+      };
     } catch (err) {
       // The report IS on the clipboard already (reportIssue copies before
       // launching): say so, or the renderer would claim total failure and
       // the user would never think of pasting what they have.
       return { ok: false, copied: true, error: errorMessage(err) };
+    }
+  });
+  // Whether the dialog may offer creating the issue with gh. A probe that
+  // throws means no: the browser flow is always there.
+  ipc.handle('app:reportGhAvailable', async () => {
+    try {
+      return await deps.reportGhAvailable();
+    } catch {
+      return false;
     }
   });
   // Copy-only report: the same clipboard content, nothing opens.

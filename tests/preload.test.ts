@@ -521,7 +521,18 @@ const FORWARDS: readonly Forward[] = [
     'app:openExternal',
     ['https://example.invalid'],
   ],
-  ['reportIssue', (api) => api.reportIssue(), 'app:reportIssue', []],
+  [
+    'reportIssue',
+    (api) => api.reportIssue({ viaGh: true }),
+    'app:reportIssue',
+    [{ viaGh: true }],
+  ],
+  [
+    'reportGhAvailable',
+    (api) => api.reportGhAvailable(),
+    'app:reportGhAvailable',
+    [],
+  ],
   ['copyReport', (api) => api.copyReport(), 'app:copyReport', []],
   ['reportPreview', (api) => api.reportPreview(), 'app:reportPreview', []],
   [

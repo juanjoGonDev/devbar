@@ -399,14 +399,21 @@ export interface DevBarApi
   /** Copies the bug report to the clipboard and opens GitHub's new-issue
    *  form; bodyIncluded says whether the body rides in the URL or the
    *  user has to paste it. */
-  reportIssue(): Promise<{
+  reportIssue(options?: { viaGh?: boolean }): Promise<{
     ok: boolean;
     bodyIncluded?: boolean;
+    /** `viaGh` worked: the issue exists already and its page opened. */
+    createdWithGh?: boolean;
+    /** `viaGh` failed: the pre-filled form opened instead. */
+    ghFailed?: boolean;
     /** True when the failure happened AFTER the copy: the report is on
      *  the clipboard and manual pasting remains an option. */
     copied?: boolean;
     error?: string;
   }>;
+  /** Whether gh is installed and logged in, so `reportIssue` may create
+   *  the issue directly with the user's account. */
+  reportGhAvailable(): Promise<boolean>;
   /** Same report to the clipboard, but nothing opens: for the user who
    *  prefers pasting it wherever they like. */
   copyReport(): Promise<{ ok: boolean; error?: string }>;

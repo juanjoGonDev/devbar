@@ -101,6 +101,56 @@ describe('renderer/report-modal.ts', () => {
     expect(win.callCount('copyReport')).toBe(1);
   });
 
+  it('keeps the browser flow when gh cannot create the issue', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', false);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    expect(github?.textContent).toContain('Reportar bug en GitHub');
+    expect(
+      opened.dlg.querySelector<HTMLElement>('[data-gh-note]')?.hidden,
+    ).toBe(true);
+    github?.click();
+    expect(win.argsFor('reportIssue')).toEqual([[{ viaGh: false }]]);
+  });
+
+  it('warns before the click that gh publishes the issue directly', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    expect(github?.textContent).toContain('Crear issue con gh');
+    const note = opened.dlg.querySelector<HTMLElement>('[data-gh-note]');
+    expect(note?.hidden).toBe(false);
+    expect(note?.textContent).toContain('directamente');
+    expect(note?.textContent).toContain('tu cuenta');
+    github?.click();
+    expect(win.argsFor('reportIssue')).toEqual([[{ viaGh: true }]]);
+    await win.settle('reportIssue', {
+      ok: true,
+      bodyIncluded: true,
+      createdWithGh: true,
+    });
+    expect(
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+    ).toContain('Issue creado en GitHub');
+  });
+
+  it('says gh failed when the browser flow took over', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    await win.settle('reportIssue', {
+      ok: true,
+      bodyIncluded: true,
+      ghFailed: true,
+    });
+    const status = opened.dlg.querySelector('[data-status]')?.textContent ?? '';
+    expect(status).toContain('gh no pudo crear el issue');
+    expect(status).toContain('Formulario preparado');
+  });
+
   it('ignores a rejected preview', async () => {
     const opened = await openReport();
     win = opened.win;

@@ -5,7 +5,9 @@ import { hydrateIcons, icon } from './icon.js';
  * The «Reportar fallo» dialog: explains what is about to happen (the
  * report template is copied to the clipboard, then GitHub opens with the
  * form pre-filled when the URL budget allows it) and offers a copy-only
- * path for whoever prefers to paste the report themselves.
+ * path for whoever prefers to paste the report themselves. With the gh CLI
+ * installed and logged in, the GitHub button creates the issue itself —
+ * published at once, which the dialog states before the click.
  *
  * The dialog STAYS OPEN after either action: the status line under the
  * buttons is the feedback, and the user may want to copy again or go
@@ -13,6 +15,12 @@ import { hydrateIcons, icon } from './icon.js';
  */
 
 let dialog: HTMLDialogElement | null = null;
+
+const GITHUB_LABEL = 'Reportar bug en GitHub';
+const GH_LABEL = 'Crear issue con gh';
+
+/** Whether the open dialog announced gh: only then does the click use it. */
+let viaGh = false;
 
 function build(): HTMLDialogElement {
   const next = document.createElement('dialog');
@@ -30,6 +38,11 @@ function build(): HTMLDialogElement {
         <code>app.log</code>), ya limpia de credenciales, y se abre GitHub
         con el formulario pre-relleno cuando la URL no es demasiado larga.
       </p>
+      <p class="small" data-gh-note hidden>
+        Tienes la CLI <code>gh</code> con la sesión iniciada: el issue se
+        creará directamente en GitHub con tu cuenta, sin revisarlo antes en
+        el navegador.
+      </p>
       <p class="small" data-summary></p>
       <details data-preview hidden>
         <summary class="small">Ver el informe</summary>
@@ -40,9 +53,7 @@ function build(): HTMLDialogElement {
     <div class="modal-actions">
       <button type="button" class="small-btn with-icon" data-copy><span class="icon" data-icon="copy"></span> Copiar reporte</button>
       <button type="button" class="small-btn" data-back>Volver</button>
-      <button type="button" class="small-btn primary" data-github>
-        Reportar bug en GitHub
-      </button>
+      <button type="button" class="small-btn primary" data-github>${GITHUB_LABEL}</button>
     </div>`;
   hydrateIcons(next);
   document.body.appendChild(next);
@@ -97,6 +108,28 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   }
 }
 
+/** Each open asks again; only the newest answer may switch the button. */
+let ghGeneration = 0;
+
+function showGitHubPath(dlg: HTMLDialogElement, gh: boolean): void {
+  viaGh = gh;
+  const button = dlg.querySelector<HTMLButtonElement>('[data-github]');
+  if (button) button.textContent = gh ? GH_LABEL : GITHUB_LABEL;
+  const note = dlg.querySelector<HTMLElement>('[data-gh-note]');
+  if (note) note.hidden = !gh;
+}
+
+async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
+  const generation = ++ghGeneration;
+  showGitHubPath(dlg, false);
+  try {
+    const gh = await window.api.reportGhAvailable();
+    if (generation === ghGeneration) showGitHubPath(dlg, gh);
+  } catch {
+    // No answer: the browser flow, which never publishes on its own.
+  }
+}
+
 /**
  * GitHub-path feedback. The report is ALWAYS on the clipboard, so every
  * outcome says so: the pre-filled form can still arrive short (the URL
@@ -108,13 +141,24 @@ function githubOutcomeMessage(res: {
   ok: boolean;
   bodyIncluded?: boolean;
   copied?: boolean;
+  createdWithGh?: boolean;
+  ghFailed?: boolean;
 }): Outcome {
+  if (res.ok && res.createdWithGh)
+    return {
+      ok: true,
+      message:
+        'Issue creado en GitHub con gh — el informe completo sigue en el portapapeles',
+    };
+  const ghFailed = res.ghFailed ? 'gh no pudo crear el issue. ' : '';
   if (res.ok)
     return {
       ok: true,
-      message: res.bodyIncluded
-        ? 'Formulario preparado en GitHub — el informe completo sigue en el portapapeles'
-        : 'Copiado al portapapeles — pégalo en GitHub',
+      message: `${ghFailed}${
+        res.bodyIncluded
+          ? 'Formulario preparado en GitHub — el informe completo sigue en el portapapeles'
+          : 'Copiado al portapapeles — pégalo en GitHub'
+      }`,
     };
   return res.copied
     ? {
@@ -131,9 +175,17 @@ async function runAction(
     ok: boolean;
     bodyIncluded?: boolean;
     copied?: boolean;
+    createdWithGh?: boolean;
+    ghFailed?: boolean;
     error?: string;
   }>,
-  success: (res: { ok: boolean }) => Outcome,
+  success: (res: {
+    ok: boolean;
+    bodyIncluded?: boolean;
+    copied?: boolean;
+    createdWithGh?: boolean;
+    ghFailed?: boolean;
+  }) => Outcome,
   failure: string,
 ): Promise<void> {
   const buttons = dlg.querySelectorAll<HTMLButtonElement>(
@@ -157,6 +209,7 @@ export function openReportModal(): void {
   dialog = dlg;
   setStatus(dlg, null);
   void loadPreview(dlg);
+  void loadGhAvailability(dlg);
   if (!dlg.open) dlg.showModal();
   const back = dlg.querySelector<HTMLButtonElement>('[data-back]');
   if (back) back.onclick = () => dlg.close();
@@ -165,7 +218,7 @@ export function openReportModal(): void {
     github.onclick = () =>
       void runAction(
         dlg,
-        () => window.api.reportIssue(),
+        () => window.api.reportIssue({ viaGh }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
       );
