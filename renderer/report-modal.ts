@@ -104,11 +104,29 @@ function summaryText(errors: number, warnings: number): string {
 
 /** Each open asks again; only the newest answer may paint the dialog. */
 let previewGeneration = 0;
-/** What gh would publish, from the latest preview: the review starts here. */
+/** What gh would publish, from THIS open's preview: the review starts here. */
 let ghBody = '';
+/** This open's preview answered: until then the review has nothing to show. */
+let previewAnswered = false;
+/** This open learnt whether gh will be used. */
+let ghAnswered = false;
+
+/**
+ * The GitHub button waits for both answers (its label must not change under
+ * a pointer, and gh's review needs this open's text), and stays locked while
+ * a report is on its way or once its issue exists.
+ */
+function lockGithub(dlg: HTMLDialogElement): void {
+  const button = dlg.querySelector<HTMLButtonElement>('[data-github]');
+  if (button)
+    button.disabled =
+      publishing || issueCreated || !ghAnswered || (viaGh && !previewAnswered);
+}
 
 async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++previewGeneration;
+  ghBody = '';
+  previewAnswered = false;
   const summary = dlg.querySelector<HTMLElement>('[data-summary]');
   const details = dlg.querySelector<HTMLElement>('[data-preview]');
   const pre = details?.querySelector('pre');
@@ -124,6 +142,11 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
     ghBody = res.ghBody ?? res.text ?? '';
   } catch {
     // No preview is not a failure: the actions below still work.
+  } finally {
+    if (generation === previewGeneration) {
+      previewAnswered = true;
+      lockGithub(dlg);
+    }
   }
 }
 
@@ -141,18 +164,17 @@ function showGitHubPath(dlg: HTMLDialogElement, gh: boolean): void {
 async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++ghGeneration;
   showGitHubPath(dlg, false);
-  // Held until the answer is in: the label must not change to «Crear issue
-  // con gh» under a pointer already on its way to click it.
-  const button = dlg.querySelector<HTMLButtonElement>('[data-github]');
-  if (button) button.disabled = true;
+  ghAnswered = false;
   try {
     const gh = await window.api.reportGhAvailable();
     if (generation === ghGeneration) showGitHubPath(dlg, gh);
   } catch {
     // No answer: the browser flow, which never publishes on its own.
   } finally {
-    if (button && generation === ghGeneration)
-      button.disabled = publishing || issueCreated;
+    if (generation === ghGeneration) {
+      ghAnswered = true;
+      lockGithub(dlg);
+    }
   }
 }
 
@@ -241,12 +263,9 @@ async function runAction(
   } catch {
     setStatus(dlg, { ok: false, message: failure });
   } finally {
+    buttons.forEach((b) => (b.disabled = false));
     // The issue exists, or another is still being sent: no second one.
-    buttons.forEach(
-      (b) =>
-        (b.disabled =
-          (issueCreated || publishing) && b.dataset.github !== undefined),
-    );
+    lockGithub(dlg);
   }
 }
 
@@ -276,18 +295,17 @@ export function openReportModal(): void {
     setStatus(dlg, null);
     issueCreated = false;
   }
-  const githubButton = dlg.querySelector<HTMLButtonElement>('[data-github]');
-  if (githubButton) githubButton.disabled = publishing;
   showReview(dlg, false);
   void loadPreview(dlg);
   void loadGhAvailability(dlg);
+  lockGithub(dlg);
   if (!dlg.open) dlg.showModal();
   const back = dlg.querySelector<HTMLButtonElement>('[data-back]');
   if (back) back.onclick = () => dlg.close();
   const github = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (github)
     github.onclick = () => {
-      if (issueCreated || publishing) return;
+      if (github.disabled) return;
       // gh publishes at once: the exact text is shown for review first.
       if (viaGh) {
         showReview(dlg, true);

@@ -123,8 +123,37 @@ describe('renderer/report-modal.ts', () => {
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
     expect(github?.disabled).toBe(true);
     await win.settle('reportGhAvailable', true);
-    expect(github?.disabled).toBe(false);
     expect(github?.textContent).toContain('Crear issue con gh');
+    // …and, for gh, until this open's text to review is in.
+    expect(github?.disabled).toBe(true);
+    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    expect(github?.disabled).toBe(false);
+  });
+
+  it("never offers a previous open's text for review", async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', { ok: true, text: 'OLD', ghBody: 'OLD' });
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await win.settleNewest('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
+    expect(github?.disabled).toBe(true);
+    github?.click();
+    expect(review?.hidden).toBe(true);
+    await win.settleNewest('reportPreview', {
+      ok: true,
+      text: 'NEW',
+      ghBody: 'NEW',
+    });
+    github?.click();
+    expect(
+      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value,
+    ).toBe('NEW');
   });
 
   it('keeps the browser flow when gh cannot create the issue', async () => {
@@ -201,6 +230,7 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
     opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
@@ -253,13 +283,17 @@ describe('renderer/report-modal.ts', () => {
       bodyIncluded: true,
       error: 'HTTP 502',
     });
-    // Finished without an issue: the next report may be sent.
+    // Finished without an issue: the next report may be sent, once this
+    // open knows its path and text.
+    await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'R' });
     expect(github?.disabled).toBe(false);
     opened.dlg.close();
     document
       .getElementById('report-issue')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'R' });
     expect(github?.disabled).toBe(false);
   });
 
