@@ -42,6 +42,8 @@ export interface InstallScheduleDeps {
   /** The schedule changed: the windows repaint the update status. */
   changed: () => void;
   now?: () => Date;
+  /** A clock that does not advance while the machine sleeps. */
+  monotonic?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
 }
@@ -68,6 +70,7 @@ export function normalizeScheduledInstall(
 
 export function createInstallSchedule(deps: InstallScheduleDeps) {
   const now = deps.now ?? (() => new Date());
+  const monotonic = deps.monotonic ?? (() => performance.now());
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   const clearTimer =
     deps.clearTimer ??
@@ -84,10 +87,20 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (timer !== null) clearTimer(timer);
     timer = null;
   };
+  /** Both clocks as the armed timer started: their drift is time asleep. */
+  let armedAt = { wall: 0, mono: 0 };
   const wait = (ms: number): void => {
     disarm();
+    armedAt = { wall: now().getTime(), mono: monotonic() };
     timer = setTimer(due, Math.min(Math.max(0, ms), MAX_TIMER_MS));
   };
+  /**
+   * The machine slept while the timer waited — caught here even when the
+   * wake notice comes after the timer fired within its jitter.
+   */
+  const slept = (): boolean =>
+    now().getTime() - armedAt.wall - (monotonic() - armedAt.mono) >
+    TIMER_JITTER_MS;
   const save = (next: ScheduledInstall | null): void => {
     deps.store.saveScheduledInstall(next);
     metOnTime = false;
@@ -127,7 +140,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (staged === null) return;
     // A newer version superseded it; its own staging asks about it.
     if (staged !== scheduled.version) return save(null);
-    if (missedPending || missed(scheduled)) return askMissed();
+    if (missedPending || missed(scheduled) || slept()) return askMissed();
     if (deps.busy()) {
       metOnTime = true;
       retryDueAt = now().getTime() + BUSY_RETRY_MS;

@@ -20,6 +20,8 @@ function harness(
   } = {},
 ) {
   let clock = at(28, 12);
+  /** Advances with the wall clock, except over a sleep. */
+  let mono = 0;
   let stored = options.stored ?? null;
   const calls: string[] = [];
   const asked: string[] = [];
@@ -56,6 +58,7 @@ function harness(
     ask: () => calls.push('ask'),
     changed: () => calls.push('changed'),
     now: () => clock,
+    monotonic: () => mono,
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cleared: false };
       timers.push(timer);
@@ -75,13 +78,19 @@ function harness(
     fire: (to?: Date) => {
       const live = timers.filter((t) => !t.cleared).at(-1);
       if (!live) throw new Error('no timer armed');
-      clock = to ?? new Date(clock.getTime() + live.ms);
+      const next = to ?? new Date(clock.getTime() + live.ms);
+      mono += next.getTime() - clock.getTime();
+      clock = next;
       live.cleared = true;
       live.fn();
     },
     armed: () => timers.filter((t) => !t.cleared),
     setClock: (to: Date) => {
       clock = to;
+    },
+    /** The machine slept `ms`: the wall clock jumps, the monotonic not. */
+    sleep: (ms: number) => {
+      clock = new Date(clock.getTime() + ms);
     },
   };
 }
@@ -214,6 +223,15 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.stored()?.version).toBe('1.3.0');
       h.fire();
       expect(h.calls.filter((c) => c === 'ask')).toHaveLength(2);
+    });
+
+    it('asks when the machine slept, even if the timer then fired on time', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.sleep(60 * 60 * 1000); // an hour asleep during the wait
+      h.fire(at(28, 22)); // the timer fires at the deadline all the same
+      expect(h.calls).not.toContain('install');
+      expect(h.calls).toContain('ask');
     });
 
     it('recomputes the timer from the wall clock on a wake', () => {
