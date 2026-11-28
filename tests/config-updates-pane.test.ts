@@ -129,7 +129,8 @@ describe('renderer/config/updates-pane.ts', () => {
       const at = new Date(
         today.getFullYear(),
         today.getMonth(),
-        today.getDate(),
+        // Tomorrow: today's 22:00 is already past late in the evening.
+        today.getDate() + 1,
         22,
         0,
       ).toISOString();
@@ -137,7 +138,7 @@ describe('renderer/config/updates-pane.ts', () => {
         ...staged('9.9.9'),
         scheduledInstall: { version: '9.9.9', at, resume: true },
       });
-      expect(statusText()).toContain('Se instalará a las 22:00');
+      expect(statusText()).toContain('Se instalará mañana a las 22:00');
       expect(button('apply-update').textContent).toBe('Instalar ahora');
       const cancel = button('cancel-scheduled-install');
       expect(cancel.hidden).toBe(false);

@@ -232,7 +232,8 @@ describe('renderer/tray.ts status strips', () => {
       const at = new Date(
         today.getFullYear(),
         today.getMonth(),
-        today.getDate(),
+        // Tomorrow: today's 22:00 is already past late in the evening.
+        today.getDate() + 1,
         22,
         0,
       ).toISOString();
@@ -247,7 +248,7 @@ describe('renderer/tray.ts status strips', () => {
         await win.push('onUpdateStatus', scheduled());
         expect(strip().hidden).toBe(false);
         expect(stripText(strip())).toBe(
-          '[clock] Se instalará a las 22:00 Instalar ahora [x]',
+          '[clock] Se instalará mañana a las 22:00 Instalar ahora [x]',
         );
         click(strip().querySelector('.strip-text-btn') ?? strip());
         expect(win.callCount('installUpdateNow')).toBe(1);
@@ -269,7 +270,7 @@ describe('renderer/tray.ts status strips', () => {
           ...scheduled(),
           phase: { state: 'idle' },
         });
-        expect(stripText(strip())).toContain('Se instalará a las 22:00');
+        expect(stripText(strip())).toContain('Se instalará mañana a las 22:00');
       });
 
       it('runs «Instalar ahora» once while its first click is pending', async () => {
