@@ -158,6 +158,8 @@ export function registerAllIpc(ipc: IpcRegistrar, deps: RegisterAllDeps): void {
     copyReport: host.copyReport,
     reportPreview: host.reportPreview,
     reportGhAvailable: host.reportGhAvailable,
+    isConfigWindowSender: (sender) =>
+      deps.logWindows.isConfigWindowSender(sender),
     openExternal: host.openExternal,
     openExternalAsync: host.openExternalAsync,
     openNotificationSettings: () =>

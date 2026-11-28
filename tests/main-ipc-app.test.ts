@@ -18,6 +18,9 @@ const payload = {
   globalSettings: {},
 } as unknown as ImportPayload;
 
+/** The config window's webContents: the only sender gh publishes for. */
+const CONFIG = { id: 'config' };
+
 function harness(
   overrides: Partial<AppIpcDeps> = {},
   { installable = true }: { installable?: boolean } = {},
@@ -141,6 +144,7 @@ function harness(
       ghBody: 'REPORT',
     }),
     reportGhAvailable: () => Promise.resolve(true),
+    isConfigWindowSender: (sender) => sender === CONFIG,
     setTimer: (fn) => timers.push(fn),
     newImportToken: () => 'tok',
     ...overrides,
@@ -277,7 +281,10 @@ describe('src/main/ipc/app-ipc.ts', () => {
         },
       });
       expect(
-        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
       ).toEqual({
         ok: true,
         bodyIncluded: true,
@@ -285,9 +292,12 @@ describe('src/main/ipc/app-ipc.ts', () => {
       });
       expect(h.calls).toContain('external:https://github.test/issues/7');
       // Anything but an explicit `viaGh: true` is the URL flow.
-      await h.ipc.invoke('app:reportIssue', { viaGh: 'yes' });
-      await h.ipc.invoke('app:reportIssue');
-      expect(asked).toEqual([true, false, false]);
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', { viaGh: 'yes' });
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue');
+      // …and so is gh asked for by any window but the config one, whose
+      // dialog is the only one that shows the text for review.
+      await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' });
+      expect(asked).toEqual([true, false, false, false]);
     });
 
     it('publishes with gh exactly the body the user reviewed, and nothing else', async () => {
@@ -302,14 +312,20 @@ describe('src/main/ipc/app-ipc.ts', () => {
           });
         },
       });
-      await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'Edited' });
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'Edited',
+      });
       expect(bodies).toEqual(['Edited']);
       for (const body of [undefined, '', '   ', 42])
         expect(
-          await h.ipc.invoke('app:reportIssue', { viaGh: true, body }),
+          await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+            viaGh: true,
+            body,
+          }),
         ).toEqual({ ok: false, error: 'El texto está vacío' });
       expect(
-        await h.ipc.invoke('app:reportIssue', {
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
           viaGh: true,
           body: 'x'.repeat(70_000),
         }),
@@ -328,7 +344,10 @@ describe('src/main/ipc/app-ipc.ts', () => {
         openExternalAsync: () => Promise.reject(new Error('no browser')),
       });
       expect(
-        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
       ).toEqual({
         ok: false,
         copied: true,
@@ -354,8 +373,11 @@ describe('src/main/ipc/app-ipc.ts', () => {
           });
         },
       });
-      const first = h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' });
-      const second = h.ipc.invoke('app:reportIssue', {
+      const first = h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+      });
+      const second = h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
         viaGh: true,
         body: 'B',
       });
@@ -368,7 +390,10 @@ describe('src/main/ipc/app-ipc.ts', () => {
         h.calls.filter((c) => c === 'external:https://github.test/issues/7'),
       ).toHaveLength(1);
       // Once settled, a new report runs again.
-      void h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' });
+      void h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+      });
       expect(runs).toBe(2);
     });
 
@@ -382,7 +407,10 @@ describe('src/main/ipc/app-ipc.ts', () => {
           }),
       });
       expect(
-        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
       ).toEqual({
         ok: true,
         bodyIncluded: true,
@@ -401,7 +429,10 @@ describe('src/main/ipc/app-ipc.ts', () => {
           }),
       });
       expect(
-        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
       ).toEqual({
         ok: true,
         bodyIncluded: true,

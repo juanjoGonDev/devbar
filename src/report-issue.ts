@@ -361,7 +361,8 @@ function redactHome(text: string, home: string | undefined): string {
   return text.replace(new RegExp(pattern, flags), '~');
 }
 
-function redactSecrets(text: string, home?: string): string {
+/** Home paths and known secret shapes out of a text about to leave. */
+export function redactSecrets(text: string, home?: string): string {
   let out = redactHome(text, home);
   for (const [pattern, replacement] of REDACTIONS)
     out = out.replace(pattern, replacement);

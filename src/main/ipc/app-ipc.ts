@@ -124,6 +124,8 @@ export interface AppIpcDeps {
     ghUncertain?: boolean;
   }>;
   reportGhAvailable: () => Promise<boolean>;
+  /** gh publishes only from the window whose dialog shows the review. */
+  isConfigWindowSender: (sender: unknown) => boolean;
   copyReport: () => Promise<{ ok: boolean; error?: string }>;
   reportPreview: () => {
     text: string;
@@ -331,13 +333,14 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   // One gh publication at a time: a concurrent request (a second window, a
   // double click) shares the one in flight instead of opening a duplicate.
   let ghReport: Promise<unknown> | null = null;
-  ipc.handle('app:reportIssue', (_event, options: unknown) => {
-    // gh only on an explicit request: the dialog warned the user it
-    // publishes without a review in the browser.
+  ipc.handle('app:reportIssue', (event, options: unknown) => {
+    // gh only on an explicit request from the config window, whose dialog
+    // shows the text for review first; anything else is the browser flow.
     const viaGh =
       typeof options === 'object' &&
       options !== null &&
-      (options as { viaGh?: unknown }).viaGh === true;
+      (options as { viaGh?: unknown }).viaGh === true &&
+      deps.isConfigWindowSender(event.sender);
     if (!viaGh) return sendReport(false);
     // gh publishes only the body the user reviewed in the dialog.
     const body = (options as { body?: unknown }).body;

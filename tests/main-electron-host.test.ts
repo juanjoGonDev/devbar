@@ -514,6 +514,14 @@ describe('src/main/electron-host.ts', () => {
       expect(new URL(report.url).searchParams.get('body')).toBe(reviewed);
     });
 
+    it('redacts again a secret typed into the reviewed text', async () => {
+      electron.calls.length = 0;
+      const token = `ghp_${'a'.repeat(36)}`;
+      await host().reportIssue(true, `pegado: ${token}`);
+      expect(electron.calls).toHaveLength(1);
+      expect(electron.calls[0]).not.toContain(token);
+    });
+
     it('fails the issue report when the clipboard write is refused', async () => {
       electron.clipboardError = new Error('clipboard busy');
       try {

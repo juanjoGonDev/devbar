@@ -43,6 +43,7 @@ import { resolvedThemeIsDark, themeWindowBackground } from './theme.js';
 import {
   issueTitle,
   prepareIssueReport,
+  redactSecrets,
   reviewedIssueUrl,
 } from '../report-issue.js';
 import {
@@ -386,14 +387,17 @@ export function createElectronHost(options: ElectronHostOptions) {
       ghUncertain?: boolean;
     }> => {
       const report = buildReport();
+      // The review is editable: what was typed there is redacted again.
+      const reviewed =
+        body === undefined ? undefined : redactSecrets(body, os.homedir());
       // Awaited: the caller promises the report is on the clipboard before
       // the browser opens, and a refused write must fail the report. A text
       // the user reviewed is the one copied, and pre-filled if gh fails.
-      await clipboard.writeText(body ?? report.clipboardText);
+      await clipboard.writeText(reviewed ?? report.clipboardText);
       const prefilled =
-        body === undefined
+        reviewed === undefined
           ? { url: report.url, bodyIncluded: report.bodyIncluded }
-          : reviewedIssueUrl(report.ctx, body);
+          : reviewedIssueUrl(report.ctx, reviewed);
       // Only when the dialog announced it: gh publishes with no review.
       if (!viaGh) return prefilled;
       try {
@@ -409,7 +413,7 @@ export function createElectronHost(options: ElectronHostOptions) {
             removeDir: (dir) =>
               fs.rmSync(dir, { recursive: true, force: true }),
           },
-          { title: report.title, body: body ?? report.clipboardText },
+          { title: report.title, body: reviewed ?? report.clipboardText },
         );
         return { url, bodyIncluded: true, createdWithGh: true };
       } catch (err) {
