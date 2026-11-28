@@ -252,6 +252,19 @@ describe('renderer/tray.ts status strips', () => {
         expect(win.callCount('cancelScheduledInstall')).toBe(1);
       });
 
+      it('shows the phase a pushed status carries, not an older pushed one', async () => {
+        const win = await openTray();
+        await win.push('onUpdatePhase', {
+          state: 'restarting',
+          version: '9.9.9',
+        });
+        await win.push('onUpdateStatus', {
+          ...scheduled(),
+          phase: { state: 'idle' },
+        });
+        expect(stripText(strip())).toContain('Se instalará a las 22:00');
+      });
+
       it('gives way to a running update step', async () => {
         const win = await openTray();
         await win.push('onUpdateStatus', scheduled());

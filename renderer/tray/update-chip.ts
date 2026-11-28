@@ -196,7 +196,9 @@ export function wireUpdateChip(): void {
     pushedUpdateStatus.invalidate();
     currentStatus = status;
     markVersionUpdate(status);
-    showPhase(currentPhase);
+    // A pushed status carries main's phase as of now: fresher than the last
+    // phase push, which it supersedes.
+    showPhase(status.phase ?? currentPhase);
   });
   window.api.onUpdatePhase((phase) => {
     phasePushed = true;
