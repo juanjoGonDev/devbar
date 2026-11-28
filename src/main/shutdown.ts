@@ -26,7 +26,8 @@ import { errorMessage } from './ipc-validators.js';
  * process before every service tree is gone.
  */
 
-type ShutdownPhase = 'idle' | 'cleaning' | 'done';
+/** `ending`: Windows announced the session end; services are stopping. */
+type ShutdownPhase = 'idle' | 'ending' | 'cleaning' | 'done';
 
 export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -66,6 +67,8 @@ export interface ShutdownDeps {
     stopAll(): Promise<{ ok: boolean; failed: string[] }>;
     /** Last resort, no grace: the process is about to be terminated. */
     forceKillAll(): void;
+    /** Starts a service again (a cancelled logoff). */
+    start(id: string): { ok: boolean };
   };
   /** Read late: the tracker only exists once the app-data dir is known. */
   sessionResume: () => ResumeTrackerLike | null;
@@ -78,13 +81,13 @@ export interface ShutdownDeps {
   appQuit: () => void;
   processExit: (code: number) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
   stopAllDeadlineMs?: number;
   forceExitDelayMs?: number;
 }
 
 export interface ShutdownController {
   phase: () => ShutdownPhase;
-  /** Record this exit as an UPDATE, so the relaunch may resume the services. */
   /**
    * Record this exit as an UPDATE. `resume`: whether the relaunch brings
    * back what was running (the install dialog's checkbox; headless installs
@@ -100,12 +103,27 @@ export interface ShutdownController {
    * process: the graceful stop cannot be awaited there.
    */
   onSessionEnd: (final?: boolean) => void;
+  /**
+   * Windows' 'query-session-end': the session may end — or the user may
+   * still cancel it. The services are saved and stopped gracefully, but
+   * DevBar stays: 'session-end' quits it, and without one the services
+   * start again.
+   */
+  onSessionEndNotice: () => void;
 }
+
+/** How long a cancelled logoff may take to show: no 'session-end' by then. */
+const SESSION_END_WAIT_MS = 15_000;
 
 export function createShutdownController(
   deps: ShutdownDeps,
 ): ShutdownController {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
+  const clearTimer =
+    deps.clearTimer ??
+    ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
+  /** What ran when Windows announced the session end, and its restore. */
+  let noticed: { services: string[]; restore: unknown } | null = null;
   const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 8000;
   const forceExitDelayMs = deps.forceExitDelayMs ?? 4000;
 
@@ -133,7 +151,9 @@ export function createShutdownController(
       return resumeAfterUpdate
         ? deps.runningSet()
         : { services: [], actions: [], workflows: [] };
-    return { services: deps.runningSet().services, actions: [], workflows: [] };
+    // After a session-end notice, what ran then: the services are stopping.
+    const services = noticed?.services ?? deps.runningSet().services;
+    return { services, actions: [], workflows: [] };
   };
 
   async function performShutdownCleanup(): Promise<void> {
@@ -250,6 +270,9 @@ export function createShutdownController(
         deps.appQuit();
         return;
       }
+      // The session really ends: nothing to start again.
+      if (noticed) clearTimer(noticed.restore);
+      if (phase === 'ending') phase = 'idle';
       // Starting the cleanup runs its synchronous part right here: the
       // resume snapshot is written and every service gets its soft stop.
       scheduleQuitAfterCleanup();
@@ -261,6 +284,24 @@ export function createShutdownController(
       // Windows ends the process, and the graceful stop stays best effort: a
       // service gets only what the time since 'query-session-end' gave it.
       if (final && phase !== 'done') deps.processManager.forceKillAll();
+    },
+
+    onSessionEndNotice(): void {
+      if (!deps.isPrimary || phase !== 'idle') return;
+      phase = 'ending'; // no live tracking overwrites the snapshot below
+      pendingExitReason = 'kill'; // the next launch brings the services back
+      const services = deps.runningSet().services;
+      const tracker = deps.smokeMode ? null : deps.sessionResume();
+      tracker?.flush(pendingExitReason, services, {});
+      void deps.processManager.stopAll();
+      const restore = setTimer(() => {
+        // No 'session-end': the logoff was cancelled. Back as it was.
+        noticed = null;
+        phase = 'idle';
+        pendingExitReason = 'quit';
+        for (const id of services) deps.processManager.start(id);
+      }, SESSION_END_WAIT_MS);
+      noticed = { services, restore };
     },
 
     onTerminalSignal(): void {
@@ -340,7 +381,7 @@ export function routeExits(
   process.on('SIGINT', () => controller.onTerminalSignal());
   process.on('SIGTERM', () => controller.onTerminalSignal());
   app.on('browser-window-created', (_event, win) => {
-    win.on('query-session-end', () => controller.onSessionEnd());
+    win.on('query-session-end', () => controller.onSessionEndNotice());
     win.on('session-end', () => controller.onSessionEnd(true));
   });
   void app.whenReady().then(() =>

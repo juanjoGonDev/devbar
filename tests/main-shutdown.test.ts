@@ -32,6 +32,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
         if (stopAllDelay) await stopAllDelay;
         return stopAllResult;
       },
+      start: () => ({ ok: true }),
       forceKillAll: () => calls.push('forceKillAll'),
     },
     sessionResume: () => ({
@@ -230,6 +231,7 @@ describe('src/main/shutdown.ts', () => {
     it('still finishes when stopAll blows up', async () => {
       const h = harness({
         processManager: {
+          start: () => ({ ok: true }),
           forceKillAll: () => undefined,
           stopAll: () => Promise.reject(new Error('wedged')),
         },
@@ -273,6 +275,7 @@ describe('src/main/shutdown.ts', () => {
       const h = harness({
         stopUpdates: () => order.push('stopUpdates'),
         processManager: {
+          start: () => ({ ok: true }),
           forceKillAll: () => undefined,
           stopAll: () => {
             order.push('stopAll');
@@ -292,6 +295,7 @@ describe('src/main/shutdown.ts', () => {
           throw new Error('timer gone');
         },
         processManager: {
+          start: () => ({ ok: true }),
           forceKillAll: () => undefined,
           stopAll: () => {
             stopped.push('stopAll');
@@ -322,6 +326,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          start: () => ({ ok: true }),
           forceKillAll: () => undefined,
           stopAll: () => {
             stops += 1;
@@ -359,6 +364,7 @@ describe('src/main/shutdown.ts', () => {
         }),
         processManager: {
           stopAll: () => new Promise(() => undefined),
+          start: () => ({ ok: true }),
           forceKillAll: () => order.push('forceKillAll'),
         },
       });
@@ -460,6 +466,79 @@ describe('src/main/shutdown.ts', () => {
     });
   });
 
+  describe('onSessionEndNotice (Windows query-session-end)', () => {
+    function noticeHarness() {
+      const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
+      const started: string[] = [];
+      let stops = 0;
+      const h = harness({
+        processManager: {
+          stopAll: () => {
+            stops += 1;
+            return Promise.resolve({ ok: true, failed: [] });
+          },
+          forceKillAll: () => h.calls.push('forceKillAll'),
+          start: (id) => {
+            started.push(id);
+            return { ok: true };
+          },
+        },
+        setTimer: (fn, ms) => {
+          const timer = { fn, ms, cleared: false };
+          timers.push(timer);
+          return timer;
+        },
+        clearTimer: (handle) => {
+          (handle as { cleared: boolean }).cleared = true;
+        },
+      });
+      return { h, timers, started, stops: () => stops };
+    }
+
+    it('saves what runs and stops it gracefully, without quitting', () => {
+      const { h, stops } = noticeHarness();
+      h.controller.onSessionEndNotice();
+      expect(h.flushes[0]).toMatchObject({
+        exit: 'kill',
+        ids: ['cmd:g1:web', 'cmd:g1:api'],
+      });
+      expect(stops()).toBe(1);
+      expect(h.calls).not.toContain('quit');
+      // No live tracking may overwrite that snapshot while services stop.
+      expect(h.controller.phase()).not.toBe('idle');
+    });
+
+    it('starts the services again when the logoff is cancelled', () => {
+      const { h, timers, started } = noticeHarness();
+      h.controller.onSessionEndNotice();
+      h.controller.onSessionEndNotice(); // every window hears it: once only
+      const live = timers.filter((t) => !t.cleared);
+      expect(live).toHaveLength(1);
+      expect(live[0]?.ms).toBe(15_000);
+      live[0]?.fn();
+      expect(started).toEqual(['cmd:g1:web', 'cmd:g1:api']);
+      expect(h.controller.phase()).toBe('idle');
+      expect(h.calls).not.toContain('quit');
+    });
+
+    it('quits on the session end that follows, restarting nothing', async () => {
+      const { h, timers, started } = noticeHarness();
+      h.controller.onSessionEndNotice();
+      h.controller.onSessionEnd(true);
+      expect(timers.every((t) => t.cleared)).toBe(true);
+      await h.controller.cleanup();
+      await Promise.resolve();
+      expect(h.calls).toContain('quit');
+      expect(started).toEqual([]);
+      // The snapshot keeps what ran when the notice came, not the (already
+      // stopping) set at session end.
+      expect(h.flushes.at(-1)).toMatchObject({
+        exit: 'kill',
+        ids: ['cmd:g1:web', 'cmd:g1:api'],
+      });
+    });
+  });
+
   describe('routeExits', () => {
     type Listener = (...args: never[]) => void;
     function emitters() {
@@ -498,6 +577,7 @@ describe('src/main/shutdown.ts', () => {
         onTerminalSignal: () => seen.push('signal'),
         onSessionEnd: (final?: boolean) =>
           seen.push(final ? 'session-end:final' : 'session-end'),
+        onSessionEndNotice: () => seen.push('session-end:notice'),
       };
       const e = emitters();
       routeExits(controller, e.emitters);
@@ -517,7 +597,7 @@ describe('src/main/shutdown.ts', () => {
         'before-quit',
         'signal',
         'signal',
-        'session-end',
+        'session-end:notice',
         'session-end:final',
         'session-end',
       ]);
