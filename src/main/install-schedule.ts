@@ -188,18 +188,17 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   }
 
   /**
-   * Ask about a missed time with the normal modal. While an update step is
-   * busy the modal could not show (the updater answers `busy`), so the
-   * prompt is kept and retried: the schedule goes only once it is shown.
+   * Ask about a missed time with the normal modal. The schedule stays until
+   * the modal is answered (`confirm`): one that could not show (an update
+   * step busy) or only stepped aside for a script's confirmation is asked
+   * again by the busy retry.
    */
   function askMissed(): void {
-    if (deps.busy()) {
-      missedPending = true;
-      return wait(BUSY_RETRY_MS);
-    }
+    missedPending = true;
+    if (deps.busy()) return wait(BUSY_RETRY_MS);
     const scheduled = deps.store.getScheduledInstall();
     if (scheduled && !installable(scheduled)) return;
-    save(null);
+    wait(BUSY_RETRY_MS);
     deps.ask();
   }
 
@@ -231,9 +230,11 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       // to ask about): declined, so it neither installs nor asks again.
       const waiting = metOnTime || missedPending;
       // A modal that only stepped aside (for a script's confirmation) was
-      // answered by nobody: the busy retry keeps its turn.
+      // answered by nobody: the busy retry keeps its turn, and asks again.
       if (answer.decision === 'cancel' && !answer.yielded && waiting)
         save(null);
+      else if (answer.decision === 'cancel' && missedPending)
+        wait(BUSY_RETRY_MS);
       return answer.decision === 'confirm' ? { resume: answer.resume } : null;
     },
 

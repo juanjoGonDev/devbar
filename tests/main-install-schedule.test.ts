@@ -15,6 +15,8 @@ function harness(
     staged?: string | null;
     busy?: boolean;
     answer?: ConfirmAnswer;
+    /** An answer that comes later, like an open modal's. */
+    pending?: Promise<ConfirmAnswer>;
   } = {},
 ) {
   let clock = at(28, 12);
@@ -39,7 +41,10 @@ function harness(
     },
     confirmInstall: (version) => {
       asked.push(version);
-      return Promise.resolve(options.answer ?? { decision: 'cancel' });
+      return (
+        options.pending ??
+        Promise.resolve(options.answer ?? { decision: 'cancel' })
+      );
     },
     stagedVersion: () => state.staged,
     busy: () => state.busy,
@@ -152,28 +157,51 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.stored()).toBeNull();
     });
 
-    it('asks instead of restarting when the time passed while asleep', () => {
+    it('asks instead of restarting when the time passed while asleep', async () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.fire(at(29, 8)); // woke up the next morning
       expect(h.calls).not.toContain('install');
       expect(h.calls).toContain('ask');
+      // Kept until the modal is answered: «Ahora no» drops it.
+      expect(h.stored()?.version).toBe('1.3.0');
+      await h.schedule.confirm('1.3.0');
       expect(h.stored()).toBeNull();
+      expect(h.armed()).toEqual([]);
     });
 
-    it('asks even when it woke only minutes after the time', () => {
-      const h = harness();
+    it('asks again when the missed-time modal stepped aside at once', async () => {
+      const h = harness({ answer: { decision: 'cancel', yielded: true } });
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
-      h.fire(at(28, 22, 2));
+      h.fire(at(29, 8));
+      // A script's confirmation was open: the modal yielded unshown.
+      await h.schedule.confirm('1.3.0');
+      expect(h.stored()?.version).toBe('1.3.0');
+      expect(h.armed()).toHaveLength(1);
+      h.fire();
+      expect(h.calls.filter((c) => c === 'ask')).toHaveLength(2);
       expect(h.calls).not.toContain('install');
-      expect(h.calls).toContain('ask');
     });
 
-    it('installs on a timer that fires a few seconds late', () => {
-      const h = harness();
+    it('asks again when the open missed-time modal steps aside for a script', async () => {
+      let stepAside: (answer: ConfirmAnswer) => void = () => undefined;
+      const h = harness({
+        pending: new Promise((resolve) => {
+          stepAside = resolve;
+        }),
+      });
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
-      h.fire(new Date(at(28, 22).getTime() + 5_000));
-      expect(h.calls).toContain('install');
+      h.fire(at(29, 8));
+      const answered = h.schedule.confirm('1.3.0'); // the modal is up
+      h.state.busy = true; // …so the retry only waits
+      h.fire();
+      expect(h.calls.filter((c) => c === 'ask')).toHaveLength(1);
+      h.state.busy = false;
+      stepAside({ decision: 'cancel', yielded: true }); // a script's turn
+      await answered;
+      expect(h.stored()?.version).toBe('1.3.0');
+      h.fire();
+      expect(h.calls.filter((c) => c === 'ask')).toHaveLength(2);
     });
 
     it('recomputes the timer from the wall clock on a wake', () => {
@@ -185,13 +213,14 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.armed()[0]?.ms).toBe(30 * 60 * 1000);
     });
 
-    it('asks on a wake even seconds after the time, never installing', () => {
+    it('asks on a wake even seconds after the time, never installing', async () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.setClock(new Date(at(28, 22).getTime() + 10_000));
       h.schedule.wake();
       expect(h.calls).toContain('ask');
       expect(h.calls).not.toContain('install');
+      await h.schedule.confirm('1.3.0'); // «Ahora no»
       expect(h.armed()).toEqual([]);
       expect(h.stored()).toBeNull();
     });
