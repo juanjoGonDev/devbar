@@ -188,6 +188,17 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.stored()).toBeNull();
     });
 
+    it('asks when a busy retry fires late because the machine slept', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.busy = true;
+      h.fire(); // on time, but busy: retries in a minute
+      h.state.busy = false;
+      h.fire(at(28, 23)); // the retry runs an hour late, before any wake
+      expect(h.calls).toContain('ask');
+      expect(h.calls).not.toContain('install');
+    });
+
     it('asks on a wake during a busy retry instead of installing', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());

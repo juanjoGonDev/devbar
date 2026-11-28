@@ -91,9 +91,16 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (!next) disarm();
     deps.changed();
   };
-  /** Only for the callback of the timer armed for this deadline. */
+  /** When the busy retry is due, wall clock: it may fire late after sleep. */
+  let retryDueAt = 0;
+  /**
+   * Only for the callback of the timer armed for this deadline (or for its
+   * busy retry): later than that timer's own jitter, the time went by
+   * unattended — asleep, typically.
+   */
   const missed = (scheduled: ScheduledInstall): boolean =>
-    !metOnTime && now().getTime() - Date.parse(scheduled.at) > TIMER_JITTER_MS;
+    now().getTime() - (metOnTime ? retryDueAt : Date.parse(scheduled.at)) >
+    TIMER_JITTER_MS;
   /** For a wake or a launch: any time past the deadline went by unattended. */
   const overdue = (scheduled: ScheduledInstall): boolean =>
     now().getTime() > Date.parse(scheduled.at);
@@ -119,6 +126,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (missedPending || missed(scheduled)) return askMissed();
     if (deps.busy()) {
       metOnTime = true;
+      retryDueAt = now().getTime() + BUSY_RETRY_MS;
       return wait(BUSY_RETRY_MS);
     }
     save(null);
