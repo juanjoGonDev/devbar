@@ -208,6 +208,10 @@ describe('renderer/report-modal.ts', () => {
     expect(review?.hidden).toBe(true);
     opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
     expect(review?.hidden).toBe(false);
+    // The redaction catches known shapes, not everything: the user checks.
+    expect(review?.textContent?.replace(/\s+/g, ' ')).toContain(
+      'Revisa que no haya datos privados antes de publicar',
+    );
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
     expect(body?.value).toBe('FITTED REPORT');

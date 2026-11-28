@@ -9,6 +9,7 @@ import {
   MAX_URL_CHARS_WINDOWS,
   maxUrlCharsFor,
   prepareIssueReport,
+  redactSecrets,
   reviewedIssueUrl,
 } from '../src/report-issue.js';
 
@@ -364,6 +365,52 @@ describe('secret redaction at the export boundary', () => {
     expect(report.clipboardText).toContain(
       'enlace inocuo https://example.test/plain',
     );
+  });
+
+  it('redacts userinfo of any shape, more vendor secrets and short key names', () => {
+    // Built from parts: a whole token in the source would trip scanners.
+    const gitlab = ['glpat', 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7'].join('-');
+    const slack = [
+      'https://hooks.slack.com',
+      'services/T0A1B2C3D/B4E5F6/xyzSecret',
+    ].join('/');
+    const discord = [
+      'https://discord.com/api/webhooks',
+      '123456789/hookSecret_x',
+    ].join('/');
+    const log = [
+      'redis://:redispw@cache:6379/0',
+      'postgres://ana:p@ss@db:5432/app',
+      `gitlab ${gitlab}`,
+      `post ${slack}`,
+      `post ${discord}`,
+      'pwd=mypwdvalue pass: mypassvalue MYSQL_PWD=mysqlpwdvalue',
+      'token: "abc\\"escapedtail" done',
+    ].join('\n');
+    const text = redactSecrets(log);
+    for (const secret of [
+      'redispw',
+      'p@ss',
+      gitlab,
+      'xyzSecret',
+      'hookSecret_x',
+      'mypwdvalue',
+      'mypassvalue',
+      'mysqlpwdvalue',
+      'escapedtail',
+    ])
+      expect(text, secret).not.toContain(secret);
+    expect(text).toContain('@cache:6379/0');
+    expect(text).toContain(' done');
+  });
+
+  it('leaves URLs with an @ in the path and words starting with pass alone', () => {
+    const log = [
+      'https://example.com/a@b',
+      'http://host:8080/x@y',
+      'passenger: 3, bypass: true, compass=north',
+    ].join('\n');
+    expect(redactSecrets(log)).toBe(log);
   });
 
   it('leaves ordinary log lines untouched', () => {

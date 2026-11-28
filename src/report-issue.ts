@@ -292,12 +292,24 @@ const REDACTIONS: [RegExp, string][] = [
   [/\bnpm_[A-Za-z0-9]{20,}/g, '[token de npm]'],
   [/\bAIza[A-Za-z0-9_-]{30,}/g, '[clave de Google]'],
   [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/g, '[clave de Stripe]'],
+  [/\bglpat-[A-Za-z0-9_-]{20,}/g, '[token de GitLab]'],
+  // Webhook URLs are credentials whole: whoever has one can post.
+  [
+    /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+/g,
+    '[webhook de Slack]',
+  ],
+  [
+    /https:\/\/(?:canary\.|ptb\.)?discord(?:app)?\.com\/api\/webhooks\/[A-Za-z0-9/_-]+/g,
+    '[webhook de Discord]',
+  ],
   // OpenAI / Anthropic style API keys: sk-…, sk-proj-…, sk-ant-….
   [/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/g, '[clave de API]'],
   // URLs with userinfo: ANY scheme, not just the web ones — a service log's
   // most likely secret is a connection string (postgres://, mysql://,
-  // redis://, mongodb+srv://, amqp://) carrying its own password.
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s@]+@/gi, '$1[redacted]@'],
+  // redis://, mongodb+srv://, amqp://) carrying its own password. The user
+  // may be empty (`redis://:pw@`) and the password hold an `@`; a port or a
+  // path (`host:8080/x@y`, `example.com/a@b`) has a `/` first, so stays.
+  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s/]*@/gi, '$1[redacted]@'],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query
   // parameters (?token=x, &api_key=x — the ';' delimiter also covers
@@ -307,8 +319,10 @@ const REDACTIONS: [RegExp, string][] = [
   // space would redact the scheme and leave the credential behind.
   // Escaped JSON (`{\"password\":\"x\"}`, a JSON string logged inside
   // another) counts too, and an Authorization scheme may also be `token`.
+  // `pwd` and `pass` count only as whole words (MYSQL_PWD, pass:), never
+  // inside passenger or bypass; a quoted value may hold escaped quotes.
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"[^"]*"|'[^']*'|[^\s'"\\,}]+)/gi,
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s'"\\,}]+)/gi,
     '$1[redacted]',
   ],
   // CLI style: --api-key VALUE — flag and value as separate words.

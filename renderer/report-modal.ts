@@ -62,7 +62,8 @@ function build(): HTMLDialogElement {
       <div class="report-gh-review" data-gh-review hidden>
         <p class="small">
           Esto es exactamente lo que se publicará en GitHub con tu cuenta de
-          <code>gh</code>. Revísalo y edítalo si hace falta.
+          <code>gh</code>. Revisa que no haya datos privados antes de
+          publicar; puedes editarlo.
         </p>
         <textarea class="report-preview" data-gh-body rows="12" maxlength="${String(GH_BODY_MAX)}" spellcheck="false" aria-label="Texto del issue"></textarea>
         <div class="report-gh-actions">
