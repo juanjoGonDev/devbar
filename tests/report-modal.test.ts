@@ -275,6 +275,32 @@ describe('renderer/report-modal.ts', () => {
     expect(status()).toContain('El texto supera el límite de GitHub');
   });
 
+  it('closes only the review on Escape, keeping the edits', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    const body =
+      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+    const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
+    github?.click();
+    if (body) body.value = 'R, editado';
+    const escape = new Event('cancel', { cancelable: true });
+    opened.dlg.dispatchEvent(escape);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(review?.hidden).toBe(true);
+    expect(opened.dlg.open).toBe(true);
+    expect(document.activeElement).toBe(github);
+    github?.click();
+    expect(body?.value).toBe('R, editado');
+    // With no review open, Escape closes the dialog as usual.
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.click();
+    const again = new Event('cancel', { cancelable: true });
+    opened.dlg.dispatchEvent(again);
+    expect(again.defaultPrevented).toBe(false);
+  });
+
   it('keeps the edits across «Cancelar» and hands the focus back', async () => {
     const opened = await openReport();
     win = opened.win;

@@ -82,6 +82,14 @@ function build(): HTMLDialogElement {
   hydrateIcons(next);
   document.body.appendChild(next);
   wireModal(next);
+  // Escape over the review closes the review alone, like «Cancelar».
+  next.addEventListener('cancel', (event) => {
+    if (next.querySelector<HTMLElement>('[data-gh-review]')?.hidden !== false)
+      return;
+    event.preventDefault();
+    showReview(next, false);
+    focusGithub(next);
+  });
   return next;
 }
 
