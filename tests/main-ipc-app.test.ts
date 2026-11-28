@@ -20,9 +20,17 @@ const payload = {
 
 function harness(
   overrides: Partial<AppIpcDeps> = {},
-  { installable = true }: { installable?: boolean } = {},
+  {
+    installable = true,
+    installFails = false,
+  }: { installable?: boolean; installFails?: boolean } = {},
 ) {
   const calls: string[] = [];
+  let scheduledInstall: {
+    version: string;
+    at: string;
+    resume: boolean;
+  } | null = null;
   const written: { path: string; contents: string }[] = [];
   const timers: (() => void)[] = [];
   let files = new Map<string, string>([['/in.json', JSON.stringify({ a: 1 })]]);
@@ -81,7 +89,7 @@ function harness(
         available: null,
         staged: null,
         lastCheckAt: null,
-        scheduledInstall: null,
+        scheduledInstall,
         currentVersion: '1.2.0',
         phase: { state: 'idle' },
       }),
@@ -102,9 +110,13 @@ function harness(
         return { ok: false, error: 'no_file' };
       },
       canInstallStaged: () => installable,
-      installStagedHeadless: () => {
-        calls.push('installHeadless');
-        return Promise.resolve({ ok: true, quitting: true });
+      installStagedHeadless: (resume) => {
+        calls.push(`installHeadless:${String(resume)}`);
+        return Promise.resolve(
+          installFails
+            ? { ok: false, error: 'spawn failed' }
+            : { ok: true, quitting: true },
+        );
       },
       cancelScheduledInstall: () => calls.push('cancelSchedule'),
     },
@@ -143,6 +155,9 @@ function harness(
   return {
     ipc,
     calls,
+    setScheduled: (next: typeof scheduledInstall) => {
+      scheduledInstall = next;
+    },
     setOverlayActive: (value: boolean) => {
       overlayActive = value;
     },
@@ -360,18 +375,28 @@ describe('src/main/ipc/app-ipc.ts', () => {
       expect(h.calls).toEqual(['copyCommand', 'showDownload']);
     });
 
-    it('installs a postponed update now, with no modal, dropping its time', async () => {
+    it('installs a postponed update now with its resume choice, then drops its time', async () => {
       const h = harness();
+      h.setScheduled({ version: '1.3.0', at: 'x', resume: false });
       await expect(h.ipc.invoke('updates:installNow')).resolves.toEqual({
         ok: true,
         quitting: true,
       });
-      expect(h.calls).toEqual(['cancelSchedule', 'installHeadless']);
+      expect(h.calls).toEqual(['installHeadless:false', 'cancelSchedule']);
     });
 
-    it('keeps the schedule when nothing could be installed now', () => {
+    it('keeps the schedule when the install does not start', async () => {
+      const h = harness({}, { installFails: true });
+      await expect(h.ipc.invoke('updates:installNow')).resolves.toEqual({
+        ok: false,
+        error: 'spawn failed',
+      });
+      expect(h.calls).toEqual(['installHeadless:true']);
+    });
+
+    it('keeps the schedule when nothing could be installed now', async () => {
       const h = harness({}, { installable: false });
-      expect(h.ipc.invoke('updates:installNow')).toEqual({
+      await expect(h.ipc.invoke('updates:installNow')).resolves.toEqual({
         ok: false,
         error: 'not_staged',
       });

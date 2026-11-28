@@ -107,6 +107,24 @@ describe('src/main/assisted-update.ts', () => {
       expect(h.toasts[0]?.kind).toBe('error');
     });
 
+    it('neither complains nor opens the page when the quit aborts the download', async () => {
+      const h = harness({
+        downloadFile: () =>
+          Promise.reject(
+            Object.assign(new Error('The operation was aborted'), {
+              name: 'AbortError',
+              code: 'ABORT_ERR',
+            }),
+          ),
+      });
+      await expect(h.run(update)).resolves.toEqual({
+        ok: false,
+        cancelled: true,
+      });
+      expect(h.toasts).toEqual([]);
+      expect(h.calls.some((c) => c.startsWith('external:'))).toBe(false);
+    });
+
     it('deletes the artifact and falls back when the manifest is missing', async () => {
       const h = harness({ fetchReleaseSha256: () => Promise.resolve(null) });
       const result = await h.run(update);

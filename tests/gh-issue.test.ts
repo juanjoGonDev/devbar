@@ -81,7 +81,7 @@ describe('src/gh-issue.ts', () => {
         'issue',
         'create',
         '--repo',
-        'juanjoGonDev/devbar',
+        'github.com/juanjoGonDev/devbar',
         '--title',
         'Reporte de fallo',
         '--body-file',

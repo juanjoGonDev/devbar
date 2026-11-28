@@ -232,7 +232,7 @@ describe('renderer/tray.ts status strips', () => {
       const scheduled = (): UpdateStatus => ({
         ...updateStatus('9.9.9'),
         staged: { version: '9.9.9', appPath: '/tmp/DevBar.app' },
-        scheduledInstall: { version: '9.9.9', at },
+        scheduledInstall: { version: '9.9.9', at, resume: true },
       });
 
       it('says when it installs, with install now and cancel', async () => {

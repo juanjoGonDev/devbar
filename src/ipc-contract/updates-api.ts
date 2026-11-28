@@ -10,7 +10,7 @@ export interface UpdateStatus {
   currentVersion: string;
   phase: UpdatePhase;
   /** «Posponer…»: the version and the ISO instant it installs. */
-  scheduledInstall: { version: string; at: string } | null;
+  scheduledInstall: { version: string; at: string; resume: boolean } | null;
 }
 
 /** The self-update calls of the window API (part of `DevBarApi`). */

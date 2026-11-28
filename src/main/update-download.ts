@@ -35,7 +35,19 @@ export interface VerifiedDownloadDeps {
 
 export type VerifiedDownload =
   | { ok: true; digest: string }
-  | { ok: false; step: 'download' | 'verify'; reason: string };
+  | {
+      ok: false;
+      step: 'download' | 'verify';
+      reason: string;
+      /** The quit aborted it: no failure to report or fall back from. */
+      aborted?: true;
+    };
+
+/** A request the app's quit aborted (Node's AbortError / ABORT_ERR). */
+const isAbort = (err: unknown): boolean =>
+  err instanceof Error &&
+  (err.name === 'AbortError' ||
+    (err as NodeJS.ErrnoException).code === 'ABORT_ERR');
 
 export async function downloadVerified(
   deps: VerifiedDownloadDeps,
@@ -53,7 +65,9 @@ export async function downloadVerified(
     const reason = errorMessage(err);
     deps.removeFile(dest); // a partial file must not look like a download
     phase.set({ state: 'download-failed', version, reason });
-    return { ok: false, step: 'download', reason };
+    return isAbort(err)
+      ? { ok: false, step: 'download', reason, aborted: true }
+      : { ok: false, step: 'download', reason };
   }
   phase.set({ state: 'verifying', version });
   try {

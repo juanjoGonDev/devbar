@@ -24,7 +24,8 @@ export interface GhDeps {
   removeDir: (dir: string) => void;
 }
 
-const GH_REPO = 'juanjoGonDev/devbar';
+/** Host-qualified: a GH_HOST in the environment cannot redirect it. */
+const GH_REPO = 'github.com/juanjoGonDev/devbar';
 const AUTH_TIMEOUT_MS = 5_000;
 const CREATE_TIMEOUT_MS = 30_000;
 

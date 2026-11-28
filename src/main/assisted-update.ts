@@ -101,6 +101,8 @@ export async function runAssistedUpdate(
     dest,
     fileName: plan.destName,
   });
+  // The app is quitting: nothing failed that the user should hear about.
+  if (!download.ok && download.aborted) return { ok: false, cancelled: true };
   if (!download.ok) {
     deps.toast(
       'error',

@@ -86,7 +86,7 @@ export interface AppIpcDeps {
     copyInstallCommand: () => Promise<{ ok: boolean; error?: string }>;
     showDownloadedFile: () => { ok: boolean; error?: string };
     canInstallStaged: () => boolean;
-    installStagedHeadless: () => Promise<ApplyUpdateResult>;
+    installStagedHeadless: (resume?: boolean) => Promise<ApplyUpdateResult>;
     cancelScheduledInstall: () => void;
   };
   /** stopAll wiped every log buffer, so a stale run id must not linger. */
@@ -140,13 +140,16 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   );
   ipc.handle('updates:apply', () => deps.updater.applyUpdate());
   // «Instalar ahora» on a postponed install: the user picked the moment, so
-  // no modal asks again (as from a phone). The schedule goes only once the
-  // swap can actually start.
-  ipc.handle('updates:installNow', () => {
+  // no modal asks again (as from a phone). It keeps the «Volver a iniciar…»
+  // choice made when postponing, and the schedule goes only once the swap
+  // has actually started.
+  ipc.handle('updates:installNow', async () => {
     if (!deps.updater.canInstallStaged())
       return { ok: false, error: 'not_staged' };
-    deps.updater.cancelScheduledInstall();
-    return deps.updater.installStagedHeadless();
+    const resume = deps.updater.status().scheduledInstall?.resume ?? true;
+    const res = await deps.updater.installStagedHeadless(resume);
+    if (res.ok) deps.updater.cancelScheduledInstall();
+    return res;
   });
   ipc.handle('updates:cancelSchedule', () => {
     deps.updater.cancelScheduledInstall();

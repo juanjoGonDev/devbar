@@ -128,7 +128,7 @@ describe('renderer/config/updates-pane.ts', () => {
       const at = new Date(2026, 10, 28, 22, 0).toISOString();
       await win.settle('getUpdateStatus', {
         ...staged('9.9.9'),
-        scheduledInstall: { version: '9.9.9', at },
+        scheduledInstall: { version: '9.9.9', at, resume: true },
       });
       expect(statusText()).toContain('Se instalará a las 22:00');
       expect(button('apply-update').textContent).toBe('Instalar ahora');
