@@ -435,7 +435,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         // could then match a reused pid.
         if (child.pid != null) {
           this.killRequested.delete(child.pid);
-          releaseSoftKill(child.pid); // its Ctrl+C helper has no more to do
+          // Its Ctrl+C helper is done; descendants that outlived it are not.
+          releaseSoftKill(child.pid);
         }
         for (const timer of timers) clearTimeout(timer);
         if (!ok) {

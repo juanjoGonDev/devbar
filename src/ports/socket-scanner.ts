@@ -10,6 +10,7 @@
 import { execFile } from 'node:child_process';
 import {
   descendantsOf,
+  WINDOWS_PID_TABLE_ARGS,
   parseLsof,
   parseNetstat,
   parsePidTable,
@@ -48,17 +49,10 @@ const execRunner: CommandRunner = (file, args) =>
     );
   });
 
-const WINDOWS_PID_TABLE = [
-  '-NoProfile',
-  '-NonInteractive',
-  '-Command',
-  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
-];
-
 async function pidTable(deps: SocketScanDeps): Promise<Map<number, number>> {
   const stdout =
     deps.platform === 'win32'
-      ? await deps.run('powershell.exe', WINDOWS_PID_TABLE)
+      ? await deps.run('powershell.exe', WINDOWS_PID_TABLE_ARGS)
       : await deps.run('ps', ['-A', '-o', 'pid=,ppid=']);
   return parsePidTable(stdout ?? '');
 }

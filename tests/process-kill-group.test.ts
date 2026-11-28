@@ -31,6 +31,11 @@ const mocks = vi.hoisted(() => ({
   throwOnExecFile: false,
   /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
   throwOnFile: null as string | null,
+  /** `pid ppid` lines the Windows process-table read answers. */
+  pidTable: '',
+  tableReads: 0,
+  /** What the synchronous process-table read answers. */
+  pidTableSync: '',
   /** Every process `execFile` launched, to see what was killed. */
   helpers: [] as Array<{
     file: string;
@@ -49,7 +54,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('node:child_process', () => ({
-  execFileSync: () => '/devbar-test/shell-bin',
+  execFileSync: (_file: string, args: readonly string[] = []) =>
+    args.some((arg) => arg.includes('Win32_Process'))
+      ? mocks.pidTableSync
+      : '/devbar-test/shell-bin',
   spawnSync: (
     file: string,
     args: readonly string[],
@@ -62,8 +70,15 @@ vi.mock('node:child_process', () => ({
     file: string,
     args: readonly string[],
     options: { timeout?: number },
-    callback: (error: Error | null) => void,
+    callback: (error: Error | null, stdout?: string) => void,
   ) => {
+    // The process-table read a soft stop starts: answered apart, from
+    // `pidTable`, so the kill calls below stay what each test asserts.
+    if (args.some((arg) => arg.includes('Win32_Process'))) {
+      mocks.tableReads += 1;
+      queueMicrotask(() => callback(null, mocks.pidTable));
+      return {};
+    }
     if (mocks.throwOnExecFile) throw new Error('spawn taskkill ENOENT');
     if (
       mocks.throwOnFile === 'taskkill-soft' &&
@@ -126,6 +141,9 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.syncCalls.length = 0;
     mocks.syncResults.length = 0;
     mocks.helpers.length = 0;
+    mocks.pidTable = '';
+    mocks.tableReads = 0;
+    mocks.pidTableSync = '';
   });
 
   describe('nothing to signal', () => {
@@ -282,6 +300,27 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(end).toHaveBeenCalledTimes(1);
     });
 
+    it('forces down the descendants that outlived their root after a soft stop', async () => {
+      sharedConsole(true);
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      // 4242 (cmd.exe) runs 500 (node), which started 501 (`start /b`).
+      mocks.pidTable = ['4242 1', '500 4242', '501 500', '900 1'].join('\n');
+      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
+      expect(mocks.tableReads).toBe(1);
+      mocks.execFileCalls.length = 0;
+      // The root exited; 501 ignored the Ctrl+C and still runs.
+      await spawnModule.reapTree(4242, (pid) => pid === 501);
+      expect(mocks.execFileCalls).toEqual([
+        { file: TASKKILL, args: ['/F', '/PID', '501'] },
+      ]);
+      // Reaped once: nothing left to do a second time.
+      mocks.execFileCalls.length = 0;
+      await spawnModule.reapTree(4242, () => true);
+      expect(mocks.execFileCalls).toEqual([]);
+    });
+
     it('never sends Ctrl+C to a console the service shares with DevBar', async () => {
       // Started from a terminal, the service shares it: Ctrl+C there would
       // also hit DevBar itself and the terminal's own process.
@@ -407,6 +446,16 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(mocks.syncCalls).toEqual([]);
       expect(mocks.execFileCalls).toEqual([
         { file: TASKKILL, args: ['/pid', '33', '/T', '/F'] },
+      ]);
+    });
+
+    it('also forces the descendants a gone root left behind', async () => {
+      const forceKillTrees = await forceKillTreesFor('win32');
+      mocks.pidTableSync = ['11 1', '12 11', '13 12', '99 1'].join('\n');
+      forceKillTrees([fakeChild(11)], 3_000);
+      expect(mocks.syncCalls.map((c) => c.args)).toEqual([
+        ['/pid', '11', '/T', '/F'],
+        ['/F', '/PID', '12', '/PID', '13'],
       ]);
     });
 

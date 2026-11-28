@@ -7,9 +7,15 @@
  */
 import {
   execFile,
+  execFileSync,
   spawnSync,
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
+import {
+  descendantsOf,
+  parsePidTable,
+  WINDOWS_PID_TABLE_ARGS,
+} from '../ports/socket-parsers.js';
 import { isWin, userShell } from '../platform.js';
 import { enhancedEnv, windowsTool } from '../path-helper.js';
 import { materializeEnv } from '../groups-model.js';
@@ -194,6 +200,9 @@ export function forceKillTrees(
   now: () => number = Date.now,
 ): void {
   const deadline = now() + budgetMs;
+  // Descendants first, while their roots still lead them: one that ignored
+  // an earlier Ctrl+C (or a `start /b` child) outlives a root already gone.
+  const descendants = isWin ? treePidsSync(children, budgetMs / 2) : [];
   for (const child of children) {
     if (!child.pid) continue;
     const left = deadline - now();
@@ -221,6 +230,120 @@ export function forceKillTrees(
       killGroup(child, 'SIGKILL'); // could not even wait: launch it anyway
     }
   }
+  if (descendants.length === 0) return;
+  // «Not found» for those the /T above already took: expected, not logged.
+  const args = ['/F', ...descendants.flatMap((pid) => ['/PID', String(pid)])];
+  const left = deadline - now();
+  if (left <= 0)
+    execFile(
+      windowsTool('taskkill.exe'),
+      args,
+      { windowsHide: true },
+      () => undefined,
+    );
+  else
+    spawnSync(windowsTool('taskkill.exe'), args, {
+      windowsHide: true,
+      timeout: left,
+    });
+}
+
+/**
+ * The descendants (roots excluded) of `children`, from one synchronous read
+ * of Windows' process table; none when it cannot be read in `timeoutMs`.
+ */
+function treePidsSync(
+  children: ReadonlyArray<ChildProcessWithoutNullStreams>,
+  timeoutMs: number,
+): number[] {
+  let stdout: string;
+  try {
+    stdout = execFileSync(
+      windowsTool('powershell.exe'),
+      WINDOWS_PID_TABLE_ARGS,
+      {
+        windowsHide: true,
+        timeout: Math.max(1, Math.min(1_500, timeoutMs)),
+        encoding: 'utf8',
+      },
+    );
+  } catch {
+    return [];
+  }
+  return descendantsBelow(
+    children.map((c) => c.pid),
+    parsePidTable(stdout),
+  );
+}
+
+function descendantsBelow(
+  roots: ReadonlyArray<number | undefined>,
+  table: ReadonlyMap<number, number>,
+): number[] {
+  const pids = new Set<number>();
+  for (const root of roots)
+    if (root !== undefined)
+      for (const pid of descendantsOf(root, table))
+        if (pid !== root) pids.add(pid);
+  return [...pids];
+}
+
+/**
+ * Each soft-stopped tree's descendants, read when the stop began: a child
+ * that ignores Ctrl+C (`start /b`, a detached node) survives its root's
+ * exit, and nothing else would know it belonged to the service.
+ */
+const treeSnapshots = new Map<number, Promise<number[]>>();
+
+function snapshotTree(root: number): Promise<number[]> {
+  return new Promise((resolve) => {
+    execFile(
+      windowsTool('powershell.exe'),
+      WINDOWS_PID_TABLE_ARGS,
+      { windowsHide: true, timeout: 5_000 },
+      (error, stdout) =>
+        resolve(
+          error ? [] : descendantsBelow([root], parsePidTable(String(stdout))),
+        ),
+    );
+  });
+}
+
+/** Whether `pid` still exists (signal 0 checks without signalling). */
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The stop of the tree rooted at `root` settled (its root exited, or the
+ * stop gave up): force down every descendant recorded when it began that
+ * still runs — it would otherwise keep the service's port. Windows only.
+ */
+export async function reapTree(
+  root: number,
+  alive: (pid: number) => boolean = pidAlive,
+): Promise<void> {
+  const snapshot = treeSnapshots.get(root);
+  treeSnapshots.delete(root);
+  if (!snapshot) return;
+  const survivors = (await snapshot).filter(alive);
+  if (survivors.length === 0) return;
+  execFile(
+    windowsTool('taskkill.exe'),
+    ['/F', ...survivors.flatMap((pid) => ['/PID', String(pid)])],
+    { windowsHide: true },
+    (error) => {
+      if (error)
+        console.error(
+          `taskkill of ${String(root)}'s survivors failed: ${error.message}`,
+        );
+    },
+  );
 }
 
 /** No process groups on Windows: taskkill /T walks the whole tree. */
@@ -251,6 +374,7 @@ function forceKillTree(pid: number): Error | null {
  * forced kill after the grace period is what guarantees the stop.
  */
 function softKillTree(pid: number): Error | null {
+  treeSnapshots.set(pid, snapshotTree(pid));
   try {
     // Ctrl+C only for a service with a console of its own (a GUI-launched
     // DevBar hides each one's): one started from a terminal shares DevBar's,
@@ -285,11 +409,14 @@ const softKillHelpers = new Map<number, { kill: () => boolean }>();
 
 /**
  * The stop of `pid` settled: a Ctrl+C helper still running (PowerShell is
- * slow to start) has nothing left to do, and must not outlive it.
+ * slow to start) has nothing left to do, and must not outlive it; nor must
+ * a descendant that outlived the root (see `reapTree`).
  */
 export function releaseSoftKill(pid: number): void {
   softKillHelpers.get(pid)?.kill();
   softKillHelpers.delete(pid);
+  // Descendants that ignored the Ctrl+C would keep the service's port.
+  void reapTree(pid);
 }
 
 /**
