@@ -166,12 +166,16 @@ export function killGroup(
 }
 
 /**
- * Force every tree down and, on Windows, WAIT for it: for the moment the
- * process is about to be ended (Windows' 'session-end'), when an async
- * taskkill could die with us. One `budgetMs` is shared by all the trees; one
- * it leaves no time for still gets its taskkill launched. POSIX SIGKILL is
- * delivered synchronously already.
+ * Force every tree down, for the moment the process is about to be ended
+ * (Windows' 'session-end'), when an async taskkill could die with us. On
+ * Windows each `taskkill /T /F` is run synchronously while the shared
+ * `budgetMs` lasts; a tree it leaves no time for only gets its taskkill
+ * dispatched, so nothing guarantees every tree stopped before Windows ends
+ * the process. POSIX SIGKILL is delivered synchronously already.
  */
+/** taskkill's exit code when the process no longer exists. */
+const TASKKILL_NOT_FOUND = 128;
+
 export function forceKillTrees(
   children: ReadonlyArray<ChildProcessWithoutNullStreams>,
   budgetMs: number,
@@ -186,10 +190,21 @@ export function forceKillTrees(
       continue;
     }
     try {
-      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
-        windowsHide: true,
-        timeout: left,
-      });
+      const result = spawnSync(
+        'taskkill',
+        ['/pid', String(child.pid), '/T', '/F'],
+        { windowsHide: true, timeout: left },
+      );
+      // 128: «process not found», the tree is already gone.
+      const failure =
+        result.error?.message ??
+        (result.status !== 0 && result.status !== TASKKILL_NOT_FOUND
+          ? `exit code ${String(result.status)}`
+          : null);
+      if (failure)
+        console.error(
+          `forced taskkill failed for pid ${String(child.pid)}: ${failure}`,
+        );
     } catch {
       killGroup(child, 'SIGKILL'); // could not even wait: launch it anyway
     }

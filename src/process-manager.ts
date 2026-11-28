@@ -381,17 +381,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     return { ok: true };
   }
   /**
-   * Stops every running service. A service whose stop FAILED (kill error or
-   * the 6.5 s give-up) keeps its running state + handle: it is reported in
-   * `failed`, so callers can refuse to proceed on a half-stopped fleet
-   * (config import) or log what is still alive (shutdown) — the entry also
-   * survives for a later stop() to retry/escalate.
-   */
-  /**
-   * Forces every running service's tree down NOW, no grace, and waits for it
-   * (within `budgetMs` in all): the last resort when the process is about to
-   * be terminated (Windows ending the session) and a graceful stop could not
-   * finish.
+   * Forces every running service's tree down NOW, no grace: synchronously
+   * while `budgetMs` lasts, then only dispatched (see `forceKillTrees`). The
+   * last resort when the process is about to be terminated (Windows ending
+   * the session) and a graceful stop could not finish.
    */
   forceKillAll(budgetMs = FORCE_KILL_BUDGET_MS): void {
     const children = [...this.states.values()].flatMap((state) =>
@@ -401,6 +394,13 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       if (isWin && child.pid != null) this.killRequested.add(child.pid);
     forceKillTrees(children, budgetMs);
   }
+  /**
+   * Stops every running service. A service whose stop FAILED (kill error or
+   * the 6.5 s give-up) keeps its running state + handle: it is reported in
+   * `failed`, so callers can refuse to proceed on a half-stopped fleet
+   * (config import) or log what is still alive (shutdown) — the entry also
+   * survives for a later stop() to retry/escalate.
+   */
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
     const running = [...this.states]
       .filter(([, state]) => state.status === 'running' && state.child)

@@ -12,6 +12,12 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
  * deliberate — a real `process.kill(-pid)` from a unit test would signal
  * whatever process group happens to own that id on the contributor's box.
  */
+/** What a mocked `spawnSync` returns: an exit status, or the spawn error. */
+interface SyncResult {
+  status: number | null;
+  error?: Error;
+}
+
 const mocks = vi.hoisted(() => ({
   execFileCalls: [] as Array<{ file: string; args: readonly string[] }>,
   /** The callback the last `execFile` was given, so a test can fail it. */
@@ -20,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   throwOnExecFile: false,
   /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
   throwOnFile: null as string | null,
+  /** What the next `spawnSync` calls return, in order (then success). */
+  syncResults: [] as SyncResult[],
   syncCalls: [] as Array<{
     file: string;
     args: readonly string[];
@@ -35,7 +43,7 @@ vi.mock('node:child_process', () => ({
     options: { timeout?: number },
   ) => {
     mocks.syncCalls.push({ file, args, timeout: options.timeout });
-    return { status: 0 };
+    return mocks.syncResults.shift() ?? { status: 0 };
   },
   execFile: (
     file: string,
@@ -92,6 +100,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.throwOnExecFile = false;
     mocks.throwOnFile = null;
     mocks.syncCalls.length = 0;
+    mocks.syncResults.length = 0;
   });
 
   describe('nothing to signal', () => {
@@ -306,6 +315,33 @@ describe('src/process/spawn.ts — killGroup', () => {
           timeout: 1_000,
         },
       ]);
+    });
+
+    it('logs a forced kill that failed, timed out or exited nonzero', async () => {
+      const forceKillTrees = await forceKillTreesFor('win32');
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.syncResults.push(
+        { status: 1 },
+        {
+          status: null,
+          error: Object.assign(new Error('spawnSync taskkill ETIMEDOUT'), {
+            code: 'ETIMEDOUT',
+          }),
+        },
+      );
+      forceKillTrees([fakeChild(11), fakeChild(22)], 3_000);
+      expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([
+        'forced taskkill failed for pid 11: exit code 1',
+        'forced taskkill failed for pid 22: spawnSync taskkill ETIMEDOUT',
+      ]);
+    });
+
+    it('takes «process not found» as a tree already gone', async () => {
+      const forceKillTrees = await forceKillTreesFor('win32');
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      mocks.syncResults.push({ status: 128 });
+      forceKillTrees([fakeChild(11)], 3_000);
+      expect(logged).not.toHaveBeenCalled();
     });
 
     it('still dispatches the kill of a tree the budget left no time for', async () => {
