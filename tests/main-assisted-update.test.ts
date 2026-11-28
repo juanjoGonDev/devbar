@@ -123,6 +123,8 @@ describe('src/main/assisted-update.ts', () => {
       });
       expect(h.toasts).toEqual([]);
       expect(h.calls.some((c) => c.startsWith('external:'))).toBe(false);
+      // The quit is no failure to show either.
+      expect(h.phases.map((p) => p.state)).not.toContain('download-failed');
     });
 
     it('deletes the artifact and falls back when the manifest is missing', async () => {

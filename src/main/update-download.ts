@@ -64,10 +64,11 @@ export async function downloadVerified(
   } catch (err) {
     const reason = errorMessage(err);
     deps.removeFile(dest); // a partial file must not look like a download
+    // The quit aborted it: nothing failed, so no failure phase either.
+    if (isAbort(err))
+      return { ok: false, step: 'download', reason, aborted: true };
     phase.set({ state: 'download-failed', version, reason });
-    return isAbort(err)
-      ? { ok: false, step: 'download', reason, aborted: true }
-      : { ok: false, step: 'download', reason };
+    return { ok: false, step: 'download', reason };
   }
   phase.set({ state: 'verifying', version });
   try {
