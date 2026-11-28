@@ -394,9 +394,6 @@ describe('buildSwapBat', () => {
   const bat = buildSwapBat({
     pid: 4242,
     version: '0.8.0',
-    target: 'C:\\Users\\dev\\DevBar.exe',
-    staged:
-      'C:\\Users\\dev\\AppData\\Roaming\\devbar\\updates\\0.8.0\\DevBar-0.8.0-win-x64-portable.exe',
   });
 
   it('waits for the old process (bounded) before moving the file', () => {
@@ -426,26 +423,14 @@ describe('buildSwapBat', () => {
     expect(bat.match(/start "" "%target%"/g)).toHaveLength(2);
   });
 
-  it('stores space-containing paths unquoted so "%var%" expansion stays one quoted argument', () => {
-    // `set "name=value"` keeps everything to the final quote as the
-    // value. Wrapping the value in its own quotes (batQuote) would
-    // embed literal quotes in %target%, and every later `"%target%"`
-    // would expand to a broken double-quoted path — the exact failure
-    // for a directory with a space.
-    const spaced = buildSwapBat({
-      pid: 1,
-      version: '0.8.0',
-      target: 'C:\\Program Files (x86)\\DevBar\\DevBar.exe',
-      staged: 'C:\\Program Files (x86)\\DevBar\\staged\\DevBar.exe',
-    });
-    expect(spaced).toContain(
-      'set "target=C:\\Program Files (x86)\\DevBar\\DevBar.exe"',
-    );
-    expect(spaced).toContain(
-      'set "staged=C:\\Program Files (x86)\\DevBar\\staged\\DevBar.exe"',
-    );
-    expect(spaced).not.toContain('set "target="');
-    expect(spaced).toContain('move /y "%target%" "%backup%"');
+  it('takes its paths from the environment, never from its own text', () => {
+    // cmd.exe reads a .bat in the OEM code page: a «José» in a path written
+    // into it would reach the commands mangled. The environment is UTF-16.
+    expect(bat).toContain('set "target=%DEVBAR_SWAP_TARGET%"');
+    expect(bat).toContain('set "staged=%DEVBAR_SWAP_STAGED%"');
+    // Dropped right away: the relaunched app does not inherit them.
+    expect(bat).toContain('set "DEVBAR_SWAP_TARGET="');
+    expect(bat).toContain('move /y "%target%" "%backup%"');
   });
 });
 
@@ -688,9 +673,6 @@ describe('bat version guard', () => {
         build({
           pid: 1,
           version: '1.0.0" & calc',
-          target: 'C:\\a\\DevBar.exe',
-          staged: 'C:\\a\\new.exe',
-          installer: 'C:\\a\\setup.exe',
         }),
       ).toThrow('versión de actualización no válida');
   });
@@ -701,8 +683,6 @@ describe('bat logs carry the version being installed', () => {
     const bat = buildSwapBat({
       pid: 1,
       version: '0.17.0',
-      target: 'C:\\a\\DevBar.exe',
-      staged: 'C:\\a\\new.exe',
     });
     expect(bat).toContain('set "ver=v0.17.0"');
     const logLines = bat.split('\r\n').filter((l) => l.includes('echo ['));
@@ -715,8 +695,6 @@ describe('bat logs carry the version being installed', () => {
     const bat = buildInstallerBat({
       pid: 1,
       version: '0.17.0',
-      installer: 'C:\\a\\setup.exe',
-      target: 'C:\\a\\DevBar.exe',
     });
     expect(bat).toContain('set "ver=v0.17.0"');
     const logLines = bat.split('\r\n').filter((l) => l.includes('echo ['));
@@ -727,58 +705,15 @@ describe('bat logs carry the version being installed', () => {
 });
 
 describe('bat percent escaping (cmd.exe expands %x% on every batch line)', () => {
-  it('doubles a literal % in the stored target/staged values', () => {
-    const bat = buildSwapBat({
-      pid: 1,
-      version: '0.8.0',
-      target: 'C:\\Users\\99%dev\\DevBar\\DevBar.exe',
-      staged: 'C:\\Users\\99%dev\\updates\\DevBar.exe',
-    });
-    // The SET lines must store the literal % (doubled so cmd's own
-    // expansion of the line turns %% back into one %).
-    expect(bat).toContain(
-      'set "target=C:\\Users\\99%%dev\\DevBar\\DevBar.exe"',
-    );
-    expect(bat).toContain(
-      'set "staged=C:\\Users\\99%%dev\\updates\\DevBar.exe"',
-    );
-    // And the un-escaped form must not leak into the file.
-    expect(bat).not.toContain('99%dev\\DevBar.exe');
-  });
-
-  it('doubles % in relaunch args, the installer path and the marker path', () => {
+  it('doubles % in relaunch args and the marker path', () => {
     const swap = buildSwapBat({
       pid: 1,
       version: '0.8.0',
-      target: 'C:\\a\\DevBar.exe',
-      staged: 'C:\\a\\new.exe',
       relaunchArgs: ['--smoke-100%done'],
       markerPath: 'C:\\tmp\\100%ok.flag',
     });
     expect(swap).toContain('"--smoke-100%%done"');
     expect(swap).toContain('echo ok> "C:\\tmp\\100%%ok.flag" 2>nul');
-
-    const install = buildInstallerBat({
-      pid: 1,
-      version: '0.8.0',
-      installer: 'C:\\Users\\99%dev\\DevBar-Setup.exe',
-      target: 'C:\\Users\\99%dev\\DevBar\\DevBar.exe',
-    });
-    expect(install).toContain('"C:\\Users\\99%%dev\\DevBar-Setup.exe" /S');
-    expect(install).toContain(
-      'set "target=C:\\Users\\99%%dev\\DevBar\\DevBar.exe"',
-    );
-  });
-
-  it('leaves ordinary paths (no %) byte-identical', () => {
-    const bat = buildSwapBat({
-      pid: 1,
-      version: '0.8.0',
-      target: 'C:\\Users\\dev\\DevBar.exe',
-      staged: 'C:\\Users\\dev\\new.exe',
-    });
-    expect(bat).toContain('set "target=C:\\Users\\dev\\DevBar.exe"');
-    expect(bat).not.toContain('%%');
   });
 });
 
@@ -824,8 +759,6 @@ describe('swap scripts: CI relaunch args + success marker', () => {
   const bat = buildSwapBat({
     pid: 7,
     version: '0.8.0',
-    target: 'C:\\folder with space\\DevBar.exe',
-    staged: 'C:\\staged\\DevBar.exe',
     relaunchArgs: ['--devbar-smoke'],
     markerPath: 'C:\\staged\\swap-ok',
   });
@@ -839,12 +772,10 @@ describe('buildInstallerBat', () => {
   const bat = buildInstallerBat({
     pid: 4321,
     version: '0.8.0',
-    installer: 'C:\\u\\setup.exe',
-    target: 'C:\\Users\\dev\\AppData\\Local\\Programs\\DevBar\\DevBar.exe',
   });
   it('waits for the old pid before launching the installer', () => {
     const wait = bat.indexOf('tasklist /fi "PID eq 4321"');
-    const run = bat.indexOf('"C:\\u\\setup.exe" /S');
+    const run = bat.indexOf('"%installer%" /S');
     expect(wait).toBeGreaterThan(-1);
     expect(run).toBeGreaterThan(-1);
     expect(wait).toBeLessThan(run);
@@ -862,10 +793,10 @@ describe('buildInstallerBat', () => {
       'findstr /i "DevBar" "%~dp0devbar-pid.tmp" >nul 2>&1',
     );
     expect(bat).not.toContain('| find');
-    expect(bat.match(/"C:\\u\\setup\.exe" \/S/g)).toHaveLength(2);
+    expect(bat.match(/"%installer%" \/S/g)).toHaveLength(2);
   });
   it('relaunches the app itself after a successful install (the installer does not, in this context)', () => {
-    const install = bat.lastIndexOf('"C:\\u\\setup.exe" /S');
+    const install = bat.lastIndexOf('"%installer%" /S');
     const relaunch = bat.indexOf('start "" "%target%"');
     expect(relaunch).toBeGreaterThan(-1);
     expect(relaunch).toBeGreaterThan(install);
@@ -881,8 +812,6 @@ describe('buildInstallerBat', () => {
     const withArgs = buildInstallerBat({
       pid: 1,
       version: '0.8.0',
-      installer: 'C:\\u\\setup.exe',
-      target: 'C:\\p\\DevBar.exe',
       relaunchArgs: ['--devbar-smoke'],
     });
     expect(withArgs).toContain('start "" "%target%" "--devbar-smoke"');
@@ -893,8 +822,6 @@ describe('buildInstallerBat', () => {
     const withMarker = buildInstallerBat({
       pid: 1,
       version: '0.8.0',
-      installer: 'C:\\u\\setup.exe',
-      target: 'C:\\p\\DevBar.exe',
       markerPath: 'C:\\work\\install-ok',
     });
     const marker = withMarker.indexOf('echo ok> "C:\\work\\install-ok"');

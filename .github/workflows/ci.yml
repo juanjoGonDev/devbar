@@ -582,14 +582,12 @@ jobs:
             Start-Sleep -Seconds 1
           }
           # 2) The production swap bat, byte for byte (same builder the app
-          #    uses), launched exactly the way the app launches it. The paths
+          #    uses), launched exactly the way the app launches it. Values
           #    cross the node bridge via env vars: a backslash path inside a
-          #    JS string literal would become an escape sequence, and the bat
-          #    must carry real backslash paths (cmd builtins misbehave on
-          #    forward-slash forms like D:/a/...).
+          #    JS string literal would become an escape sequence. The paths
+          #    reach the bat in its environment, as the app passes them (cmd
+          #    builtins misbehave on forward-slash forms like D:/a/...).
           $env:DB_WORK = $work
-          $env:DB_TARGET = $target
-          $env:DB_STAGED = $portableV2
           $env:DB_MARKER = Join-Path $work 'swap-ok'
           node -e "
             const { buildSwapBat } = require('./build/src/self-update.js');
@@ -597,17 +595,20 @@ jobs:
             fs.writeFileSync(process.env.DB_WORK + '/swap.bat', buildSwapBat({
               pid: $($old.Id),
               version: process.env.VERSION,
-              target: process.env.DB_TARGET,
-              staged: process.env.DB_STAGED,
               markerPath: process.env.DB_MARKER,
             }));
           "
-          Remove-Item Env:\DB_WORK, Env:\DB_TARGET, Env:\DB_STAGED, Env:\DB_MARKER
+          Remove-Item Env:\DB_WORK, Env:\DB_MARKER
+          # The bat reads its paths from the environment (as the app passes
+          # them to it), which Start-Process hands down.
+          $env:DEVBAR_SWAP_TARGET = $target
+          $env:DEVBAR_SWAP_STAGED = $portableV2
           if (-not (Test-Path "$work\swap.bat")) {
             $old | Stop-Process -Force
             throw 'swap.bat was not generated'
           }
           Start-Process -FilePath cmd.exe -ArgumentList '/d','/c',"$work\swap.bat" -WindowStyle Hidden
+          Remove-Item Env:\DEVBAR_SWAP_TARGET, Env:\DEVBAR_SWAP_STAGED
           Start-Sleep -Seconds 4
           # While the old pid is alive: nothing may have been touched.
           if (Test-Path "$work\swap-ok") { throw 'marker written before the old pid died' }

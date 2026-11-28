@@ -559,17 +559,25 @@ describe('platform updaters — staging and swap launch', () => {
         scriptPath,
         pid: 11,
         version: '0.8.0',
-        target: 'D:\\Tools\\DevBar.exe',
+        target: 'D:\\Usuarios\\José\\DevBar.exe',
         staged: 'D:\\stage\\DevBar.exe',
       });
-      expect(fs.readFileSync(scriptPath, 'utf8')).toContain('11');
-      expect(mocks.spawned).toEqual([
+      const bat = fs.readFileSync(scriptPath, 'utf8');
+      expect(bat).toContain('11');
+      // The non-ASCII path never enters the bat's (OEM code page) text…
+      expect(bat).not.toContain('José');
+      expect(mocks.spawned).toMatchObject([
         {
           file: 'C:\\Windows\\system32\\cmd.exe',
           args: ['/d', '/c', scriptPath],
           options: { detached: true, stdio: 'ignore', windowsHide: true },
         },
       ]);
+      // …it travels in the (UTF-16) environment instead.
+      expect(mocks.spawned[0]?.options.env).toMatchObject({
+        DEVBAR_SWAP_TARGET: 'D:\\Usuarios\\José\\DevBar.exe',
+        DEVBAR_SWAP_STAGED: 'D:\\stage\\DevBar.exe',
+      });
       vi.unstubAllEnvs();
     });
 
@@ -583,8 +591,14 @@ describe('platform updaters — staging and swap launch', () => {
         installer: 'D:\\stage\\DevBar-setup.exe',
         target: 'C:\\Users\\u\\AppData\\DevBar.exe',
       });
-      expect(fs.readFileSync(scriptPath, 'utf8')).toContain('DevBar-setup.exe');
+      expect(fs.readFileSync(scriptPath, 'utf8')).not.toContain(
+        'DevBar-setup.exe',
+      );
       expect(mocks.spawned[0]?.args).toEqual(['/d', '/c', scriptPath]);
+      expect(mocks.spawned[0]?.options.env).toMatchObject({
+        DEVBAR_SWAP_INSTALLER: 'D:\\stage\\DevBar-setup.exe',
+        DEVBAR_SWAP_TARGET: 'C:\\Users\\u\\AppData\\DevBar.exe',
+      });
       vi.unstubAllEnvs();
     });
 

@@ -299,6 +299,40 @@ const BAT_ENV_CLEAR_LINES = [
  */
 const batPct = (value: string): string => value.replaceAll('%', '%%');
 
+/** The paths a bat works on, by the name it uses for each. */
+type BatPaths = Partial<Record<'target' | 'staged' | 'installer', string>>;
+
+/** The environment variable carrying each path into the bat. */
+const batPathVar = (name: keyof BatPaths): string =>
+  `DEVBAR_SWAP_${name.toUpperCase()}`;
+
+/**
+ * The paths travel to the bat in its ENVIRONMENT, never in its text: the
+ * environment is UTF-16, while cmd.exe reads the .bat in the console's OEM
+ * code page, which mangles a non-ASCII user name («José») into a path that
+ * does not exist. It also needs no %-escaping: cmd expands a variable once.
+ */
+function batPathEnv(paths: BatPaths): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(paths).map(([name, value]) => [
+      batPathVar(name as keyof BatPaths),
+      value,
+    ]),
+  );
+}
+
+/**
+ * Copy each path into the bat's own short name, then drop the variable so
+ * the relaunched app does not inherit it. No quotes inside the stored value:
+ * the later `"%var%"` expansions add their own pair.
+ */
+function pathLines(names: Array<keyof BatPaths>): string[] {
+  return names.flatMap((name) => [
+    `set "${name}=%${batPathVar(name)}%"`,
+    `set "${batPathVar(name)}="`,
+  ]);
+}
+
 /** The version lands in the bat: anything but a plain semver is refused. */
 function batVersion(version: string): string {
   if (!isReleaseVersion(version))
@@ -354,16 +388,12 @@ const PID_WAIT_LINES = (pid: number): string[] => [
 export function buildSwapBat({
   pid,
   version,
-  target,
-  staged,
   relaunchArgs,
   markerPath,
 }: {
   pid: number;
   /** The version being installed: every swap.log line names it. */
   version: string;
-  target: string;
-  staged: string;
   relaunchArgs?: string[] | null | undefined;
   markerPath?: string | null | undefined;
 }): string {
@@ -373,14 +403,7 @@ export function buildSwapBat({
   return [
     '@echo off',
     'setlocal',
-    // NO quotes inside the stored value: `set "name=value"` keeps
-    // everything to the final quote as the value, and the later `"%var%"`
-    // expansions add their own pair. batQuote here would embed literal
-    // quotes in %target%, producing double-quoted (broken) paths —
-    // exactly the case with a space in the directory.
-    `set "target=${batPct(target)}"`,
-    `set "staged=${batPct(staged)}"`,
-    // (batPct: a literal % in a path would be expanded by cmd.exe on the SET line itself)
+    ...pathLines(['target', 'staged']),
     'set "backup=%target%.devbar-old"',
     `set "ver=v${batVersion(version)}"`,
     'set "log=%~dp0swap.log"',
@@ -427,7 +450,7 @@ export function buildSwapBat({
  * dangling quote after cmd's reduction and the bat would silently never
  * run — verified on CI.
  */
-function spawnBat(scriptPath: string): void {
+function spawnBat(scriptPath: string, paths: BatPaths): void {
   // `||`, not `??`: `??` only catches undefined, so COMSPEC="" would
   // reach spawn('') — the swap bat would never launch, and since the app
   // quits straight after, the user would be left with no update and no
@@ -437,6 +460,7 @@ function spawnBat(scriptPath: string): void {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
+    env: { ...process.env, ...batPathEnv(paths) },
   }).unref();
 }
 
@@ -461,9 +485,9 @@ export function spawnSwapBat({
   fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
   fs.writeFileSync(
     scriptPath,
-    buildSwapBat({ pid, version, target, staged, relaunchArgs, markerPath }),
+    buildSwapBat({ pid, version, relaunchArgs, markerPath }),
   );
-  spawnBat(scriptPath);
+  spawnBat(scriptPath, { target, staged });
 }
 
 /**
@@ -482,16 +506,12 @@ export function spawnSwapBat({
 export function buildInstallerBat({
   pid,
   version,
-  installer,
-  target,
   relaunchArgs,
   markerPath,
 }: {
   pid: number;
   /** The version being installed: every install.log line names it. */
   version: string;
-  installer: string;
-  target: string;
   relaunchArgs?: string[] | null | undefined;
   markerPath?: string | null | undefined;
 }): string {
@@ -503,10 +523,7 @@ export function buildInstallerBat({
   return [
     '@echo off',
     'setlocal',
-    // NO quotes inside the stored value (same rule as buildSwapBat):
-    // `set "name=value"` keeps everything to the final quote as the
-    // value, and the later `start "" "%target%"` adds its own pair.
-    `set "target=${batPct(target)}"`,
+    ...pathLines(['target', 'installer']),
     `set "ver=v${batVersion(version)}"`,
     'set "log=%~dp0install.log"',
     'echo [%date% %time%] [%ver%] installer bat started (waiting for old pid) >> "%log%"',
@@ -517,11 +534,11 @@ export function buildInstallerBat({
     'ping -n 3 127.0.0.1 >nul',
     // Run the installer directly: a plain PE launch that also yields the
     // installer's exit code for the log.
-    `${batQuote(installer)} /S`,
+    '"%installer%" /S',
     'if not errorlevel 1 goto :relaunch',
     'rem one retry: a lingering helper process may still hold a file lock',
     'ping -n 5 127.0.0.1 >nul',
-    `${batQuote(installer)} /S`,
+    '"%installer%" /S',
     'if not errorlevel 1 goto :relaunch',
     'echo [%date% %time%] [%ver%] installer FAILED with code %errorlevel%, not relaunching >> "%log%"',
     'exit /b 1',
@@ -555,14 +572,7 @@ export function spawnInstallerBat({
   fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
   fs.writeFileSync(
     scriptPath,
-    buildInstallerBat({
-      pid,
-      version,
-      installer,
-      target,
-      relaunchArgs,
-      markerPath,
-    }),
+    buildInstallerBat({ pid, version, relaunchArgs, markerPath }),
   );
-  spawnBat(scriptPath);
+  spawnBat(scriptPath, { target, installer });
 }
