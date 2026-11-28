@@ -594,6 +594,16 @@ describe('SessionResumeTracker', () => {
     expect(snap.services).toEqual(['cmd:g1:a', 'cmd:g2:b']);
   });
 
+  it('snapshot writes now but keeps tracking, timers included', () => {
+    tracker.track(['cmd:g1:a']); // pending write + refresh armed
+    const ok = tracker.snapshot('kill', ['cmd:g1:a']);
+    expect(ok).toBe(true);
+    expect(readSnapshot(dir).exit).toBe('kill');
+    // A cancelled logoff goes on: crash-resume keeps refreshing.
+    expect(fake.pendingIntervals()).toBe(1);
+    expect(fake.pendingTimeouts()).toBe(1);
+  });
+
   it('flush without ids falls back to the tracked set', () => {
     tracker.track(['cmd:g1:a']);
     tracker.flush('update');

@@ -358,6 +358,19 @@ export class SessionResumeTracker {
     return saveSnapshot(this.dir, this.pending, exit, this.clock, extras);
   }
 
+  /**
+   * Write `ids` now with `exit`, and keep tracking: the pending write and
+   * the refresh stay (a session end announced but then cancelled must not
+   * turn the crash snapshot off).
+   */
+  snapshot(
+    exit: ResumeExitReason,
+    ids: readonly string[],
+    extras: ResumeExtras = {},
+  ): boolean {
+    return saveSnapshot(this.dir, ids, exit, this.clock, extras);
+  }
+
   /** Drop everything without writing (never reached in normal exits). */
   dispose(): void {
     if (this.writeTimer !== null) {

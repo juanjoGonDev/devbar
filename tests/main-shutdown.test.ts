@@ -39,6 +39,11 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
         flushes.push({ exit, ids, ...(extras ? { extras } : {}) });
         return true;
       },
+      snapshot: (exit, ids, extras) => {
+        calls.push('snapshot');
+        flushes.push({ exit, ids, ...(extras ? { extras } : {}) });
+        return true;
+      },
     }),
     runningSet: () => ({
       services: ['cmd:g1:web', 'cmd:g1:api'],
@@ -356,6 +361,7 @@ describe('src/main/shutdown.ts', () => {
             order.push('flush');
             return true;
           },
+          snapshot: () => true,
         }),
         processManager: {
           stopAll: () => new Promise(() => undefined),
@@ -482,6 +488,8 @@ describe('src/main/shutdown.ts', () => {
       ]);
       expect(stops).toBe(0);
       expect(h.calls).not.toContain('quit');
+      // Written without ending the tracking: a cancelled logoff goes on.
+      expect(h.calls).toContain('snapshot');
       // A cancelled logoff leaves everything running, nothing to restore.
       expect(h.controller.phase()).toBe('idle');
     });

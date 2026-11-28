@@ -53,6 +53,12 @@ interface ResumeTrackerLike {
     ids?: readonly string[],
     extras?: ResumeExtras,
   ) => boolean;
+  /** Writes now without ending the tracking. */
+  snapshot: (
+    exit: ResumeExitReason,
+    ids: readonly string[],
+    extras?: ResumeExtras,
+  ) => boolean;
 }
 
 export interface ShutdownDeps {
@@ -282,7 +288,8 @@ export function createShutdownController(
       // An update on its way writes its own snapshot.
       if (pendingExitReason === 'update') return;
       const tracker = deps.smokeMode ? null : deps.sessionResume();
-      tracker?.flush('kill', deps.runningSet().services, {
+      // Tracking goes on: the user may still cancel the logoff.
+      tracker?.snapshot('kill', deps.runningSet().services, {
         actions: [],
         workflows: [],
       });
