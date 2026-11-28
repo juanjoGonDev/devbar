@@ -73,6 +73,8 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   let metOnTime = false;
   /** The app is quitting: nothing arms again. */
   let stopped = false;
+  /** The time was missed, and the prompt about it waits for a busy step. */
+  let missedPending = false;
 
   const disarm = (): void => {
     if (timer !== null) clearTimer(timer);
@@ -85,6 +87,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   const save = (next: ScheduledInstall | null): void => {
     deps.store.saveScheduledInstall(next);
     metOnTime = false;
+    missedPending = false;
     if (!next) disarm();
     deps.changed();
   };
@@ -113,11 +116,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (staged === null) return;
     // A newer version superseded it; its own staging asks about it.
     if (staged !== scheduled.version) return save(null);
-    if (missed(scheduled)) {
-      save(null);
-      deps.ask();
-      return;
-    }
+    if (missedPending || missed(scheduled)) return askMissed();
     if (deps.busy()) {
       metOnTime = true;
       return wait(BUSY_RETRY_MS);
@@ -151,8 +150,22 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     const staged = deps.stagedVersion();
     // Not on disk yet: its staging asks (`holds` sees the time passed).
     if (staged === null) return;
+    if (staged !== scheduled.version) return save(null);
+    askMissed();
+  }
+
+  /**
+   * Ask about a missed time with the normal modal. While an update step is
+   * busy the modal could not show (the updater answers `busy`), so the
+   * prompt is kept and retried: the schedule goes only once it is shown.
+   */
+  function askMissed(): void {
+    if (deps.busy()) {
+      missedPending = true;
+      return wait(BUSY_RETRY_MS);
+    }
     save(null);
-    if (staged === scheduled.version) deps.ask();
+    deps.ask();
   }
 
   return {

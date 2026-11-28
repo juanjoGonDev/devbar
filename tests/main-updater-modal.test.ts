@@ -120,6 +120,58 @@ describe('src/main/updater.ts — install modal', () => {
     }
   });
 
+  it('keeps a missed install prompt until a busy update step ends', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'Date',
+      ],
+    });
+    try {
+      let answer: (decision: 'cancel') => void = () => undefined;
+      const h = harness({
+        confirmInstall: (version) => {
+          h.asked.push(version);
+          return new Promise<ConfirmAnswer>((resolve) => {
+            answer = (decision) => resolve({ decision });
+          });
+        },
+      });
+      const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      h.setScheduled({ version: '1.3.0', at, resume: true });
+      let wake = (): void => undefined;
+      h.updater.startCheckLoop((listener) => {
+        wake = listener;
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() =>
+        expect(h.updater.status().phase.state).toBe('ready-to-install'),
+      );
+      expect(h.asked).toEqual([]); // held by its schedule
+      // The install modal is up (an update step in flight) when the
+      // machine wakes long after the scheduled time.
+      void h.updater.applyUpdate();
+      await vi.waitFor(() => expect(h.asked).toEqual(['1.3.0']));
+      vi.setSystemTime(Date.now() + 2 * 60 * 60 * 1000);
+      wake();
+      expect(h.calls).not.toContain('spawnSwap');
+      expect(h.asked).toEqual(['1.3.0']);
+      // Busy no more: the missed prompt shows on the next retry.
+      answer('cancel');
+      await vi.advanceTimersByTimeAsync(61 * 1000);
+      expect(h.asked).toEqual(['1.3.0', '1.3.0']);
+      expect(h.calls).not.toContain('spawnSwap');
+      expect(h.scheduled()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
+  });
+
   it('asks about a newer version, dropping the schedule of the older one', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();
