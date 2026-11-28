@@ -52,6 +52,7 @@ function harness(overrides: Partial<StartupDeps> = {}) {
     workflowRunner: {
       run: () => Promise.resolve(runResult),
       current: () => null,
+      runState: () => null,
     },
     consumeSnapshot: () => ({
       resume: [],
@@ -169,6 +170,7 @@ describe('src/main/startup.ts', () => {
             return Promise.resolve({ ok: true, runId: 1 });
           },
           current: () => null,
+          runState: () => null,
         },
       });
       h.startup.resumeSavedServices();
@@ -198,6 +200,7 @@ describe('src/main/startup.ts', () => {
         workflowRunner: {
           run: () => new Promise(() => undefined), // still running
           current: () => null,
+          runState: () => null,
         },
       });
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -223,6 +226,7 @@ describe('src/main/startup.ts', () => {
         workflowRunner: {
           run: () => Promise.resolve({ ok: false, error: 'boom' }),
           current: () => null,
+          runState: () => null,
         },
       });
       h.startup.resumeSavedServices();
@@ -509,6 +513,7 @@ describe('src/main/startup.ts', () => {
         workflowRunner: {
           run: () => Promise.resolve({ ok: false, error: 'already_running' }),
           current: () => inFlight,
+          runState: () => ({ runId: 1, status: 'running' }),
         },
       });
       h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
@@ -527,6 +532,28 @@ describe('src/main/startup.ts', () => {
       expect(h.started).toEqual(['cmd:g1:web']);
     });
 
+    it('ignores early completions of a run other than the one adopted', async () => {
+      // Run 1 finished early; run 2 (a manual one) is in flight at boot.
+      const inFlight = new Promise<RunResult>(() => undefined);
+      const h = harness({
+        workflowRunner: {
+          run: () => Promise.resolve({ ok: false, error: 'already_running' }),
+          current: () => inFlight,
+          runState: () => ({ runId: 2, status: 'running' }),
+        },
+      });
+      h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
+      h.setSteps([step('s1', 'g1', 'vpn')]);
+      h.startup.onWorkflowBlockComplete({
+        workflowId: 'w-start',
+        blockId: 's1',
+        runId: 1,
+      });
+      void h.startup.autoStartAllMarkedCommands();
+      await Promise.resolve();
+      expect(h.started).toEqual([]);
+    });
+
     it('ignores early completions when no run is left to adopt', async () => {
       // The resumed run finished before boot: `current()` only knows the
       // fresh run that `run()` starts.
@@ -538,6 +565,7 @@ describe('src/main/startup.ts', () => {
             return fresh;
           },
           current: () => fresh,
+          runState: () => null,
         },
       });
       h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
@@ -562,6 +590,7 @@ describe('src/main/startup.ts', () => {
               error: 'boom',
               aggregatorId: 'pre-pipeline:9',
             }),
+          runState: () => null,
         },
       });
       h.setGroups([autoGroup('g1')]);

@@ -46,6 +46,8 @@ export interface StartupDeps {
   workflowRunner: {
     run: (workflowId: string, cause: 'startup') => Promise<RunResult>;
     current: (workflowId: string) => Promise<RunResult> | null;
+    /** Which run is the latest, and whether it still runs. */
+    runState: (workflowId: string) => { runId: number; status: string } | null;
   };
   /** Consumes (and deletes) the previous session's snapshot. */
   consumeSnapshot: (canResume: (id: string, kind: ResumeKind) => boolean) => {
@@ -345,7 +347,14 @@ export function createStartup(deps: StartupDeps): Startup {
         // a run that is over, and count for nothing.
         const early = earlyCompleted.get(workflow.id);
         earlyCompleted.clear();
-        if (inFlight && early) {
+        // Only the very run adopted: blocks of an earlier one count for none.
+        const adopted = workflowRunner.runState(workflow.id);
+        if (
+          inFlight &&
+          early &&
+          adopted?.status === 'running' &&
+          adopted.runId === early.runId
+        ) {
           for (const blockId of early.blocks) release.completed.add(blockId);
           releaseCompleted(release);
         }
