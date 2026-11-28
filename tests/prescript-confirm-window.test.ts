@@ -227,6 +227,11 @@ describe('renderer/prescript-confirm.ts', () => {
         new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
       );
       expect(radios[3]?.getAttribute('aria-checked')).toBe('true');
+      // Arrowing onto «Otra hora» keeps the focus in the group…
+      expect(document.activeElement).toBe(radios[3]);
+      // …a click on it moves to the time input.
+      radios[3]?.click();
+      expect(document.activeElement).toBe(byId('pc-other-time'));
     });
 
     it('asks for a time before scheduling', async () => {

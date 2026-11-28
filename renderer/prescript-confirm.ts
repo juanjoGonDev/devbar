@@ -153,7 +153,8 @@ function showPostpone(open: boolean): void {
   }
 }
 
-function pick(choice: PostponeChoice): void {
+/** `fromArrow`: keyboard navigation keeps the focus on the radio itself. */
+function pick(choice: PostponeChoice, fromArrow = false): void {
   postponeChoice = choice;
   for (const button of choices) {
     const on = button.dataset.postpone === choice;
@@ -163,7 +164,7 @@ function pick(choice: PostponeChoice): void {
     button.tabIndex = on ? 0 : -1;
   }
   otherTime.hidden = choice !== 'other';
-  if (choice === 'other') otherTime.focus();
+  if (choice === 'other' && !fromArrow) otherTime.focus();
   postponeError.hidden = true;
 }
 
@@ -188,7 +189,7 @@ for (const [index, button] of choices.entries()) {
     const next = choices[(index + step + choices.length) % choices.length];
     if (!next) return;
     next.focus();
-    pick(next.dataset.postpone as PostponeChoice);
+    pick(next.dataset.postpone as PostponeChoice, true);
   });
 }
 byId('pc-btn-back', HTMLButtonElement).addEventListener('click', () =>
