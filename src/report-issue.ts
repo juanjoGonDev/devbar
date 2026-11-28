@@ -307,9 +307,10 @@ const REDACTIONS: [RegExp, string][] = [
   // URLs with userinfo: ANY scheme, not just the web ones — a service log's
   // most likely secret is a connection string (postgres://, mysql://,
   // redis://, mongodb+srv://, amqp://) carrying its own password. The user
-  // may be empty (`redis://:pw@`) and the password hold an `@`; a port or a
-  // path (`host:8080/x@y`, `example.com/a@b`) has a `/` first, so stays.
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s/]*@/gi, '$1[redacted]@'],
+  // may be empty (`redis://:pw@`) and the password hold an `@` or a `/`
+  // (`u:ab/cd@db`). A port followed by a path with an `@` (`host:8080/x@y`)
+  // is over-redacted: safer than leaving a password behind.
+  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s@]*@/gi, '$1[redacted]@'],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query
   // parameters (?token=x, &api_key=x — the ';' delimiter also covers

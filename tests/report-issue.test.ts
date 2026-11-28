@@ -404,10 +404,25 @@ describe('secret redaction at the export boundary', () => {
     expect(text).toContain(' done');
   });
 
+  it('redacts passwords holding a slash, over-redacting a port path instead', () => {
+    const text = redactSecrets(
+      [
+        'postgres://u:ab/cd@db/x',
+        'amqp://guest:k8s/Xy+z==@rabbit:5672',
+        'http://host:8080/x@y',
+      ].join('\n'),
+    );
+    expect(text).not.toContain('ab/cd');
+    expect(text).not.toContain('k8s/Xy');
+    expect(text).toContain('postgres://[redacted]@db/x');
+    expect(text).toContain('amqp://[redacted]@rabbit:5672');
+    // A port and a path with an @ are taken for credentials: the safe side.
+    expect(text).toContain('http://[redacted]@y');
+  });
+
   it('leaves URLs with an @ in the path and words starting with pass alone', () => {
     const log = [
       'https://example.com/a@b',
-      'http://host:8080/x@y',
       'passenger: 3, bypass: true, compass=north',
     ].join('\n');
     expect(redactSecrets(log)).toBe(log);
