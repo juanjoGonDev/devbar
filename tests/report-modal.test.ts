@@ -432,6 +432,29 @@ describe('renderer/report-modal.ts', () => {
     ).toContain('Issue creado');
   });
 
+  it('says it again on a reopen, until a new report starts', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    const status = (): string =>
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '';
+    await publishWithGh(win, opened.dlg);
+    await win.settle('reportIssue', { ok: true, ghUncertain: true });
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'R' });
+    expect(status()).toContain('Puede que el issue se haya creado');
+    expect(github?.disabled).toBe(true);
+    // Copying the report starts a new one: gh may publish again.
+    opened.dlg.querySelector<HTMLButtonElement>('[data-copy]')?.click();
+    await win.settle('copyReport', { ok: true });
+    expect(github?.disabled).toBe(false);
+  });
+
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {
     const opened = await openReport();
     win = opened.win;

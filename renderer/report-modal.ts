@@ -31,6 +31,8 @@ const SENDING = 'Enviando el informe a GitHub…';
 let viaGh = false;
 /** gh already created this report's issue (even if its page never opened). */
 let issueCreated = false;
+/** What the dialog said about that issue: a reopen says it again. */
+let createdOutcome: Outcome | null = null;
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
@@ -190,7 +192,8 @@ async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
   ghAnswered = false;
   // Says why the GitHub button waits, unless a report in flight says more.
   const status = dlg.querySelector<HTMLElement>('[data-status]');
-  if (!publishing) setStatus(dlg, { ok: false, message: GH_CHECKING });
+  if (!publishing && !issueCreated)
+    setStatus(dlg, { ok: false, message: GH_CHECKING });
   try {
     const gh = await window.api.reportGhAvailable();
     if (generation === ghGeneration) showGitHubPath(dlg, gh);
@@ -300,8 +303,12 @@ async function runAction(
     // Created, or maybe created: either way gh does not send it again —
     // even when the dialog was closed and reopened meanwhile, which then
     // shows the outcome.
-    if (res.createdWithGh || res.ghUncertain) issueCreated = true;
-    setStatus(dlg, success(res));
+    const outcome = success(res);
+    if (res.createdWithGh || res.ghUncertain) {
+      issueCreated = true;
+      createdOutcome = outcome;
+    }
+    setStatus(dlg, outcome);
   } catch {
     setStatus(dlg, { ok: false, message: failure });
   } finally {
@@ -334,12 +341,15 @@ export function openReportModal(): void {
   const dlg = dialog ?? build();
   dialog = dlg;
   // A report still being sent keeps the GitHub button locked (and says so);
-  // one that finished leaves room for a new report.
-  if (publishing) setStatus(dlg, { ok: false, message: SENDING });
-  else {
-    setStatus(dlg, null);
-    issueCreated = false;
-  }
+  // so does one whose issue exists, or may: until a new report starts.
+  setStatus(
+    dlg,
+    publishing
+      ? { ok: false, message: SENDING }
+      : issueCreated
+        ? createdOutcome
+        : null,
+  );
   showReview(dlg, false);
   void loadPreview(dlg);
   void loadGhAvailability(dlg);
@@ -397,7 +407,10 @@ export function openReportModal(): void {
     };
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)
-    copy.onclick = () =>
+    copy.onclick = () => {
+      // A new report starts: what gh did with the last one is history.
+      issueCreated = false;
+      createdOutcome = null;
       void runAction(
         dlg,
         () => window.api.copyReport(),
@@ -407,4 +420,5 @@ export function openReportModal(): void {
             : { ok: false, message: 'No se pudo copiar' },
         'No se pudo copiar el informe',
       );
+    };
 }
