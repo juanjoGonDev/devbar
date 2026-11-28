@@ -7,6 +7,7 @@ import {
 } from './helpers/renderer-dom.js';
 import { installJsdomGaps } from './helpers/logs-dom.js';
 import type { PrescriptConfirmContext } from '../src/ipc-contract.js';
+import { tipOf } from './helpers/tip.js';
 
 /**
  * `renderer/prescript-confirm.ts` is the gate in front of a pre-script: it
@@ -353,6 +354,10 @@ describe('renderer/prescript-confirm.ts', () => {
         }),
       );
       expect(byId('pc-resume-hint').textContent).toBe(
+        '«Build», «Lint», «Test» y 2 más',
+      );
+      // Clamped to one line: the whole text stays in its tooltip.
+      expect(tipOf(byId('pc-resume-hint'))).toBe(
         '«Build», «Lint», «Test» y 2 más',
       );
     });

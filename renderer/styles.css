@@ -5219,6 +5219,9 @@ body.prescript-confirm {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.prescript-confirm #pc-cmd[hidden] {
+  display: none;
+}
 .prescript-confirm #pc-detail {
   margin: 0;
   font-size: 12px;
@@ -5282,9 +5285,16 @@ body.prescript-confirm {
 .prescript-confirm .pc-resume[hidden] {
   display: none;
 }
+.prescript-confirm .pc-resume > span {
+  min-width: 0; /* lets the hint below shrink, so its ellipsis can show */
+}
+/* One line, whatever the names: the whole text is its tooltip. */
 .prescript-confirm .pc-resume small {
   display: block;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .prescript-confirm .pc-resume small:empty {
   display: none;

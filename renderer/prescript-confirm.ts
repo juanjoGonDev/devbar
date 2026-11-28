@@ -111,9 +111,11 @@ async function init(): Promise<void> {
   // Installing an update: whether the relaunch brings back what runs.
   installsUpdate = context.postpone === true;
   byId('pc-resume', HTMLElement).hidden = !installsUpdate;
-  byId('pc-resume-hint', HTMLElement).textContent = context.resumeCounts
+  const hint = byId('pc-resume-hint', HTMLElement);
+  hint.textContent = context.resumeCounts
     ? resumeHint(context.resumeCounts, context.resumeNames)
     : '';
+  hint.title = hint.textContent; // clamped to one line: the whole text here
   if (context.secs != null) {
     const button = byId(
       context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',
