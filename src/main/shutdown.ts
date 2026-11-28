@@ -192,7 +192,12 @@ export function createShutdownController(
       const stopped = await withDeadline(
         deps.processManager.stopAll(),
         stopAllDeadlineMs,
-      );
+      ).catch((err: unknown) => {
+        // The deadline went by: whatever still runs is a survivor.
+        console.error(`shutdown cleanup: ${errorMessage(err)}`);
+        const still = deps.runningSet();
+        return { ok: false, failed: [...still.services, ...still.actions] };
+      });
       // A reap that outran its stop's budget still kills what would keep a
       // port: it gets whatever the deadline leaves.
       await reaped(Math.max(0, deadline - now()));

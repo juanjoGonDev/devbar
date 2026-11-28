@@ -397,6 +397,31 @@ describe('src/process/spawn.ts — killGroup', () => {
       await reaping;
     });
 
+    it('settles a stop one second after its reap, at most', async () => {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      mocks.pidTable = ['4242 1 1000', '500 4242 2000'].join('\n');
+      await spawnModule.softStop(
+        fakeChild(4242),
+        () => true,
+        () => undefined,
+      );
+      vi.useFakeTimers();
+      try {
+        let released = false;
+        void spawnModule.releaseSoftKill(4242).then(() => {
+          released = true;
+        });
+        await vi.advanceTimersByTimeAsync(999);
+        expect(released).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(released).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('lets a quit go on when a reap outlasts its budget', async () => {
       vi.resetModules();
       vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');

@@ -464,16 +464,18 @@ const CTRL_C_HELPER_TIMEOUT_MS = 4_000;
 const softKillHelpers = new Map<number, { kill: () => boolean }>();
 
 /**
- * How long a stop waits for its reap: stop()'s 6.5 s give-up plus this stays
- * within the shutdown's 8 s `stopAllDeadlineMs`.
+ * How long a stop waits for its reap: stop()'s 6.5 s give-up (which already
+ * counts the snapshot's wait) plus this is 7.5 s, clearly under the
+ * shutdown's 8 s `stopAllDeadlineMs`. A reap still running then is waited
+ * for by the shutdown itself, with whatever time is left.
  */
-const REAP_BUDGET_MS = 1_500;
+const REAP_BUDGET_MS = 1_000;
 
 /**
  * The stop of `pid` settled: a Ctrl+C helper still running (PowerShell is
  * slow to start) has nothing left to do, and must not outlive it; nor must
  * a descendant that outlived the root (see `reapTree`). Resolves once the
- * reap is dispatched, or after `REAP_BUDGET_MS` at most.
+ * reap finished, or after `REAP_BUDGET_MS` at most.
  */
 export function releaseSoftKill(pid: number | undefined): Promise<void> {
   if (pid === undefined) return Promise.resolve();

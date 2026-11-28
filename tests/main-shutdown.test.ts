@@ -244,7 +244,9 @@ describe('src/main/shutdown.ts', () => {
         .mockImplementation(() => undefined);
       await h.controller.cleanup();
       expect(h.controller.phase()).toBe('done');
-      expect(error).toHaveBeenCalledWith('shutdown cleanup failed: wedged');
+      expect(error).toHaveBeenCalledWith('shutdown cleanup: wedged');
+      // Whatever still runs is kept out of the next launch's resume.
+      expect(h.flushes).toHaveLength(2);
       error.mockRestore();
     });
 
@@ -338,6 +340,36 @@ describe('src/main/shutdown.ts', () => {
       await Promise.resolve();
       expect(waits).toEqual([2_000]);
       expect(order).toEqual(['stopAll', 'reaps', 'quit']);
+    });
+  });
+
+  describe('the stop deadline', () => {
+    it('drops what still runs from the resume snapshot when it goes by', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let stopping = false;
+      const h = harness({
+        stopAllDeadlineMs: 10,
+        reapsSettled: () => Promise.resolve(),
+        runningSet: () => ({
+          // Before the stops both run; at the deadline only api still does.
+          services: stopping ? ['cmd:g1:api'] : ['cmd:g1:web', 'cmd:g1:api'],
+          actions: [],
+          workflows: [],
+        }),
+        processManager: {
+          forceKillAll: () => undefined,
+          stopAll: () => {
+            stopping = true;
+            return new Promise(() => undefined); // wedged
+          },
+        },
+      });
+      await h.controller.cleanup();
+      expect(h.flushes.map((f) => f.ids)).toEqual([
+        ['cmd:g1:web', 'cmd:g1:api'],
+        ['cmd:g1:web'],
+      ]);
+      error.mockRestore();
     });
   });
 
