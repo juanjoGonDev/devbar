@@ -83,7 +83,8 @@ export function createLinuxUpdateFlow(
       return { ok: true, opened: 'page' };
     }
     pending = null;
-    const dest = path.join(deps.downloadsDir(), artifact.fileName);
+    // Linux-only logic: a POSIX path whatever host runs it (tests on Windows).
+    const dest = path.posix.join(deps.downloadsDir(), artifact.fileName);
     const res = await downloadVerified(deps, phase, {
       version,
       url: artifact.url,

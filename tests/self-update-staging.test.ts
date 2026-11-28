@@ -612,6 +612,7 @@ describe('platform updaters — staging and swap launch', () => {
     }
 
     it('is not a Windows question at all off Windows', () => {
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
       expect(portableContainerPath(payloadPath('offwin'))).toBeNull();
       expect(mocks.syncCalls).toEqual([]);
     });
