@@ -123,11 +123,18 @@ export function createShutdownController(
   /** The install dialog's «Volver a iniciar…»: unchecked, nothing resumes. */
   let resumeAfterUpdate = true;
 
-  /** What the next launch gets back: nothing after an update that said no. */
-  const resumableSet = (): RunningSet =>
-    pendingExitReason === 'update' && !resumeAfterUpdate
-      ? { services: [], actions: [], workflows: [] }
-      : deps.runningSet();
+  /**
+   * What the next launch gets back: nothing after an update that said no,
+   * and only the services after any other exit — re-running actions and
+   * workflows is what an update's «Volver a iniciar…» offers, nothing else.
+   */
+  const resumableSet = (): RunningSet => {
+    if (pendingExitReason === 'update')
+      return resumeAfterUpdate
+        ? deps.runningSet()
+        : { services: [], actions: [], workflows: [] };
+    return { services: deps.runningSet().services, actions: [], workflows: [] };
+  };
 
   async function performShutdownCleanup(): Promise<void> {
     try {

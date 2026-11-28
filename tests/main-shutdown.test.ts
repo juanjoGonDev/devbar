@@ -169,6 +169,23 @@ describe('src/main/shutdown.ts', () => {
       });
     });
 
+    it('hands over only the services when the exit is not an update', async () => {
+      const h = harness({
+        runningSet: () => ({
+          services: ['cmd:g1:web'],
+          actions: ['act:g1:build'],
+          workflows: ['wf1'],
+        }),
+      });
+      h.controller.onTerminalSignal(); // a kill: services resume, as before
+      await h.controller.cleanup();
+      expect(h.flushes[0]).toEqual({
+        exit: 'kill',
+        ids: ['cmd:g1:web'],
+        extras: { actions: [], workflows: [] },
+      });
+    });
+
     it('resumes nothing after an update the user chose not to resume', async () => {
       const h = harness();
       h.controller.markUpdateExit(false);
