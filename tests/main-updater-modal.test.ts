@@ -280,6 +280,20 @@ describe('src/main/updater.ts — install modal', () => {
     log.mockRestore();
   });
 
+  it('drops the schedule of a version that fails to stage, keeping the failure banner', async () => {
+    const h = harness({
+      downloadFile: () => Promise.reject(new Error('ECONNRESET')),
+    });
+    h.setScheduled({
+      version: '1.3.0',
+      at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      resume: true,
+    });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.banners).toHaveLength(1));
+    expect(h.scheduled()).toBeNull();
+  });
+
   it('forgets a schedule once the install modal installs that update', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();

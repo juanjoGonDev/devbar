@@ -295,6 +295,8 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     if (failure === null && stagedUpdate) announceStaged(stagedUpdate);
     if (failure !== null) {
       stagingFailedVersions.add(version);
+      // A time chosen for it can no longer be kept; the banner says why.
+      if (schedule.current()?.version === version) schedule.cancel();
       // Not the once-per-launch notice: a failure is news even after it.
       if (!deps.configFocused())
         deps.showBannerNotification(
