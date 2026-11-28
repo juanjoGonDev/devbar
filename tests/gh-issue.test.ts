@@ -150,7 +150,9 @@ describe('src/gh-issue.ts', () => {
     it("cuts an oversized body under GitHub's limit and says so", () => {
       const fitted = fitIssueBody('x'.repeat(GH_BODY_LIMIT * 2));
       expect(fitted.length).toBeLessThan(GH_BODY_LIMIT);
-      expect(fitted).toContain('portapapeles');
+      expect(fitted).toContain('Informe recortado por el límite de GitHub');
+      // The clipboard holds what the user copied, not necessarily all of it.
+      expect(fitted).not.toContain('portapapeles');
     });
 
     it('never leaves half a surrogate pair at the cut', () => {

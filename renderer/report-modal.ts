@@ -209,11 +209,16 @@ function githubOutcomeMessage(res: {
       message:
         'Puede que el issue se haya creado; revisa los issues de DevBar en GitHub antes de enviarlo otra vez',
     };
+  // gh's path copied the text the user reviewed, not the whole report.
+  const copiedText =
+    res.createdWithGh || res.ghFailed
+      ? 'el texto revisado está en el portapapeles'
+      : 'el informe completo sigue en el portapapeles';
   if (res.createdWithGh)
     return {
       ok: true,
       message: res.ok
-        ? 'Issue creado en GitHub con gh — el informe completo sigue en el portapapeles'
+        ? `Issue creado en GitHub con gh — ${copiedText}`
         : `Issue creado en GitHub con gh: ${res.url ?? ''} — el navegador no se abrió`,
     };
   const ghFailed = res.ghFailed ? 'gh no pudo crear el issue. ' : '';
@@ -222,7 +227,7 @@ function githubOutcomeMessage(res: {
       ok: true,
       message: `${ghFailed}${
         res.bodyIncluded
-          ? 'Formulario preparado en GitHub — el informe completo sigue en el portapapeles'
+          ? `Formulario preparado en GitHub — ${copiedText}`
           : 'Copiado al portapapeles — pégalo en GitHub'
       }`,
     };

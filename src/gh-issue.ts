@@ -106,8 +106,7 @@ const GH_REPO = 'github.com/juanjoGonDev/devbar';
 const AUTH_TIMEOUT_MS = 5_000;
 const CREATE_TIMEOUT_MS = 30_000;
 
-const CUT_NOTE =
-  '\n\n_(Informe recortado por el límite de GitHub: el completo está en el portapapeles)_';
+const CUT_NOTE = '\n\n_(Informe recortado por el límite de GitHub)_';
 
 /**
  * True when gh is installed and its ACTIVE github.com account is logged in:

@@ -188,9 +188,9 @@ describe('renderer/report-modal.ts', () => {
       bodyIncluded: true,
       createdWithGh: true,
     });
-    expect(
-      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
-    ).toContain('Issue creado en GitHub');
+    const status = opened.dlg.querySelector('[data-status]')?.textContent ?? '';
+    expect(status).toContain('Issue creado en GitHub');
+    expect(status).toContain('el texto revisado está en el portapapeles');
   });
 
   it('shows exactly what gh will publish, editable, and sends nothing until «Publicar»', async () => {
@@ -406,6 +406,7 @@ describe('renderer/report-modal.ts', () => {
     const status = opened.dlg.querySelector('[data-status]')?.textContent ?? '';
     expect(status).toContain('gh no pudo crear el issue');
     expect(status).toContain('Formulario preparado');
+    expect(status).toContain('el texto revisado está en el portapapeles');
   });
 
   it('ignores a rejected preview', async () => {
