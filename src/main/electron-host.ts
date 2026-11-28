@@ -40,7 +40,11 @@ import { linuxWorkAreaNote, safeLinuxWorkArea } from './window-geometry.js';
 import { appHome } from '../app-paths.js';
 import { enhancedEnv } from '../path-helper.js';
 import { resolvedThemeIsDark, themeWindowBackground } from './theme.js';
-import { issueTitle, prepareIssueReport } from '../report-issue.js';
+import {
+  issueTitle,
+  prepareIssueReport,
+  reviewedIssueUrl,
+} from '../report-issue.js';
 import {
   createGhIssue,
   GH_ISSUES_URL,
@@ -160,7 +164,12 @@ export function createElectronHost(options: ElectronHostOptions) {
       previousLog: readTail(previousLogPath(file), REPORT_TAIL_BYTES),
       homeDir: os.homedir(),
     });
-    return { ...report, title: issueTitle(ctx), ...countProblems(problems) };
+    return {
+      ...report,
+      ctx,
+      title: issueTitle(ctx),
+      ...countProblems(problems),
+    };
   };
 
   /** gh, run straight (no shell), hidden, bounded, with the shell's PATH. */
@@ -378,9 +387,13 @@ export function createElectronHost(options: ElectronHostOptions) {
     }> => {
       const report = buildReport();
       // Awaited: the caller promises the report is on the clipboard before
-      // the browser opens, and a refused write must fail the report.
-      await clipboard.writeText(report.clipboardText);
-      const prefilled = { url: report.url, bodyIncluded: report.bodyIncluded };
+      // the browser opens, and a refused write must fail the report. A text
+      // the user reviewed is the one copied, and pre-filled if gh fails.
+      await clipboard.writeText(body ?? report.clipboardText);
+      const prefilled =
+        body === undefined
+          ? { url: report.url, bodyIncluded: report.bodyIncluded }
+          : reviewedIssueUrl(report.ctx, body);
       // Only when the dialog announced it: gh publishes with no review.
       if (!viaGh) return prefilled;
       try {

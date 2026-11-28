@@ -9,6 +9,7 @@ import {
   MAX_URL_CHARS_WINDOWS,
   maxUrlCharsFor,
   prepareIssueReport,
+  reviewedIssueUrl,
 } from '../src/report-issue.js';
 
 const ctx = {
@@ -573,5 +574,27 @@ describe('src/report-issue.ts', () => {
       expect(clipboardTail).toContain(excerpt);
       expect(report.url.length).toBeLessThanOrEqual(MAX_URL_CHARS);
     });
+  });
+});
+
+describe('reviewedIssueUrl', () => {
+  it('pre-fills the reviewed text whole when it fits', () => {
+    const report = reviewedIssueUrl(ctx, 'Texto revisado');
+    expect(report.bodyIncluded).toBe(true);
+    expect(urlBody(report)).toBe('Texto revisado');
+  });
+
+  it('keeps the head of a reviewed text the URL cannot hold', () => {
+    const body = `inicio ${'é'.repeat(5_000)}`;
+    const report = reviewedIssueUrl({ ...ctx, platform: 'win32' }, body);
+    expect(report.url.length).toBeLessThanOrEqual(MAX_URL_CHARS_WINDOWS);
+    expect(body.startsWith(urlBody(report))).toBe(true);
+    expect(urlBody(report).length).toBeGreaterThan(100);
+  });
+
+  it('never cuts an emoji in half at the budget', () => {
+    const report = reviewedIssueUrl(ctx, '😀'.repeat(4_000));
+    expect(() => urlBody(report)).not.toThrow();
+    expect(urlBody(report).length % 2).toBe(0);
   });
 });

@@ -401,6 +401,34 @@ function fitProblemsToBudget(
   return best;
 }
 
+/**
+ * The pre-filled form for a text the user already reviewed (gh could not
+ * publish it): as much of its head as the URL budget allows. The clipboard
+ * carries it whole.
+ */
+export function reviewedIssueUrl(
+  ctx: IssueContext,
+  body: string,
+): { url: string; bodyIncluded: boolean } {
+  const base = `${issueUrl(ctx)}&body=`;
+  const budget = maxUrlCharsFor(ctx.platform);
+  const head = (length: number): string =>
+    // Never half a surrogate pair: encodeURIComponent throws on one.
+    body.slice(0, length).replace(/[\uD800-\uDBFF]$/u, '');
+  const fits = (length: number): boolean =>
+    base.length + encodeURIComponent(head(length)).length <= budget;
+  let kept = 0;
+  let over = body.length + 1;
+  while (over - kept > 1) {
+    const middle = Math.floor((kept + over) / 2);
+    if (fits(middle)) kept = middle;
+    else over = middle;
+  }
+  const text = head(kept);
+  if (!text) return { url: issueUrl(ctx), bodyIncluded: false };
+  return { url: base + encodeURIComponent(text), bodyIncluded: true };
+}
+
 export function prepareIssueReport(
   ctx: IssueContext,
   log?: string | null,

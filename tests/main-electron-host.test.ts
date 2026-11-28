@@ -20,6 +20,21 @@ const electron = vi.hoisted(() => ({
   clipboardWrite: null as Promise<void> | null,
 }));
 
+// gh never really runs here: it fails as if GitHub answered an error.
+vi.mock('node:child_process', async (importActual) => {
+  const actual = await importActual<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFile: (file: string, ...rest: unknown[]) => {
+      if (!/[\\/]gh(\.exe)?$/u.test(file))
+        return (actual.execFile as (...a: unknown[]) => unknown)(file, ...rest);
+      const callback = rest.at(-1) as (error: Error, stdout: string) => void;
+      queueMicrotask(() => callback(new Error('gh: HTTP 502'), ''));
+      return {};
+    },
+  };
+});
+
 vi.mock('electron', () => {
   const display = (x: number) => ({
     workArea: { x, y: 25, width: 1440, height: 875 },
@@ -487,6 +502,16 @@ describe('src/main/electron-host.ts', () => {
       expect(report.url).toMatch(/^https:\/\/github\.com\/.+\/issues\/new/);
       expect(electron.calls).toEqual([expect.stringContaining('clipboard:')]);
       expect(electron.calls[0]).toContain('### Entorno');
+    });
+
+    it('falls back to the text the user reviewed when gh cannot publish it', async () => {
+      electron.calls.length = 0;
+      const reviewed = 'Revisado a mano, sin la línea privada';
+      const report = await host().reportIssue(true, reviewed);
+      expect(report.ghFailed).toBe(true);
+      expect(electron.calls).toEqual([`clipboard:${reviewed}`]);
+      expect(report.bodyIncluded).toBe(true);
+      expect(new URL(report.url).searchParams.get('body')).toBe(reviewed);
     });
 
     it('fails the issue report when the clipboard write is refused', async () => {
