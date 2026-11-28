@@ -277,6 +277,19 @@ describe('secret redaction at the export boundary', () => {
     expect(text).not.toMatch(/juan/i);
   });
 
+  it('finds Windows home paths inside JSON, with escaped separators', () => {
+    const log = `spawn ${JSON.stringify({ cwd: 'C:\\Users\\Jose Perez\\proj' })}`;
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    expect(text).not.toContain('Jose');
+    expect(text).toContain('{"cwd":"~\\\\proj"}');
+    const own = prepareIssueReport(
+      ctx,
+      `at ${JSON.stringify({ p: 'D:\\Datos\\Ana\\x' })}`,
+      { homeDir: 'D:\\Datos\\Ana' },
+    ).clipboardText;
+    expect(own).not.toContain('Ana');
+  });
+
   it('replaces the literal home dir anywhere, either separator, any case on Windows', () => {
     const log = [
       'at D:\\Datos\\Ana Gómez\\repo',

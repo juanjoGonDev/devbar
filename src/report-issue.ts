@@ -327,11 +327,12 @@ const REDACTIONS: [RegExp, string][] = [
   // filesystem layout need not travel with the report. The boundary (start,
   // space, quote, paren, `=`, `[`, `,`) keeps URL PATHS like
   // example.com/home/public intact; the user name may hold spaces when a
-  // separator follows it, and Windows paths may use either separator.
+  // separator follows it, and Windows paths may use either separator — or a
+  // run of them, as JSON escapes a backslash.
   [new RegExp(`(^|${HOME_BOUNDARY})/(?:home|Users)/${HOME_USER}`, 'g'), '$1~'],
   [
     new RegExp(
-      `(^|${HOME_BOUNDARY})[A-Za-z]:[\\\\/]Users[\\\\/]${HOME_USER}`,
+      `(^|${HOME_BOUNDARY})[A-Za-z]:[\\\\/]+Users[\\\\/]+${HOME_USER}`,
       'g',
     ),
     '$1~',
@@ -339,16 +340,17 @@ const REDACTIONS: [RegExp, string][] = [
 ];
 
 /**
- * `home` (the machine's own home dir) wherever it appears, as written or
- * with the other separator — case-insensitively for a Windows drive path.
+ * `home` (the machine's own home dir) wherever it appears, as written, with
+ * the other separator or with doubled ones (JSON) — case-insensitively for
+ * a Windows drive path.
  */
 function redactHome(text: string, home: string | undefined): string {
   if (!home || home.length < 3) return text;
   const pattern = home
     .replace(/[\\/]+$/u, '')
-    .split(/[\\/]/u)
+    .split(/[\\/]+/u)
     .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
-    .join('[\\\\/]');
+    .join('[\\\\/]+');
   const flags = /^[A-Za-z]:/u.test(home) ? 'giu' : 'gu';
   return text.replace(new RegExp(pattern, flags), '~');
 }
