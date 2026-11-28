@@ -12,8 +12,8 @@ import {
  * report template is copied to the clipboard, then GitHub opens with the
  * form pre-filled when the URL budget allows it) and offers a copy-only
  * path for whoever prefers to paste the report themselves. With the gh CLI
- * installed and logged in, the GitHub button first shows the exact text gh
- * will publish, editable; only «Publicar en GitHub» creates the issue.
+ * installed and logged in, the GitHub button first shows the text gh will
+ * publish, editable; only «Publicar en GitHub» creates the issue.
  *
  * The dialog STAYS OPEN after either action: the status line under the
  * buttons is the feedback, and the user may want to copy again or go
@@ -53,7 +53,7 @@ function build(): HTMLDialogElement {
       <p class="small" data-gh-note hidden>
         Tienes la CLI <code>gh</code> con la sesión iniciada: el issue se
         creará en GitHub con tu cuenta. Antes podrás revisar (y editar) el
-        texto exacto que se publicará.
+        texto que se publicará.
       </p>
       <p class="small" data-summary></p>
       <details data-preview hidden>
@@ -62,9 +62,10 @@ function build(): HTMLDialogElement {
       </details>
       <div class="report-gh-review" data-gh-review hidden>
         <p class="small">
-          Esto es exactamente lo que se publicará en GitHub con tu cuenta de
-          <code>gh</code>. Revisa que no haya datos privados antes de
-          publicar; puedes editarlo.
+          Esto es lo que se publicará en GitHub con tu cuenta de
+          <code>gh</code>; puedes editarlo. Antes de publicar se vuelven a
+          quitar credenciales y rutas personales: revisa que no quede ningún
+          otro dato privado.
         </p>
         <textarea class="report-preview" data-gh-body rows="12" maxlength="${String(GH_BODY_MAX)}" spellcheck="false" aria-label="Texto del issue"></textarea>
         <div class="report-gh-actions">
@@ -345,7 +346,7 @@ export function openReportModal(): void {
   if (github)
     github.onclick = () => {
       if (github.disabled) return;
-      // gh publishes at once: the exact text is shown for review first.
+      // gh publishes at once: the text is shown for review first.
       if (viaGh) {
         showReview(dlg, true);
         return;

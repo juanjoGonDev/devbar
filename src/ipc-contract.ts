@@ -410,7 +410,8 @@ export interface DevBarApi
   /** Copies the bug report to the clipboard and opens GitHub's new-issue
    *  form; bodyIncluded says whether the body rides in the URL or the
    *  user has to paste it. */
-  /** With gh, `body` is the text the user reviewed: published as is. */
+  /** With gh, `body` is the text the user reviewed; main redacts it again
+   *  and fits it to GitHub's limit before publishing. */
   reportIssue(options?: { viaGh?: boolean; body?: string }): Promise<{
     ok: boolean;
     bodyIncluded?: boolean;

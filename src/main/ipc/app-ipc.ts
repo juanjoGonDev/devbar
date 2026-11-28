@@ -111,7 +111,8 @@ export interface AppIpcDeps {
   openExternalAsync: (url: string) => Promise<unknown>;
   /** Builds the GitHub issue report, copies it to the clipboard and
    *  answers the URL to open (host-provided; see src/report-issue.ts). */
-  /** `body`, with gh: the text the user reviewed, published as is. */
+  /** `body`, with gh: the text the user reviewed, redacted again and
+   *  fitted to GitHub's limit before it is published. */
   reportIssue: (
     viaGh: boolean,
     body?: string,

@@ -70,6 +70,20 @@ describe('src/gh-issue.ts', () => {
   });
 
   describe('createGhIssue', () => {
+    it('fits a body that redaction pushed past the limit, noting the cut only then', async () => {
+      const gh = fakeGh(() => `${CREATED}\n`);
+      // Main redacts the reviewed text again: `pwd=a` grows into
+      // `pwd=[redacted]`, so a body at the limit can end up past it.
+      await createGhIssue(gh.deps, {
+        title: 'T',
+        body: 'x'.repeat(GH_BODY_LIMIT),
+      });
+      await createGhIssue(gh.deps, { title: 'T', body: 'fits' });
+      expect(gh.bodies[0]?.length).toBeLessThan(GH_BODY_LIMIT);
+      expect(gh.bodies[0]).toContain('Informe recortado');
+      expect(gh.bodies[1]).toBe('fits');
+    });
+
     it('creates the issue from a temp body file and answers its URL', async () => {
       const gh = fakeGh(() => `Creating issue\n${CREATED}\n`);
       const url = await createGhIssue(gh.deps, {
