@@ -65,7 +65,7 @@ function scheduledContent(): { children: Node[]; title: string } | null {
     title: '',
     children: [
       stripIcon('clock', 'strip-muted'),
-      stripSpan('strip-title', `Se instalará ${when}`),
+      stripSpan('strip-title', when),
       stripTextButton('Instalar ahora', (button) => void installNow(button)),
       stripIconButton(
         'prestep-cancel',

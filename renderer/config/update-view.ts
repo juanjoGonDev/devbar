@@ -204,7 +204,7 @@ export function describeUpdate(
   if (when)
     return {
       ...READY,
-      text: `Se instalará ${when} (v${version})`,
+      text: `${when} (v${version})`,
       apply: offer('Instalar ahora'),
       help: null,
       scheduled: true,

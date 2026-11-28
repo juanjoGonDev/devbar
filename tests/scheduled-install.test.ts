@@ -18,16 +18,25 @@ function status(at: Date, staged = '9.9.9'): UpdateStatus {
 describe('renderer/scheduled-install.ts', () => {
   it('says only the time for today', () => {
     expect(scheduledInstallWhen(status(new Date(2026, 10, 28, 22)), now)).toBe(
-      'a las 22:00',
+      'Se instalará a las 22:00',
     );
   });
 
   it('names the day when it is not today', () => {
     expect(scheduledInstallWhen(status(new Date(2026, 10, 29, 9)), now)).toBe(
-      'mañana a las 09:00',
+      'Se instalará mañana a las 09:00',
     );
     expect(scheduledInstallWhen(status(new Date(2026, 10, 30, 9)), now)).toBe(
-      'pasado mañana a las 09:00',
+      'Se instalará pasado mañana a las 09:00',
+    );
+  });
+
+  it('says the install is pending once its time went by', () => {
+    expect(scheduledInstallWhen(status(new Date(2026, 10, 28, 9)), now)).toBe(
+      'Instalación pendiente (era a las 09:00)',
+    );
+    expect(scheduledInstallWhen(status(new Date(2026, 10, 27, 22)), now)).toBe(
+      'Instalación pendiente (era el 27/11 a las 22:00)',
     );
   });
 
