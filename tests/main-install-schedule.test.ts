@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   createInstallSchedule,
   type ScheduledInstall,
@@ -25,6 +25,10 @@ function harness(
   const state = {
     staged: options.staged === undefined ? '1.3.0' : options.staged,
     busy: options.busy ?? false,
+    /** The staged copy can be swapped in right now. */
+    installable: true,
+    /** What the headless install answers. */
+    installResult: { ok: true } as { ok: boolean; error?: string },
   };
   const schedule = createInstallSchedule({
     store: {
@@ -39,7 +43,11 @@ function harness(
     },
     stagedVersion: () => state.staged,
     busy: () => state.busy,
-    install: (resume) => calls.push(resume ? 'install' : 'install:no-resume'),
+    installable: () => state.installable,
+    install: (resume) => {
+      calls.push(resume ? 'install' : 'install:no-resume');
+      return Promise.resolve(state.installResult);
+    },
     ask: () => calls.push('ask'),
     changed: () => calls.push('changed'),
     now: () => clock,
@@ -300,6 +308,45 @@ describe('src/main/install-schedule.ts', () => {
     h.schedule.wake();
     expect(h.armed()).toEqual([]);
     expect(h.stored()?.version).toBe('1.3.0');
+  });
+
+  describe('what it installs', () => {
+    it('drops the schedule, asking nothing, when the staged copy cannot be installed', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.installable = false;
+      h.fire();
+      expect(h.calls).not.toContain('install');
+      expect(h.calls).not.toContain('ask');
+      expect(h.stored()).toBeNull();
+      warn.mockRestore();
+    });
+
+    it('asks with the modal when the headless install fails', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.installResult = { ok: false, error: 'spawn failed' };
+      h.fire();
+      await Promise.resolve();
+      expect(h.calls).toContain('install');
+      expect(h.calls).toContain('ask');
+      expect(error).toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it('never asks about a missed time it could not install anyway', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.installable = false;
+      h.setClock(at(28, 23));
+      h.schedule.wake();
+      expect(h.calls).not.toContain('ask');
+      expect(h.stored()).toBeNull();
+      warn.mockRestore();
+    });
   });
 
   it('cancels a schedule and its timer', () => {

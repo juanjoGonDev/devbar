@@ -151,7 +151,8 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     confirmInstall: injected.confirmInstall,
     stagedVersion: () => stagedUpdate?.version ?? null,
     busy: () => asking || stagingVersion !== null || isBusyPhase(phase.get()),
-    install: (resume) => void updater.installStagedHeadless(resume),
+    installable: () => swappable() !== null,
+    install: (resume) => updater.installStagedHeadless(resume),
     ask: () => void applyUpdateAndReport(),
     changed: () => broadcastStatus(),
   });

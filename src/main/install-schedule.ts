@@ -31,8 +31,12 @@ export interface InstallScheduleDeps {
   stagedVersion: () => string | null;
   /** The modal is open or an update step is running. */
   busy: () => boolean;
+  /** The staged copy is the release and can be swapped in right now. */
+  installable: () => boolean;
   /** Install the staged update with no modal (the user chose the time). */
-  install: (resume: boolean) => void;
+  install: (
+    resume: boolean,
+  ) => Promise<{ ok: boolean; error?: string | undefined }>;
   /** Ask with the normal install modal. */
   ask: () => void;
   /** The schedule changed: the windows repaint the update status. */
@@ -129,8 +133,29 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       retryDueAt = now().getTime() + BUSY_RETRY_MS;
       return wait(BUSY_RETRY_MS);
     }
+    if (!installable(scheduled)) return;
     save(null);
-    deps.install(scheduled.resume);
+    void deps.install(scheduled.resume).then((res) => {
+      if (res.ok) return;
+      console.error(
+        `[updates] la instalación programada falló: ${res.error ?? 'desconocido'}`,
+      );
+      deps.ask(); // the modal says what failed, and offers to retry
+    });
+  }
+
+  /**
+   * Whether the staged copy can actually be installed now (it is still the
+   * release, and fits the install folder). If not, the schedule is dropped:
+   * asking would start an assisted download of something else instead.
+   */
+  function installable(scheduled: ScheduledInstall): boolean {
+    if (deps.installable()) return true;
+    console.warn(
+      `[updates] v${scheduled.version} programada ya no se puede instalar`,
+    );
+    save(null);
+    return false;
   }
 
   function schedule(
@@ -172,6 +197,8 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       missedPending = true;
       return wait(BUSY_RETRY_MS);
     }
+    const scheduled = deps.store.getScheduledInstall();
+    if (scheduled && !installable(scheduled)) return;
     save(null);
     deps.ask();
   }
