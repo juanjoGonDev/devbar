@@ -192,6 +192,7 @@ jobs:
           tests/self-update-staging.test.ts
           tests/process-kill-group.test.ts
           tests/process-manager-stop.test.ts
+          tests/process-manager-windows-tree.test.ts
           tests/prescript-confirm-window.test.ts
           tests/main-confirm-queue.test.ts
           tests/main-startup.test.ts
