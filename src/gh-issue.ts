@@ -111,6 +111,8 @@ const CUT_NOTE =
   '\n\n_(Informe recortado por el límite de GitHub: el completo está en el portapapeles)_';
 /** Room under the limit for the note and any counting slack. */
 const BODY_MARGIN = 512;
+/** The longest body gh is handed as is (the review may edit it). */
+export const GH_BODY_MAX = GH_BODY_LIMIT - BODY_MARGIN;
 
 /**
  * True when gh is installed and its ACTIVE github.com account is logged in:
@@ -132,7 +134,7 @@ export async function ghReady(run: RunFile): Promise<boolean> {
 
 /** The body as is when it fits; otherwise its start, cut safely, plus a note. */
 export function fitIssueBody(body: string): string {
-  if (body.length <= GH_BODY_LIMIT - BODY_MARGIN) return body;
+  if (body.length <= GH_BODY_MAX) return body;
   let end = GH_BODY_LIMIT - BODY_MARGIN - CUT_NOTE.length;
   // A cut between the halves of a surrogate pair leaves a lone one.
   const code = body.charCodeAt(end - 1);

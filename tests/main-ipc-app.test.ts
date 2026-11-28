@@ -134,7 +134,12 @@ function harness(
       calls.push('copyReport');
       return Promise.resolve({ ok: true });
     },
-    reportPreview: () => ({ text: 'REPORT', errors: 2, warnings: 1 }),
+    reportPreview: () => ({
+      text: 'REPORT',
+      errors: 2,
+      warnings: 1,
+      ghBody: 'REPORT',
+    }),
     reportGhAvailable: () => Promise.resolve(true),
     setTimer: (fn) => timers.push(fn),
     newImportToken: () => 'tok',
@@ -231,6 +236,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         text: 'REPORT',
         errors: 2,
         warnings: 1,
+        ghBody: 'REPORT',
       });
       expect(h.calls).not.toContain('copyReport');
     });
@@ -270,7 +276,9 @@ describe('src/main/ipc/app-ipc.ts', () => {
           });
         },
       });
-      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+      expect(
+        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+      ).toEqual({
         ok: true,
         bodyIncluded: true,
         createdWithGh: true,
@@ -280,6 +288,27 @@ describe('src/main/ipc/app-ipc.ts', () => {
       await h.ipc.invoke('app:reportIssue', { viaGh: 'yes' });
       await h.ipc.invoke('app:reportIssue');
       expect(asked).toEqual([true, false, false]);
+    });
+
+    it('publishes with gh exactly the body the user reviewed, and nothing else', async () => {
+      const bodies: (string | undefined)[] = [];
+      const h = harness({
+        reportIssue: (_viaGh, body) => {
+          bodies.push(body);
+          return Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: true,
+          });
+        },
+      });
+      await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'Edited' });
+      expect(bodies).toEqual(['Edited']);
+      for (const body of [undefined, '', '   ', 42, 'x'.repeat(70_000)])
+        expect(
+          await h.ipc.invoke('app:reportIssue', { viaGh: true, body }),
+        ).toEqual({ ok: false, error: 'Texto del issue no válido' });
+      expect(bodies).toEqual(['Edited']);
     });
 
     it('still says gh created the issue when its page fails to open', async () => {
@@ -292,7 +321,9 @@ describe('src/main/ipc/app-ipc.ts', () => {
           }),
         openExternalAsync: () => Promise.reject(new Error('no browser')),
       });
-      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+      expect(
+        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+      ).toEqual({
         ok: false,
         copied: true,
         createdWithGh: true,
@@ -317,8 +348,11 @@ describe('src/main/ipc/app-ipc.ts', () => {
           });
         },
       });
-      const first = h.ipc.invoke('app:reportIssue', { viaGh: true });
-      const second = h.ipc.invoke('app:reportIssue', { viaGh: true });
+      const first = h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' });
+      const second = h.ipc.invoke('app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+      });
       finish();
       const expected = { ok: true, bodyIncluded: true, createdWithGh: true };
       await expect(first).resolves.toEqual(expected);
@@ -328,7 +362,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         h.calls.filter((c) => c === 'external:https://github.test/issues/7'),
       ).toHaveLength(1);
       // Once settled, a new report runs again.
-      void h.ipc.invoke('app:reportIssue', { viaGh: true });
+      void h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' });
       expect(runs).toBe(2);
     });
 
@@ -341,7 +375,9 @@ describe('src/main/ipc/app-ipc.ts', () => {
             ghUncertain: true,
           }),
       });
-      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+      expect(
+        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+      ).toEqual({
         ok: true,
         bodyIncluded: true,
         ghUncertain: true,
@@ -358,7 +394,9 @@ describe('src/main/ipc/app-ipc.ts', () => {
             ghFailed: true,
           }),
       });
-      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+      expect(
+        await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' }),
+      ).toEqual({
         ok: true,
         bodyIncluded: true,
         ghFailed: true,

@@ -1803,6 +1803,20 @@ dialog h2 {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* What gh will publish, for review (and editing) before it is sent. */
+.report-gh-review textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  resize: vertical;
+}
+.report-gh-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
 /* «¿Salir de DevBar?» (renderer/tray/quit-confirm.ts): the shared modal,
    sized for the tray popover instead of a settings window. */
 .modal.tray-quit-modal {

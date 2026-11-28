@@ -21,9 +21,10 @@ Todas las novedades relevantes de DevBar. El formato sigue
   también para una instalación pospuesta, y si lo desmarcas no se reanuda
   nada.
 - **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
-  GitHub instalada y con sesión iniciada, «Reportar un fallo» crea la
-  incidencia directamente con todo el informe (DevBar avisa antes, porque se
-  publica sin revisarla en el navegador). Sin `gh`, todo sigue como antes.
+  GitHub instalada y con sesión iniciada, «Reportar un fallo» te muestra
+  antes el texto exacto del informe que se publicará (puedes editarlo) y
+  solo «Publicar en GitHub» crea la incidencia con tu cuenta. Sin `gh`, todo
+  sigue como antes.
 - **La versión de DevBar en cada línea de log**, en los errores recientes del
   reporte y en los logs del instalador, para distinguir qué versión escribió
   cada cosa tras una actualización.

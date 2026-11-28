@@ -46,6 +46,7 @@ import {
   GH_ISSUES_URL,
   GhIssueUncertain,
   execFileRunner,
+  fitIssueBody,
   ghReady,
 } from '../gh-issue.js';
 import { countProblems } from '../report-problems.js';
@@ -367,6 +368,7 @@ export function createElectronHost(options: ElectronHostOptions) {
      */
     reportIssue: async (
       viaGh = false,
+      body?: string,
     ): Promise<{
       url: string;
       bodyIncluded: boolean;
@@ -394,7 +396,7 @@ export function createElectronHost(options: ElectronHostOptions) {
             removeDir: (dir) =>
               fs.rmSync(dir, { recursive: true, force: true }),
           },
-          { title: report.title, body: report.clipboardText },
+          { title: report.title, body: body ?? report.clipboardText },
         );
         return { url, bodyIncluded: true, createdWithGh: true };
       } catch (err) {
@@ -424,9 +426,20 @@ export function createElectronHost(options: ElectronHostOptions) {
     },
     /** What the report would carry, for the dialog to show before any
      *  action: the full clipboard text and how many problems it lists. */
-    reportPreview: (): { text: string; errors: number; warnings: number } => {
+    reportPreview: (): {
+      text: string;
+      errors: number;
+      warnings: number;
+      ghBody: string;
+    } => {
       const { clipboardText, errors, warnings } = buildReport();
-      return { text: clipboardText, errors, warnings };
+      return {
+        text: clipboardText,
+        errors,
+        warnings,
+        // What gh would publish: shown for review before anything is sent.
+        ghBody: fitIssueBody(clipboardText),
+      };
     },
     /** Process- and app-level events, for the crash hooks. */
     onProcess: (event: string, listener: (...args: never[]) => void): void => {

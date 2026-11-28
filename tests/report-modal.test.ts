@@ -18,6 +18,22 @@ async function openReport(): Promise<{
   return { win, dlg };
 }
 
+/** gh's way: the report shown for review, then «Publicar en GitHub». */
+async function publishWithGh(
+  win: RendererWindow,
+  dlg: HTMLDialogElement,
+): Promise<void> {
+  await win.settle('reportPreview', {
+    ok: true,
+    text: 'REPORT',
+    errors: 0,
+    warnings: 0,
+    ghBody: 'REPORT',
+  });
+  dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+  dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+}
+
 const summary = (dlg: HTMLDialogElement): string =>
   dlg.querySelector('[data-summary]')?.textContent ?? '';
 
@@ -132,10 +148,12 @@ describe('renderer/report-modal.ts', () => {
     expect(github?.textContent).toContain('Crear issue con gh');
     const note = opened.dlg.querySelector<HTMLElement>('[data-gh-note]');
     expect(note?.hidden).toBe(false);
-    expect(note?.textContent).toContain('directamente');
     expect(note?.textContent).toContain('tu cuenta');
-    github?.click();
-    expect(win.argsFor('reportIssue')).toEqual([[{ viaGh: true }]]);
+    expect(note?.textContent).toContain('revisar');
+    await publishWithGh(win, opened.dlg);
+    expect(win.argsFor('reportIssue')).toEqual([
+      [{ viaGh: true, body: 'REPORT' }],
+    ]);
     await win.settle('reportIssue', {
       ok: true,
       bodyIncluded: true,
@@ -146,12 +164,60 @@ describe('renderer/report-modal.ts', () => {
     ).toContain('Issue creado en GitHub');
   });
 
+  it('shows exactly what gh will publish, editable, and sends nothing until «Publicar»', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'FULL REPORT',
+      errors: 0,
+      warnings: 0,
+      ghBody: 'FITTED REPORT',
+    });
+    const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
+    expect(review?.hidden).toBe(true);
+    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    expect(review?.hidden).toBe(false);
+    const body =
+      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+    expect(body?.value).toBe('FITTED REPORT');
+    expect(win.callCount('reportIssue')).toBe(0);
+    // «Cancelar»: nothing sent, back to the dialog.
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.click();
+    expect(review?.hidden).toBe(true);
+    expect(win.callCount('reportIssue')).toBe(0);
+    // Edited, then published: that edited text is what gh gets.
+    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    if (body) body.value = 'FITTED REPORT, sin la línea privada';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    expect(win.argsFor('reportIssue')).toEqual([
+      [{ viaGh: true, body: 'FITTED REPORT, sin la línea privada' }],
+    ]);
+    expect(review?.hidden).toBe(true);
+  });
+
+  it('publishes nothing empty', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    const body =
+      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+    if (body) body.value = '   ';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    expect(win.callCount('reportIssue')).toBe(0);
+    expect(
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+    ).toContain('El issue no puede ir vacío');
+  });
+
   it('names the created issue and never publishes it twice', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    github?.click();
+    await publishWithGh(win, opened.dlg);
     await win.settle('reportIssue', {
       ok: false,
       copied: true,
@@ -172,7 +238,7 @@ describe('renderer/report-modal.ts', () => {
     win = opened.win;
     await win.settle('reportGhAvailable', true);
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    github?.click();
+    await publishWithGh(win, opened.dlg);
     opened.dlg.close();
     // Reopened while gh is still creating the issue: no second publication.
     document
@@ -202,7 +268,7 @@ describe('renderer/report-modal.ts', () => {
     win = opened.win;
     await win.settle('reportGhAvailable', true);
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    github?.click();
+    await publishWithGh(win, opened.dlg);
     opened.dlg.close();
     document
       .getElementById('report-issue')
@@ -226,7 +292,7 @@ describe('renderer/report-modal.ts', () => {
     win = opened.win;
     await win.settle('reportGhAvailable', true);
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    github?.click();
+    await publishWithGh(win, opened.dlg);
     await win.settle('reportIssue', {
       ok: true,
       bodyIncluded: true,
@@ -242,7 +308,7 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    await publishWithGh(win, opened.dlg);
     await win.settle('reportIssue', {
       ok: true,
       bodyIncluded: true,

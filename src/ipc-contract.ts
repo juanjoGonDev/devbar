@@ -410,7 +410,8 @@ export interface DevBarApi
   /** Copies the bug report to the clipboard and opens GitHub's new-issue
    *  form; bodyIncluded says whether the body rides in the URL or the
    *  user has to paste it. */
-  reportIssue(options?: { viaGh?: boolean }): Promise<{
+  /** With gh, `body` is the text the user reviewed: published as is. */
+  reportIssue(options?: { viaGh?: boolean; body?: string }): Promise<{
     ok: boolean;
     bodyIncluded?: boolean;
     /** `viaGh` worked: the issue exists (its page may have failed to
@@ -440,6 +441,8 @@ export interface DevBarApi
     text?: string;
     errors?: number;
     warnings?: number;
+    /** What gh would publish, for the review before it does. */
+    ghBody?: string;
     error?: string;
   }>;
   /**

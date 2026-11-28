@@ -43,7 +43,7 @@ function harness(
     appVersion: () => '1.2.0',
     appQuit: () => calls.push('quit'),
     copyReport: () => Promise.resolve({ ok: true }),
-    reportPreview: () => ({ text: '', errors: 0, warnings: 0 }),
+    reportPreview: () => ({ text: '', errors: 0, warnings: 0, ghBody: '' }),
     reportGhAvailable: () => Promise.resolve(false),
     reportIssue: () =>
       Promise.resolve({

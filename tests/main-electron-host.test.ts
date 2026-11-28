@@ -477,6 +477,8 @@ describe('src/main/electron-host.ts', () => {
       expect(preview.text).toContain('### Entorno');
       expect(preview.text).toContain('### Errores y avisos recientes');
       expect(preview).toMatchObject({ errors: 0, warnings: 0 });
+      // What gh would publish: the same report, fitted to GitHub's limit.
+      expect(preview.ghBody).toBe(preview.text);
     });
 
     it('copies the report before answering the issue URL to open', async () => {

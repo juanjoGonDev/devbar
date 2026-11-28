@@ -16,6 +16,7 @@ import type {
 import type { ImportPreview, UpdateStatus } from '../../ipc-contract.js';
 import type { ApplyUpdateResult } from '../assisted-update.js';
 import { applyConfigImport } from '../config-import.js';
+import { GH_BODY_MAX } from '../../gh-issue.js';
 
 /**
  * App-level entry points: updates, configuration export/import, the icon
@@ -110,7 +111,11 @@ export interface AppIpcDeps {
   openExternalAsync: (url: string) => Promise<unknown>;
   /** Builds the GitHub issue report, copies it to the clipboard and
    *  answers the URL to open (host-provided; see src/report-issue.ts). */
-  reportIssue: (viaGh: boolean) => Promise<{
+  /** `body`, with gh: the text the user reviewed, published as is. */
+  reportIssue: (
+    viaGh: boolean,
+    body?: string,
+  ) => Promise<{
     url: string;
     bodyIncluded: boolean;
     createdWithGh?: boolean;
@@ -120,7 +125,13 @@ export interface AppIpcDeps {
   }>;
   reportGhAvailable: () => Promise<boolean>;
   copyReport: () => Promise<{ ok: boolean; error?: string }>;
-  reportPreview: () => { text: string; errors: number; warnings: number };
+  reportPreview: () => {
+    text: string;
+    errors: number;
+    warnings: number;
+    /** What gh would publish: the report fitted to GitHub's limit. */
+    ghBody: string;
+  };
   setTimer?: (fn: () => void, ms: number) => unknown;
   newImportToken?: () => string;
 }
@@ -328,15 +339,19 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       options !== null &&
       (options as { viaGh?: unknown }).viaGh === true;
     if (!viaGh) return sendReport(false);
-    ghReport ??= sendReport(true).finally(() => {
+    // gh publishes only the body the user reviewed in the dialog.
+    const body = (options as { body?: unknown }).body;
+    if (typeof body !== 'string' || !body.trim() || body.length > GH_BODY_MAX)
+      return { ok: false, error: 'Texto del issue no válido' };
+    ghReport ??= sendReport(true, body).finally(() => {
       ghReport = null;
     });
     return ghReport;
   });
-  async function sendReport(viaGh: boolean) {
+  async function sendReport(viaGh: boolean, body?: string) {
     let report: Awaited<ReturnType<AppIpcDeps['reportIssue']>>;
     try {
-      report = await deps.reportIssue(viaGh);
+      report = await deps.reportIssue(viaGh, body);
     } catch (err) {
       return { ok: false, error: errorMessage(err) };
     }

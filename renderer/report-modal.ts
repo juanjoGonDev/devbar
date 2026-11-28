@@ -6,8 +6,8 @@ import { hydrateIcons, icon } from './icon.js';
  * report template is copied to the clipboard, then GitHub opens with the
  * form pre-filled when the URL budget allows it) and offers a copy-only
  * path for whoever prefers to paste the report themselves. With the gh CLI
- * installed and logged in, the GitHub button creates the issue itself —
- * published at once, which the dialog states before the click.
+ * installed and logged in, the GitHub button first shows the exact text gh
+ * will publish, editable; only «Publicar en GitHub» creates the issue.
  *
  * The dialog STAYS OPEN after either action: the status line under the
  * buttons is the feedback, and the user may want to copy again or go
@@ -45,14 +45,25 @@ function build(): HTMLDialogElement {
       </p>
       <p class="small" data-gh-note hidden>
         Tienes la CLI <code>gh</code> con la sesión iniciada: el issue se
-        creará directamente en GitHub con tu cuenta, sin revisarlo antes en
-        el navegador.
+        creará en GitHub con tu cuenta. Antes podrás revisar (y editar) el
+        texto exacto que se publicará.
       </p>
       <p class="small" data-summary></p>
       <details data-preview hidden>
         <summary class="small">Ver el informe</summary>
         <pre class="small report-preview"></pre>
       </details>
+      <div class="report-gh-review" data-gh-review hidden>
+        <p class="small">
+          Esto es exactamente lo que se publicará en GitHub con tu cuenta de
+          <code>gh</code>. Revísalo y edítalo si hace falta.
+        </p>
+        <textarea class="report-preview" data-gh-body rows="12" spellcheck="false" aria-label="Texto del issue"></textarea>
+        <div class="report-gh-actions">
+          <button type="button" class="small-btn" data-gh-cancel>Cancelar</button>
+          <button type="button" class="small-btn primary" data-gh-publish>Publicar en GitHub</button>
+        </div>
+      </div>
       <p class="muted small" data-status role="status"></p>
     </div>
     <div class="modal-actions">
@@ -93,6 +104,8 @@ function summaryText(errors: number, warnings: number): string {
 
 /** Each open asks again; only the newest answer may paint the dialog. */
 let previewGeneration = 0;
+/** What gh would publish, from the latest preview: the review starts here. */
+let ghBody = '';
 
 async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++previewGeneration;
@@ -108,6 +121,7 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
       summary.textContent = summaryText(res.errors ?? 0, res.warnings ?? 0);
     if (pre) pre.textContent = res.text ?? '';
     if (details) details.hidden = false;
+    ghBody = res.ghBody ?? res.text ?? '';
   } catch {
     // No preview is not a failure: the actions below still work.
   }
@@ -236,6 +250,18 @@ async function runAction(
   }
 }
 
+/** The review of what gh will publish: shown in place of nothing else. */
+function showReview(dlg: HTMLDialogElement, open: boolean): void {
+  const review = dlg.querySelector<HTMLElement>('[data-gh-review]');
+  if (review) review.hidden = !open;
+  if (!open) return;
+  const body = dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+  if (body) {
+    body.value = ghBody;
+    body.focus();
+  }
+}
+
 export function openReportModal(): void {
   // A fresh jsdom document (tests, or a re-created window) invalidates the
   // cached element: rebuild rather than resurrect a node from a dead tree.
@@ -252,6 +278,7 @@ export function openReportModal(): void {
   }
   const githubButton = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (githubButton) githubButton.disabled = publishing;
+  showReview(dlg, false);
   void loadPreview(dlg);
   void loadGhAvailability(dlg);
   if (!dlg.open) dlg.showModal();
@@ -261,11 +288,36 @@ export function openReportModal(): void {
   if (github)
     github.onclick = () => {
       if (issueCreated || publishing) return;
+      // gh publishes at once: the exact text is shown for review first.
+      if (viaGh) {
+        showReview(dlg, true);
+        return;
+      }
+      void runAction(
+        dlg,
+        () => window.api.reportIssue({ viaGh }),
+        (res) => githubOutcomeMessage(res),
+        'No se pudo preparar',
+      );
+    };
+  const cancel = dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]');
+  if (cancel) cancel.onclick = () => showReview(dlg, false);
+  const publish = dlg.querySelector<HTMLButtonElement>('[data-gh-publish]');
+  if (publish)
+    publish.onclick = () => {
+      if (issueCreated || publishing) return;
+      const body =
+        dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value ?? '';
+      if (!body.trim()) {
+        setStatus(dlg, { ok: false, message: 'El issue no puede ir vacío' });
+        return;
+      }
+      showReview(dlg, false);
       publishing = true;
       void runAction(
         dlg,
         () =>
-          window.api.reportIssue({ viaGh }).finally(() => {
+          window.api.reportIssue({ viaGh: true, body }).finally(() => {
             publishing = false;
           }),
         (res) => githubOutcomeMessage(res),
