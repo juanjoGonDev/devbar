@@ -16,7 +16,7 @@ import type {
 import type { ImportPreview, UpdateStatus } from '../../ipc-contract.js';
 import type { ApplyUpdateResult } from '../assisted-update.js';
 import { applyConfigImport } from '../config-import.js';
-import { GH_BODY_MAX } from '../../gh-issue.js';
+import { ghBodyError } from '../../gh-body.js';
 
 /**
  * App-level entry points: updates, configuration export/import, the icon
@@ -341,9 +341,9 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
     if (!viaGh) return sendReport(false);
     // gh publishes only the body the user reviewed in the dialog.
     const body = (options as { body?: unknown }).body;
-    if (typeof body !== 'string' || !body.trim() || body.length > GH_BODY_MAX)
-      return { ok: false, error: 'Texto del issue no válido' };
-    ghReport ??= sendReport(true, body).finally(() => {
+    const invalid = ghBodyError(body);
+    if (invalid !== null) return { ok: false, error: invalid };
+    ghReport ??= sendReport(true, String(body)).finally(() => {
       ghReport = null;
     });
     return ghReport;

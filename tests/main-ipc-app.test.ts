@@ -304,10 +304,16 @@ describe('src/main/ipc/app-ipc.ts', () => {
       });
       await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'Edited' });
       expect(bodies).toEqual(['Edited']);
-      for (const body of [undefined, '', '   ', 42, 'x'.repeat(70_000)])
+      for (const body of [undefined, '', '   ', 42])
         expect(
           await h.ipc.invoke('app:reportIssue', { viaGh: true, body }),
-        ).toEqual({ ok: false, error: 'Texto del issue no válido' });
+        ).toEqual({ ok: false, error: 'El texto está vacío' });
+      expect(
+        await h.ipc.invoke('app:reportIssue', {
+          viaGh: true,
+          body: 'x'.repeat(70_000),
+        }),
+      ).toEqual({ ok: false, error: 'El texto supera el límite de GitHub' });
       expect(bodies).toEqual(['Edited']);
     });
 

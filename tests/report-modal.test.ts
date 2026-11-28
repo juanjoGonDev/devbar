@@ -239,7 +239,58 @@ describe('renderer/report-modal.ts', () => {
     expect(win.callCount('reportIssue')).toBe(0);
     expect(
       opened.dlg.querySelector('[data-status]')?.textContent ?? '',
-    ).toContain('El issue no puede ir vacío');
+    ).toContain('El texto está vacío');
+  });
+
+  it('holds the review to what GitHub accepts, and says why', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    const body =
+      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+    expect(body?.maxLength).toBe(65_024);
+    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    if (body) body.value = 'x'.repeat(70_000); // pasted past the limit
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    expect(win.callCount('reportIssue')).toBe(0);
+    const status = (): string =>
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '';
+    expect(status()).toContain('El texto supera el límite de GitHub');
+    // Main judges it the same way, and the dialog says the same.
+    if (body) body.value = 'fits';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    await win.settle('reportIssue', {
+      ok: false,
+      error: 'El texto supera el límite de GitHub',
+    });
+    expect(status()).toContain('El texto supera el límite de GitHub');
+  });
+
+  it('keeps the edits across «Cancelar» and hands the focus back', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    const body =
+      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+    github?.click();
+    if (body) body.value = 'R, editado';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.click();
+    expect(document.activeElement).toBe(github);
+    github?.click();
+    expect(body?.value).toBe('R, editado');
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    await win.settle('reportIssue', {
+      ok: true,
+      bodyIncluded: true,
+      createdWithGh: true,
+    });
+    // Locked once the issue exists: the focus lands on «Volver».
+    expect(document.activeElement).toBe(
+      opened.dlg.querySelector('[data-back]'),
+    );
   });
 
   it('names the created issue and never publishes it twice', async () => {

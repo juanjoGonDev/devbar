@@ -1,5 +1,11 @@
 import { wireModal } from './modal.js';
 import { hydrateIcons, icon } from './icon.js';
+import {
+  GH_BODY_EMPTY,
+  GH_BODY_MAX,
+  GH_BODY_TOO_LONG,
+  ghBodyError,
+} from '../src/gh-body.js';
 
 /**
  * The «Reportar fallo» dialog: explains what is about to happen (the
@@ -58,7 +64,7 @@ function build(): HTMLDialogElement {
           Esto es exactamente lo que se publicará en GitHub con tu cuenta de
           <code>gh</code>. Revísalo y edítalo si hace falta.
         </p>
-        <textarea class="report-preview" data-gh-body rows="12" spellcheck="false" aria-label="Texto del issue"></textarea>
+        <textarea class="report-preview" data-gh-body rows="12" maxlength="${String(GH_BODY_MAX)}" spellcheck="false" aria-label="Texto del issue"></textarea>
         <div class="report-gh-actions">
           <button type="button" class="small-btn" data-gh-cancel>Cancelar</button>
           <button type="button" class="small-btn primary" data-gh-publish>Publicar en GitHub</button>
@@ -104,8 +110,6 @@ function summaryText(errors: number, warnings: number): string {
 
 /** Each open asks again; only the newest answer may paint the dialog. */
 let previewGeneration = 0;
-/** What gh would publish, from THIS open's preview: the review starts here. */
-let ghBody = '';
 /** This open's preview answered: until then the review has nothing to show. */
 let previewAnswered = false;
 /** This open learnt whether gh will be used. */
@@ -125,7 +129,10 @@ function lockGithub(dlg: HTMLDialogElement): void {
 
 async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++previewGeneration;
-  ghBody = '';
+  // What gh would publish, from THIS open's preview: the review starts
+  // there, and keeps the user's edits until the dialog is opened again.
+  const ghBody = dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+  if (ghBody) ghBody.value = '';
   previewAnswered = false;
   const summary = dlg.querySelector<HTMLElement>('[data-summary]');
   const details = dlg.querySelector<HTMLElement>('[data-preview]');
@@ -139,7 +146,7 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
       summary.textContent = summaryText(res.errors ?? 0, res.warnings ?? 0);
     if (pre) pre.textContent = res.text ?? '';
     if (details) details.hidden = false;
-    ghBody = res.ghBody ?? res.text ?? '';
+    if (ghBody) ghBody.value = res.ghBody ?? res.text ?? '';
   } catch {
     // No preview is not a failure: the actions below still work.
   } finally {
@@ -187,6 +194,7 @@ async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
  */
 function githubOutcomeMessage(res: {
   ok: boolean;
+  error?: string;
   bodyIncluded?: boolean;
   copied?: boolean;
   createdWithGh?: boolean;
@@ -223,7 +231,14 @@ function githubOutcomeMessage(res: {
         message:
           'Copiado al portapapeles — el navegador no se abrió; pégalo en GitHub',
       }
-    : { ok: false, message: 'No se pudo preparar' };
+    : {
+        ok: false,
+        // Main judged the reviewed text with the same rule as the dialog.
+        message:
+          res.error === GH_BODY_EMPTY || res.error === GH_BODY_TOO_LONG
+            ? res.error
+            : 'No se pudo preparar',
+      };
 }
 
 async function runAction(
@@ -240,6 +255,7 @@ async function runAction(
   }>,
   success: (res: {
     ok: boolean;
+    error?: string;
     bodyIncluded?: boolean;
     copied?: boolean;
     createdWithGh?: boolean;
@@ -269,16 +285,20 @@ async function runAction(
   }
 }
 
-/** The review of what gh will publish: shown in place of nothing else. */
+/**
+ * The review of what gh will publish. Closing it hands the focus back to
+ * the GitHub button, or to «Volver» while that one is locked.
+ */
 function showReview(dlg: HTMLDialogElement, open: boolean): void {
   const review = dlg.querySelector<HTMLElement>('[data-gh-review]');
   if (review) review.hidden = !open;
-  if (!open) return;
-  const body = dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-  if (body) {
-    body.value = ghBody;
-    body.focus();
-  }
+  if (open) dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.focus();
+}
+
+function focusGithub(dlg: HTMLDialogElement): void {
+  const github = dlg.querySelector<HTMLButtonElement>('[data-github]');
+  if (github && !github.disabled) github.focus();
+  else dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
 }
 
 export function openReportModal(): void {
@@ -319,15 +339,20 @@ export function openReportModal(): void {
       );
     };
   const cancel = dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]');
-  if (cancel) cancel.onclick = () => showReview(dlg, false);
+  if (cancel)
+    cancel.onclick = () => {
+      showReview(dlg, false);
+      focusGithub(dlg);
+    };
   const publish = dlg.querySelector<HTMLButtonElement>('[data-gh-publish]');
   if (publish)
     publish.onclick = () => {
       if (issueCreated || publishing) return;
       const body =
         dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value ?? '';
-      if (!body.trim()) {
-        setStatus(dlg, { ok: false, message: 'El issue no puede ir vacío' });
+      const invalid = ghBodyError(body);
+      if (invalid) {
+        setStatus(dlg, { ok: false, message: invalid });
         return;
       }
       showReview(dlg, false);
@@ -340,7 +365,7 @@ export function openReportModal(): void {
           }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
-      );
+      ).then(() => focusGithub(dlg));
     };
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)

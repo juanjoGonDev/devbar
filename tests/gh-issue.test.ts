@@ -3,12 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   createGhIssue,
   fitIssueBody,
-  GH_BODY_LIMIT,
   GhIssueUncertain,
   execFileRunner,
   ghReady,
   type GhDeps,
 } from '../src/gh-issue.js';
+import { GH_BODY_LIMIT } from '../src/gh-body.js';
 
 const CREATED = 'https://github.com/juanjoGonDev/devbar/issues/140';
 
