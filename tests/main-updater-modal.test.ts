@@ -267,6 +267,19 @@ describe('src/main/updater.ts — install modal', () => {
     log.mockRestore();
   });
 
+  it('answers busy to a second headless install instead of swapping twice', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.updater.canInstallStaged()).toBe(true));
+    const first = h.updater.installStagedHeadless();
+    const second = h.updater.installStagedHeadless();
+    await expect(first).resolves.toMatchObject({ ok: true });
+    await expect(second).resolves.toEqual({ ok: false, busy: true });
+    expect(h.calls.filter((c) => c === 'spawnSwap')).toHaveLength(1);
+    log.mockRestore();
+  });
+
   it('forgets a schedule once the install modal installs that update', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();

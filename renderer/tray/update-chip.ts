@@ -68,7 +68,7 @@ function scheduledContent(): { children: Node[]; title: string } | null {
     children: [
       stripIcon('clock', 'strip-muted'),
       stripSpan('strip-title', `Se instalará ${when}`),
-      stripTextButton('Instalar ahora', () => void installNow()),
+      stripTextButton('Instalar ahora', (button) => void installNow(button)),
       stripIconButton(
         'prestep-cancel',
         'x',
@@ -79,8 +79,13 @@ function scheduledContent(): { children: Node[]; title: string } | null {
   };
 }
 
-async function installNow(): Promise<void> {
-  const res = await window.api.installUpdateNow();
+/** Held disabled while the call runs: a second click must not swap twice. */
+async function installNow(button: HTMLButtonElement): Promise<void> {
+  if (button.disabled) return;
+  button.disabled = true;
+  const res = await window.api.installUpdateNow().finally(() => {
+    button.disabled = false;
+  });
   if (res && !res.ok && !res.busy)
     showToast(
       `No se pudo actualizar: ${typeof res.error === 'string' && res.error ? res.error : 'desconocido'}`,

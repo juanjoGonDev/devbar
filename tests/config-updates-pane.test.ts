@@ -148,6 +148,26 @@ describe('renderer/config/updates-pane.ts', () => {
       expect(win.callCount('cancelScheduledInstall')).toBe(1);
     });
 
+    it('installs once however often «Instalar ahora» is clicked meanwhile', async () => {
+      win = await openConfigWindow();
+      const today = new Date();
+      const at = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate(),
+        23,
+        0,
+      ).toISOString();
+      await win.settle('getUpdateStatus', {
+        ...staged('9.9.9'),
+        scheduledInstall: { version: '9.9.9', at, resume: true },
+      });
+      button('apply-update').click();
+      expect(button('apply-update').disabled).toBe(true);
+      button('apply-update').click();
+      expect(win.callCount('installUpdateNow')).toBe(1);
+    });
+
     it('names what its cancel button cancels', async () => {
       win = await openConfigWindow();
       const cancel = button('cancel-scheduled-install');

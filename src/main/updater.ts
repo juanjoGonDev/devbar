@@ -386,6 +386,8 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     // Headless (a phone, «Instalar ahora»): a postponed install's own
     // «Volver a iniciar…» choice still stands.
     installStagedHeadless: async (resume?: boolean) => {
+      // A swap already under way (a double click): never a second one.
+      if (isBusyPhase(phase.get())) return { ok: false, busy: true };
       const ready = swappable();
       if (!ready) return { ok: false, error: 'not_staged' };
       return installStagedUpdate(deps, phase, ready.staged, ready.target, {

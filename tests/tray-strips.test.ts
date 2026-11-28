@@ -272,6 +272,17 @@ describe('renderer/tray.ts status strips', () => {
         expect(stripText(strip())).toContain('Se instalará a las 22:00');
       });
 
+      it('runs «Instalar ahora» once while its first click is pending', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        const install =
+          strip().querySelector<HTMLButtonElement>('.strip-text-btn');
+        click(install ?? strip());
+        expect(install?.disabled).toBe(true);
+        click(install ?? strip());
+        expect(win.callCount('installUpdateNow')).toBe(1);
+      });
+
       it('gives way to a running update step', async () => {
         const win = await openTray();
         await win.push('onUpdateStatus', scheduled());

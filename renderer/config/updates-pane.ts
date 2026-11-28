@@ -97,6 +97,7 @@ export function wireUpdatesPane(
 
   if (els.applyBtn) {
     els.applyBtn.addEventListener('click', async () => {
+      if (els.applyBtn.disabled) return; // a second click while it runs
       els.applyBtn.disabled = true;
       let quitting = false;
       try {

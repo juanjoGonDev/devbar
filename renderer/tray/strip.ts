@@ -47,7 +47,7 @@ export function stripIconButton(
 
 export function stripTextButton(
   label: string,
-  onClick: () => void,
+  onClick: (button: HTMLButtonElement) => void,
 ): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -55,7 +55,7 @@ export function stripTextButton(
   btn.textContent = label;
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    onClick();
+    onClick(btn);
   });
   return btn;
 }
