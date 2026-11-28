@@ -501,7 +501,7 @@ describe('platform updaters — staging and swap launch', () => {
       expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
     });
 
-    it.each(['EPERM', 'EBUSY', 'EACCES'])(
+    it.each(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY', 'EEXIST'])(
       'stages into a fresh sibling dir when the staging dir is locked (%s)',
       (code) => {
         const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));

@@ -242,7 +242,10 @@ function clearStagingDir(destDir: string): string {
     return destDir;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code ?? '';
-    if (!['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw err;
+    // ENOTEMPTY / EEXIST: a file appeared or stayed mid-removal (another
+    // process writing into the dir) — the same «held» case.
+    if (!['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY', 'EEXIST'].includes(code))
+      throw err;
     const fallback = `${destDir}-${Date.now()}`;
     fs.mkdirSync(fallback, { recursive: true });
     return fallback;
