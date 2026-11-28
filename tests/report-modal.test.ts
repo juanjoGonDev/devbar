@@ -277,6 +277,30 @@ describe('renderer/report-modal.ts', () => {
     expect(status()).toContain('El texto supera el límite de GitHub');
   });
 
+  it('says the report is on its way and hands the focus to «Volver»', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await publishWithGh(win, opened.dlg);
+    const back = opened.dlg.querySelector<HTMLButtonElement>('[data-back]');
+    expect(
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+    ).toContain('Enviando el informe a GitHub…');
+    expect(back?.disabled).toBe(false);
+    expect(document.activeElement).toBe(back);
+  });
+
+  it('keeps the dialog open on a click outside while the review shows', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    opened.dlg.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    opened.dlg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(opened.dlg.open).toBe(true);
+  });
+
   it('closes only the review on Escape, keeping the edits', async () => {
     const opened = await openReport();
     win = opened.win;

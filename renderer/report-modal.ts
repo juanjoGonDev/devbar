@@ -25,6 +25,7 @@ let dialog: HTMLDialogElement | null = null;
 const GITHUB_LABEL = 'Reportar bug en GitHub';
 const GH_LABEL = 'Crear issue con gh';
 const GH_CHECKING = 'Comprobando gh…';
+const SENDING = 'Enviando el informe a GitHub…';
 
 /** Whether the open dialog announced gh: only then does the click use it. */
 let viaGh = false;
@@ -82,7 +83,11 @@ function build(): HTMLDialogElement {
     </div>`;
   hydrateIcons(next);
   document.body.appendChild(next);
-  wireModal(next);
+  // A stray click outside must not throw away the text under review.
+  wireModal(next, {
+    keepOpen: () =>
+      next.querySelector<HTMLElement>('[data-gh-review]')?.hidden === false,
+  });
   // Escape over the review closes the review alone, like «Cancelar».
   next.addEventListener('cancel', (event) => {
     if (next.querySelector<HTMLElement>('[data-gh-review]')?.hidden !== false)
@@ -285,8 +290,9 @@ async function runAction(
   }) => Outcome,
   failure: string,
 ): Promise<void> {
+  // «Volver» stays: closing never stops what is already on its way.
   const buttons = dlg.querySelectorAll<HTMLButtonElement>(
-    '.modal-actions button',
+    '.modal-actions button:not([data-back])',
   );
   buttons.forEach((b) => (b.disabled = true));
   try {
@@ -329,8 +335,7 @@ export function openReportModal(): void {
   dialog = dlg;
   // A report still being sent keeps the GitHub button locked (and says so);
   // one that finished leaves room for a new report.
-  if (publishing)
-    setStatus(dlg, { ok: false, message: 'Enviando el informe a GitHub…' });
+  if (publishing) setStatus(dlg, { ok: false, message: SENDING });
   else {
     setStatus(dlg, null);
     issueCreated = false;
@@ -377,6 +382,9 @@ export function openReportModal(): void {
       }
       showReview(dlg, false);
       publishing = true;
+      setStatus(dlg, { ok: false, message: SENDING });
+      // The GitHub button is locked meanwhile: «Volver» stays usable.
+      dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
       void runAction(
         dlg,
         () =>
@@ -385,7 +393,7 @@ export function openReportModal(): void {
           }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
-      ).then(() => focusGithub(dlg));
+      );
     };
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)

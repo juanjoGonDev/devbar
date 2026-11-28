@@ -195,6 +195,8 @@ describe('renderer/config/remote-unlink-dialog.ts', () => {
       win = await openWith([device()]);
       chooseUnlink();
 
+      // Pressed and released on the dialog itself: its backdrop.
+      dialog().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       click(dialog());
 
       expect(dialog().open).toBe(false);

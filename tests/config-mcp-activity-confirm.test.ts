@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { auditEntry, click, el, visible } from './helpers/mcp.js';
+import { auditEntry, click, clickOutside, el, visible } from './helpers/mcp.js';
 import {
   activityDialog,
   confirmDialog,
@@ -115,7 +115,7 @@ describe('renderer/config/mcp-activity-bulk.ts', () => {
     it.each([
       ['«Cancelar»', () => click(el('mcp-activity-dialog-cancel'))],
       ['Escape', () => activityDialog().dispatchEvent(new Event('cancel'))],
-      ['a click outside', () => click(activityDialog())],
+      ['a click outside', () => clickOutside(activityDialog())],
     ])('deletes nothing after %s', async (_label, cancel) => {
       win = await openActivity([CHANGE, READ]);
       await deleteAll(win);

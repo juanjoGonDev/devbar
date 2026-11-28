@@ -91,6 +91,12 @@ export function click(target: Element | null): void {
   target?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }
 
+/** A click on a dialog's backdrop: pressed and released on the dialog. */
+export function clickOutside(dialog: Element | null): void {
+  dialog?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+  click(dialog);
+}
+
 /** Picks a radio the way a click does: checked, then `change`. */
 export function pick(input: HTMLInputElement): void {
   input.checked = true;

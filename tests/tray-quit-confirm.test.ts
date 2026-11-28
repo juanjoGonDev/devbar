@@ -277,7 +277,9 @@ describe('renderer/tray/quit-confirm.ts', () => {
       await openTray();
       click(power());
 
-      // A click whose target is the dialog itself fell on the backdrop.
+      // A press and click whose target is the dialog itself fell on the
+      // backdrop.
+      dialog().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       click(dialog());
       await drain();
 
