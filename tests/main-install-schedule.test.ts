@@ -168,13 +168,36 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.calls).toContain('install');
     });
 
-    it('recomputes the timer from the wall clock on resume', () => {
+    it('recomputes the timer from the wall clock on a wake', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.setClock(at(28, 21, 30)); // slept through most of the wait
-      h.schedule.arm();
+      h.schedule.wake();
       expect(h.armed()).toHaveLength(1);
       expect(h.armed()[0]?.ms).toBe(30 * 60 * 1000);
+    });
+
+    it('asks on a wake even seconds after the time, never installing', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.setClock(new Date(at(28, 22).getTime() + 10_000));
+      h.schedule.wake();
+      expect(h.calls).toContain('ask');
+      expect(h.calls).not.toContain('install');
+      expect(h.armed()).toEqual([]);
+      expect(h.stored()).toBeNull();
+    });
+
+    it('asks on a wake during a busy retry instead of installing', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.busy = true;
+      h.fire(); // on time, but busy: retries in a minute
+      h.setClock(at(28, 23)); // the machine slept meanwhile
+      h.state.busy = false;
+      h.schedule.wake();
+      expect(h.calls).toContain('ask');
+      expect(h.calls).not.toContain('install');
     });
   });
 
@@ -189,6 +212,18 @@ describe('src/main/install-schedule.ts', () => {
       });
       expect(h.schedule.holds('1.3.0')).toBe(true);
       expect(h.armed()).toHaveLength(1);
+    });
+
+    it('is asked about at a launch even seconds after its time', () => {
+      const h = harness({
+        stored: {
+          version: '1.3.0',
+          at: new Date(at(28, 12).getTime() - 5_000).toISOString(),
+          resume: true,
+        },
+      });
+      expect(h.schedule.holds('1.3.0')).toBe(false);
+      expect(h.stored()).toBeNull();
     });
 
     it('is asked about when its time passed while DevBar was closed', () => {
@@ -221,7 +256,7 @@ describe('src/main/install-schedule.ts', () => {
     h.schedule.schedule('1.3.0', at(28, 22).getTime());
     h.schedule.stop();
     expect(h.armed()).toEqual([]);
-    h.schedule.arm();
+    h.schedule.wake();
     expect(h.armed()).toEqual([]);
     expect(h.stored()?.version).toBe('1.3.0');
   });

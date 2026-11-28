@@ -6,7 +6,8 @@ import type { ConfirmAnswer } from './confirm-queue.js';
  * is persisted (it survives a restart) and installs headlessly when its time
  * comes — unless that time went by while the machine slept or DevBar was
  * closed, however briefly: then the normal modal asks, never a restart out
- * of the blue. Only a timer's own few seconds of lateness count as on time.
+ * of the blue. Only the timer armed for that time may be a few seconds late
+ * (its own jitter); a wake or a launch after the time always asks.
  */
 
 export interface ScheduledInstall {
@@ -41,7 +42,7 @@ export interface InstallScheduleDeps {
   clearTimer?: (handle: unknown) => void;
 }
 
-/** A timer's own lateness; any later than this, the time was missed. */
+/** The armed timer's own lateness; any later than this, the time was missed. */
 const TIMER_JITTER_MS = 30 * 1000;
 /** How long a due install waits for an update step in flight to end. */
 const BUSY_RETRY_MS = 60 * 1000;
@@ -87,10 +88,14 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (!next) disarm();
     deps.changed();
   };
+  /** Only for the callback of the timer armed for this deadline. */
   const missed = (scheduled: ScheduledInstall): boolean =>
     !metOnTime && now().getTime() - Date.parse(scheduled.at) > TIMER_JITTER_MS;
+  /** For a wake or a launch: any time past the deadline went by unattended. */
+  const overdue = (scheduled: ScheduledInstall): boolean =>
+    now().getTime() > Date.parse(scheduled.at);
 
-  /** (Re)arm from the wall clock: after a resume, the old timer is stale. */
+  /** Arm the timer for the stored deadline, from the wall clock. */
   function arm(): void {
     if (stopped) return;
     const scheduled = deps.store.getScheduledInstall();
@@ -132,9 +137,27 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     return next;
   }
 
+  /**
+   * The machine woke up: the old timer slept with it, so it is recomputed —
+   * unless the deadline went by meanwhile, which is asked about, never
+   * installed (whatever a busy retry had recorded before the sleep).
+   */
+  function wake(): void {
+    if (stopped) return;
+    metOnTime = false;
+    const scheduled = deps.store.getScheduledInstall();
+    if (!scheduled || !overdue(scheduled)) return arm();
+    disarm();
+    const staged = deps.stagedVersion();
+    // Not on disk yet: its staging asks (`holds` sees the time passed).
+    if (staged === null) return;
+    save(null);
+    if (staged === scheduled.version) deps.ask();
+  }
+
   return {
     schedule,
-    arm,
+    wake,
     current: (): ScheduledInstall | null => deps.store.getScheduledInstall(),
     cancel: (): void => save(null),
     /** The app quits: drop the timer, keep the record for the next launch. */
@@ -162,7 +185,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     holds(version: string): boolean {
       const scheduled = deps.store.getScheduledInstall();
       if (!scheduled) return false;
-      if (scheduled.version !== version || missed(scheduled)) {
+      if (scheduled.version !== version || overdue(scheduled)) {
         save(null);
         return false;
       }

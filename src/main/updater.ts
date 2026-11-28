@@ -481,7 +481,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
 
     startCheckLoop: (onWake) => {
       stopper.startLoop(() => void updater.runUpdateCheck());
-      onWake(() => schedule.arm()); // a timer slept with the machine
+      onWake(() => schedule.wake()); // a timer slept with the machine
     },
     cancelScheduledInstall: () => schedule.cancel(),
     stop: () => {
