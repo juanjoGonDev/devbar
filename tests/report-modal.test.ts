@@ -186,6 +186,30 @@ describe('renderer/report-modal.ts', () => {
     expect(github?.disabled).toBe(false);
   });
 
+  it("keeps an older report's success out of a reopened dialog", async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    github?.click();
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(github?.disabled).toBe(true);
+    await win.settle('reportIssue', {
+      ok: true,
+      bodyIncluded: true,
+      createdWithGh: true,
+    });
+    // The reopened dialog is a new report: free to send, and not told
+    // about the earlier one as if it were its own.
+    expect(github?.disabled).toBe(false);
+    expect(
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+    ).not.toContain('Issue creado');
+  });
+
   it('says gh failed when the browser flow took over', async () => {
     const opened = await openReport();
     win = opened.win;
