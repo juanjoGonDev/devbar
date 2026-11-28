@@ -9,11 +9,11 @@ import { readLines } from './process/line-splitter.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
+  forceKillTrees,
   killGroup,
   releaseSoftKill,
   resolveSpawnEnv,
   serviceSpawnOptions,
-  settleTrees,
 } from './process/spawn.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
@@ -377,9 +377,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   /**
    * The last resort when the process is about to be terminated (Windows
-   * ending the session): synchronously, a short grace for the soft stop
-   * already sent, then the forced stop of the trees still there — waited
-   * for while its budget lasts, only dispatched after (see `settleTrees`).
+   * ending the session): every tree forced down at once, waited for while
+   * its budget lasts, only dispatched after (see `forceKillTrees`).
    */
   forceKillAll(): void {
     const children = [...this.states.values()].flatMap((state) =>
@@ -387,7 +386,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     );
     for (const child of children)
       if (isWin && child.pid != null) this.killRequested.add(child.pid);
-    settleTrees(children);
+    forceKillTrees(children);
   }
   /**
    * Stops every running service. A service whose stop FAILED (kill error or

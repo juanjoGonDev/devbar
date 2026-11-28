@@ -21,9 +21,10 @@ import { errorMessage } from './ipc-validators.js';
  *     window's 'query-session-end' / 'session-end' (Windows).
  *
  * A hard kill (SIGKILL, `taskkill` without /T) runs none of this, so its
- * services can outlive DevBar. A Windows session end is best effort too: the
- * forced stop is synchronous only within its budget, and Windows may end the
- * process before every service tree is gone.
+ * services can outlive DevBar. A Windows session end force-stops the
+ * services (no graceful stop), and is best effort too: the forced stop is
+ * synchronous only within its budget, and Windows may end the process
+ * before every service tree is gone.
  */
 
 type ShutdownPhase = 'idle' | 'cleaning' | 'done';
@@ -264,7 +265,8 @@ export function createShutdownController(
         return;
       }
       // A shutdown, reboot or logoff is not a deliberate «stop everything»:
-      // the services come back at the next launch, on every OS.
+      // the services come back, on every OS — if DevBar is launched again
+      // within the resume window (10 minutes); later, they stay stopped.
       if (pendingExitReason !== 'update') pendingExitReason = 'kill';
       if (!final) {
         scheduleQuitAfterCleanup();
@@ -274,11 +276,11 @@ export function createShutdownController(
       sessionEnded = true;
       // Windows ends the process once 'session-end' returns, so nothing
       // awaited is guaranteed to run. Starting the cleanup runs its
-      // synchronous part right here: the snapshot is written and every tree
-      // gets its soft stop (Ctrl+C, soft taskkill). Then, still synchronous,
-      // a short wait for them to go and a forced taskkill of the rest within
-      // a few seconds. Best effort: Windows may end DevBar before every tree
-      // is gone.
+      // synchronous part right here (the snapshot is written); then every
+      // tree is FORCE-stopped synchronously within a few seconds — a soft
+      // stop could not run meanwhile, so a Windows logoff or shutdown is not
+      // graceful (a quit or an update is). Best effort: Windows may end
+      // DevBar before every tree is gone.
       scheduleQuitAfterCleanup();
       if (phase !== 'done') deps.processManager.forceKillAll();
     },
