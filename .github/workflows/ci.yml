@@ -177,6 +177,27 @@ jobs:
         if: matrix.os == 'win'
         run: pnpm test tests/parse-command.test.ts
 
+      # The update, shutdown and session-resume paths differ per OS (bat vs
+      # shell scripts, taskkill vs signals, file locks), so their tests run
+      # on every runner, not only on the ubuntu `ci` job.
+      - name: Tests — updates, shutdown and session resume
+        run: >-
+          pnpm test
+          tests/session-resume.test.ts
+          tests/main-shutdown.test.ts
+          tests/main-install-schedule.test.ts
+          tests/main-updater.test.ts
+          tests/main-updater-modal.test.ts
+          tests/main-updater-linux.test.ts
+          tests/self-update-staging.test.ts
+          tests/process-kill-group.test.ts
+          tests/process-manager-stop.test.ts
+          tests/prescript-confirm-window.test.ts
+          tests/main-confirm-queue.test.ts
+          tests/main-running-set.test.ts
+          tests/main-startup.test.ts
+          tests/postpone-choices.test.ts
+
       - name: Build and verify macOS release
         if: matrix.os == 'macos'
         run: pnpm run release:mac
@@ -576,6 +597,7 @@ jobs:
             const fs = require('fs');
             fs.writeFileSync(process.env.DB_WORK + '/swap.bat', buildSwapBat({
               pid: $($old.Id),
+              version: process.env.VERSION,
               target: process.env.DB_TARGET,
               staged: process.env.DB_STAGED,
               markerPath: process.env.DB_MARKER,
