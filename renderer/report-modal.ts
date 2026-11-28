@@ -26,9 +26,6 @@ let issueCreated = false;
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
-/** Bumped on every open: an action finishing later belongs to an older
- *  report and leaves the reopened dialog's status alone. */
-let openGeneration = 0;
 
 function build(): HTMLDialogElement {
   const next = document.createElement('dialog');
@@ -213,16 +210,15 @@ async function runAction(
     '.modal-actions button',
   );
   buttons.forEach((b) => (b.disabled = true));
-  const generation = openGeneration;
-  const current = (): boolean => generation === openGeneration;
   try {
     const res = await action();
-    // Created, or maybe created: either way gh does not send it again.
-    if (current() && (res.createdWithGh || res.ghUncertain))
-      issueCreated = true;
-    setStatus(dlg, current() ? success(res) : null);
+    // Created, or maybe created: either way gh does not send it again —
+    // even when the dialog was closed and reopened meanwhile, which then
+    // shows the outcome.
+    if (res.createdWithGh || res.ghUncertain) issueCreated = true;
+    setStatus(dlg, success(res));
   } catch {
-    setStatus(dlg, current() ? { ok: false, message: failure } : null);
+    setStatus(dlg, { ok: false, message: failure });
   } finally {
     // The issue exists, or another is still being sent: no second one.
     buttons.forEach(
@@ -239,7 +235,6 @@ export function openReportModal(): void {
   if (dialog && !dialog.isConnected) dialog = null;
   const dlg = dialog ?? build();
   dialog = dlg;
-  openGeneration += 1;
   // A report still being sent keeps the GitHub button locked (and says so);
   // one that finished leaves room for a new report.
   if (publishing)

@@ -186,7 +186,7 @@ describe('renderer/report-modal.ts', () => {
     expect(github?.disabled).toBe(false);
   });
 
-  it("keeps an older report's success out of a reopened dialog", async () => {
+  it('tells a reopened dialog the issue was created, and keeps gh locked', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
@@ -202,12 +202,12 @@ describe('renderer/report-modal.ts', () => {
       bodyIncluded: true,
       createdWithGh: true,
     });
-    // The reopened dialog is a new report: free to send, and not told
-    // about the earlier one as if it were its own.
-    expect(github?.disabled).toBe(false);
+    // The issue exists whichever dialog asked: say so where the user looks,
+    // and send no second one.
+    expect(github?.disabled).toBe(true);
     expect(
       opened.dlg.querySelector('[data-status]')?.textContent ?? '',
-    ).not.toContain('Issue creado');
+    ).toContain('Issue creado');
   });
 
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {
