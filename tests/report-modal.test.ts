@@ -439,20 +439,27 @@ describe('renderer/report-modal.ts', () => {
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
     const status = (): string =>
       opened.dlg.querySelector('[data-status]')?.textContent ?? '';
-    await publishWithGh(win, opened.dlg);
+    const reopen = async (report: string): Promise<void> => {
+      opened.dlg.close();
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await win?.settleNewest('reportGhAvailable', true);
+      await win?.settleNewest('reportPreview', { ok: true, text: report });
+    };
+    await publishWithGh(win, opened.dlg); // the report was 'REPORT'
     await win.settle('reportIssue', { ok: true, ghUncertain: true });
-    opened.dlg.close();
-    document
-      .getElementById('report-issue')
-      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    await win.settleNewest('reportGhAvailable', true);
-    await win.settleNewest('reportPreview', { ok: true, text: 'R' });
+    await reopen('REPORT');
     expect(status()).toContain('Puede que el issue se haya creado');
     expect(github?.disabled).toBe(true);
-    // Copying the report starts a new one: gh may publish again.
+    // Copying the same report starts nothing new: gh stays locked.
     opened.dlg.querySelector<HTMLButtonElement>('[data-copy]')?.click();
     await win.settle('copyReport', { ok: true });
+    expect(github?.disabled).toBe(true);
+    // A reopen with a different report is a new one.
+    await reopen('REPORT, with a new error');
     expect(github?.disabled).toBe(false);
+    expect(status()).not.toContain('Puede que el issue');
   });
 
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {

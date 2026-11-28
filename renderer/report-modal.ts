@@ -33,6 +33,10 @@ let viaGh = false;
 let issueCreated = false;
 /** What the dialog said about that issue: a reopen says it again. */
 let createdOutcome: Outcome | null = null;
+/** The report text this open previewed, and the one that issue came from:
+ *  only a reopen with a different report may start a new issue. */
+let previewBody: string | null = null;
+let createdFrom: string | null = null;
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
@@ -147,6 +151,7 @@ function lockGithub(dlg: HTMLDialogElement): void {
 
 async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++previewGeneration;
+  previewBody = null;
   // What gh would publish, from THIS open's preview: the review starts
   // there, and keeps the user's edits until the dialog is opened again.
   const ghBody = dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
@@ -164,7 +169,13 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
       summary.textContent = summaryText(res.errors ?? 0, res.warnings ?? 0);
     if (pre) pre.textContent = res.text ?? '';
     if (details) details.hidden = false;
-    if (ghBody) ghBody.value = res.ghBody ?? res.text ?? '';
+    previewBody = res.ghBody ?? res.text ?? '';
+    if (ghBody) ghBody.value = previewBody;
+    if (issueCreated && !publishing && previewBody !== createdFrom) {
+      issueCreated = false; // a new report: gh may publish it
+      createdOutcome = null;
+      setStatus(dlg, null);
+    }
   } catch {
     // No preview is not a failure: the actions below still work.
   } finally {
@@ -307,6 +318,7 @@ async function runAction(
     if (res.createdWithGh || res.ghUncertain) {
       issueCreated = true;
       createdOutcome = outcome;
+      createdFrom = previewBody;
     }
     setStatus(dlg, outcome);
   } catch {
@@ -408,9 +420,6 @@ export function openReportModal(): void {
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)
     copy.onclick = () => {
-      // A new report starts: what gh did with the last one is history.
-      issueCreated = false;
-      createdOutcome = null;
       void runAction(
         dlg,
         () => window.api.copyReport(),
