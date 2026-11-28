@@ -200,11 +200,16 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     if (swappable()) void applyUpdateAndReport();
   }
 
-  /** Drop the other staged versions, never the one being unpacked now. */
+  /**
+   * Drop the other staged versions, never the one being unpacked now nor the
+   * dir the staged copy actually lives in (a sibling of its version dir when
+   * Windows held that one open).
+   */
   const pruneStagedUpdates = (keep: string): void =>
     pruneStagedVersions(deps.updaterFs, deps.updatesDir(), [
       keep,
       stagingVersion,
+      stagedUpdate ? path.basename(path.dirname(stagedUpdate.appPath)) : null,
     ]);
 
   /**

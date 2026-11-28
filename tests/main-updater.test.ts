@@ -289,6 +289,31 @@ describe('src/main/updater.ts', () => {
       log.mockRestore();
     });
 
+    it('keeps the dir a locked staging fell back to out of the prune', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const h = harness({
+        stageDownloadedArtifact: (input) => {
+          // The version dir was held open, so the copy went to a sibling.
+          const fallback = `${input.destDir}-1700000000000`;
+          h.dirs.set(updatesDir, [
+            ...(h.dirs.get(updatesDir) ?? []),
+            path.basename(input.destDir),
+            path.basename(fallback),
+          ]);
+          return Promise.resolve({
+            version: input.version,
+            appPath: path.join(fallback, 'DevBar-setup.exe'),
+          });
+        },
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() =>
+        expect(h.removed).toContain(path.join(updatesDir, '1.2.0')),
+      );
+      expect(h.dirs.get(updatesDir)).toContain('1.3.0-1700000000000');
+      log.mockRestore();
+    });
+
     it('survives an unreadable updates directory while pruning', () => {
       const warn = vi
         .spyOn(console, 'warn')

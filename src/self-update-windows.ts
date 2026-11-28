@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -217,11 +218,58 @@ export function stageWindowsArtifact({
   // Both the NSIS installer and the portable app are PE executables.
   if (!looksLikeWindowsExe(filePath))
     throw new Error('la descarga no parece un ejecutable de Windows válido');
-  fs.rmSync(destDir, { recursive: true, force: true });
-  fs.mkdirSync(destDir, { recursive: true });
-  const staged = path.join(destDir, fileName);
+  const existing = path.join(destDir, fileName);
+  // Every launch downloads the pending release again: the copy a previous
+  // launch staged is reused as is, never deleted from under whatever (an
+  // installer that ran, an antivirus scan) may still hold that dir.
+  if (sameBytes(existing, filePath)) return existing;
+  const dir = clearStagingDir(destDir);
+  const staged = path.join(dir, fileName);
   fs.copyFileSync(filePath, staged);
   return staged;
+}
+
+/**
+ * Empty `destDir` for a new copy. When Windows refuses (the dir or a file in
+ * it is still held open), stage into a fresh sibling instead of failing the
+ * update: the caller swaps from, and keeps from pruning, the path returned.
+ */
+function clearStagingDir(destDir: string): string {
+  try {
+    fs.rmSync(destDir, { recursive: true, force: true });
+    fs.mkdirSync(destDir, { recursive: true });
+    return destDir;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? '';
+    if (!['EPERM', 'EBUSY', 'EACCES'].includes(code)) throw err;
+    const fallback = `${destDir}-${Date.now()}`;
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+/** True when both files exist with the same size and SHA-256. */
+function sameBytes(a: string, b: string): boolean {
+  try {
+    if (fs.statSync(a).size !== fs.statSync(b).size) return false;
+  } catch {
+    return false;
+  }
+  return sha256File(a) === sha256File(b);
+}
+
+function sha256File(filePath: string): string {
+  const hash = createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const chunk = Buffer.alloc(1024 * 1024);
+    let read: number;
+    while ((read = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0)
+      hash.update(chunk.subarray(0, read));
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
 }
 
 const BAT_ENV_CLEAR_LINES = [

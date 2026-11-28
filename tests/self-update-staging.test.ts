@@ -442,6 +442,76 @@ describe('platform updaters — staging and swap launch', () => {
       expect(fs.existsSync(stale)).toBe(false);
     });
 
+    it('reuses an identical copy already staged without clearing the dir', () => {
+      const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
+      const destDir = path.join(tempDir(), 'stage', '1.2.3');
+      fs.mkdirSync(destDir, { recursive: true });
+      fs.copyFileSync(source, path.join(destDir, 'DevBar-setup.exe'));
+      // A previous installer run may still hold files here: nothing is removed.
+      const held = path.join(destDir, 'held-by-installer.log');
+      fs.writeFileSync(held, 'locked');
+      const rm = vi.spyOn(fs, 'rmSync');
+      const staged = stageWindowsArtifact({
+        filePath: source,
+        destDir,
+        fileName: 'DevBar-setup.exe',
+      });
+      expect(staged).toBe(path.join(destDir, 'DevBar-setup.exe'));
+      expect(rm).not.toHaveBeenCalled();
+      expect(fs.existsSync(held)).toBe(true);
+      rm.mockRestore();
+    });
+
+    it('replaces a staged copy whose bytes differ from the download', () => {
+      const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
+      const destDir = path.join(tempDir(), 'stage', '1.2.3');
+      fs.mkdirSync(destDir, { recursive: true });
+      fs.writeFileSync(path.join(destDir, 'DevBar-setup.exe'), 'MZ older');
+      const staged = stageWindowsArtifact({
+        filePath: source,
+        destDir,
+        fileName: 'DevBar-setup.exe',
+      });
+      expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
+    });
+
+    it.each(['EPERM', 'EBUSY', 'EACCES'])(
+      'stages into a fresh sibling dir when the staging dir is locked (%s)',
+      (code) => {
+        const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
+        const destDir = path.join(tempDir(), 'stage', '1.2.3');
+        const rm = vi.spyOn(fs, 'rmSync').mockImplementation(() => {
+          throw Object.assign(new Error(`${code}, locked`), { code });
+        });
+        const staged = stageWindowsArtifact({
+          filePath: source,
+          destDir,
+          fileName: 'DevBar-setup.exe',
+        });
+        rm.mockRestore();
+        const stagedDir = path.dirname(staged);
+        expect(stagedDir).not.toBe(destDir);
+        expect(path.dirname(stagedDir)).toBe(path.dirname(destDir));
+        expect(path.basename(stagedDir).startsWith('1.2.3-')).toBe(true);
+        expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
+      },
+    );
+
+    it('still fails when the staging dir cannot be cleared for another reason', () => {
+      const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
+      const rm = vi.spyOn(fs, 'rmSync').mockImplementation(() => {
+        throw Object.assign(new Error('ENOSPC, disk full'), { code: 'ENOSPC' });
+      });
+      expect(() =>
+        stageWindowsArtifact({
+          filePath: source,
+          destDir: path.join(tempDir(), 'stage', '1.2.3'),
+          fileName: 'DevBar-setup.exe',
+        }),
+      ).toThrow('ENOSPC');
+      rm.mockRestore();
+    });
+
     it('refuses a download that is not a Windows executable', () => {
       const source = path.join(tempDir(), 'download.bin');
       fs.writeFileSync(source, 'this is an HTML error page, not an exe');
