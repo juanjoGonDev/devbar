@@ -28,6 +28,13 @@ Todas las novedades relevantes de DevBar. El formato sigue
   reporte y en los logs del instalador, para distinguir qué versión escribió
   cada cosa tras una actualización.
 
+### Cambiado
+
+- **El proyecto usa pnpm 12.** Su configuración (versiones exactas, espera de
+  3 días antes de instalar una versión nueva, parches de seguridad de
+  dependencias) pasa a `pnpm-workspace.yaml`, que es donde pnpm la lee desde la
+  versión 11. En la app no cambia nada; para compilar DevBar hace falta pnpm 12.
+
 ### Corregido
 
 - **Una actualización en Windows ya no falla con «EPERM» al prepararse**
