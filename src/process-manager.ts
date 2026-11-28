@@ -433,10 +433,12 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         // while the child is still alive, so its later exit may run
         // against a replaced state and never delete it — a stale entry
         // could then match a reused pid.
+        // Its Ctrl+C helper is done; descendants that outlived it are not:
+        // the stop settles once they are reaped too.
+        let reaped = Promise.resolve();
         if (child.pid != null) {
           this.killRequested.delete(child.pid);
-          // Its Ctrl+C helper is done; descendants that outlived it are not.
-          releaseSoftKill(child.pid);
+          reaped = releaseSoftKill(child.pid);
         }
         for (const timer of timers) clearTimeout(timer);
         if (!ok) {
@@ -445,11 +447,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
           // a later start() cannot launch a duplicate on the same port —
           // the exit handler settles it to stopped when it actually dies.
           if (error) this.setState(id, { lastError: error });
-          resolve({ ok: false, error });
+          void reaped.then(() => resolve({ ok: false, error }));
           return;
         }
         this.setState(id, { status: 'stopped', child: null });
-        resolve({ ok: true });
+        void reaped.then(() => resolve({ ok: true }));
       };
       timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), 5000));
       timers.add(

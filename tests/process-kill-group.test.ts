@@ -282,10 +282,10 @@ describe('src/process/spawn.ts — killGroup', () => {
       const helper = mocks.helpers.find((h) => h.file === POWERSHELL);
       // Below stop()'s 5 s escalation: it never outlives the forced kill.
       expect(helper?.timeout).toBeLessThan(5_000);
-      spawnModule.releaseSoftKill(4242);
+      void spawnModule.releaseSoftKill(4242);
       expect(helper?.killed).toBe(true);
       // Released once: a second call is a no-op.
-      expect(() => spawnModule.releaseSoftKill(4242)).not.toThrow();
+      await expect(spawnModule.releaseSoftKill(4242)).resolves.toBeUndefined();
     });
 
     it('ends the service stdin with the soft stop, answering a batch prompt', async () => {

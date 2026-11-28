@@ -403,15 +403,28 @@ const CTRL_C_HELPER_TIMEOUT_MS = 4_000;
 const softKillHelpers = new Map<number, { kill: () => boolean }>();
 
 /**
+ * How long a stop waits for its reap: stop()'s 6.5 s give-up plus this stays
+ * within the shutdown's 8 s `stopAllDeadlineMs`.
+ */
+const REAP_BUDGET_MS = 1_500;
+
+/**
  * The stop of `pid` settled: a Ctrl+C helper still running (PowerShell is
  * slow to start) has nothing left to do, and must not outlive it; nor must
- * a descendant that outlived the root (see `reapTree`).
+ * a descendant that outlived the root (see `reapTree`). Resolves once the
+ * reap is dispatched, or after `REAP_BUDGET_MS` at most.
  */
-export function releaseSoftKill(pid: number): void {
+export function releaseSoftKill(pid: number): Promise<void> {
   softKillHelpers.get(pid)?.kill();
   softKillHelpers.delete(pid);
   // Descendants that ignored the Ctrl+C would keep the service's port.
-  void reapTree(pid);
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    reapTree(pid),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, REAP_BUDGET_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /**
