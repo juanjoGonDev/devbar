@@ -71,6 +71,8 @@ export interface WorkflowRunner {
   runState(workflowId: string): WorkflowRunState | null;
   isRunning(workflowId: string): boolean;
   anyRunning(): boolean;
+  /** The workflow's name, or null when it no longer exists. */
+  workflowName(workflowId: string): string | null;
   cancelAll(): void;
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
@@ -171,6 +173,8 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     runState: (id) => runners.get(id)?.getSnapshot() ?? null,
     isRunning: (id) => runners.get(id)?.isRunning() ?? false,
     anyRunning: () => [...runners.values()].some((r) => r.isRunning()),
+    workflowName: (id) =>
+      deps.configStore.listWorkflows().find((w) => w.id === id)?.name ?? null,
     cancelAll: () => {
       for (const runner of runners.values())
         if (runner.isRunning()) runner.cancel();

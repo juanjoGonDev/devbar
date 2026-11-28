@@ -285,7 +285,10 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
   }
 
   /** How much «Volver a iniciar…» would bring back, when it is known. */
-  function resumeCounts(): Pick<PrescriptConfirmContext, 'resumeCounts'> {
+  function resumeCounts(): Pick<
+    PrescriptConfirmContext,
+    'resumeCounts' | 'resumeNames'
+  > {
     const running = deps.running?.();
     if (!running) return {};
     return {
@@ -294,6 +297,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
         actions: running.actions.length,
         workflows: running.workflows.length,
       },
+      ...(running.labels ? { resumeNames: running.labels } : {}),
     };
   }
 

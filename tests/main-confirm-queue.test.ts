@@ -46,6 +46,7 @@ function harness(openFailure: Error | null = null) {
       services: ['cmd:g1:web', 'cmd:g1:api'],
       actions: [],
       workflows: ['wf1'],
+      labels: ['Deploy'],
     }),
   });
   return { queue, windows, timers, clock };
@@ -234,6 +235,7 @@ describe('src/main/confirm-queue.ts', () => {
         cancelLabel: 'Ahora no',
         postpone: true,
         resumeCounts: { services: 2, actions: 0, workflows: 1 },
+        resumeNames: ['Deploy'],
         clickToConfirm: true,
       });
       expect(timers).toHaveLength(0);

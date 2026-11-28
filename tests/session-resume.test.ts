@@ -670,19 +670,24 @@ describe('runningSet', () => {
       runningSet(
         {
           runningCommandIds: () => ['cmd:g1:web'],
-          runningActionIds: () => ['act:g1:build'],
+          runningActionIds: () => ['act:g1:build', 'act:g1:gone'],
+          resolveTarget: (id) =>
+            id === 'act:g1:build' ? { target: { name: 'Build' } } : null,
         },
         {
           runStates: () => [
             { workflowId: 'wf1', status: 'running' },
             { workflowId: 'wf2', status: 'success' },
           ],
+          workflowName: (id) => (id === 'wf1' ? 'Deploy' : null),
         },
       ),
     ).toEqual({
       services: ['cmd:g1:web'],
-      actions: ['act:g1:build'],
+      actions: ['act:g1:build', 'act:g1:gone'],
       workflows: ['wf1'],
+      // For the install dialog: what each re-run is called, when known.
+      labels: ['Build', 'Deploy'],
     });
   });
 });

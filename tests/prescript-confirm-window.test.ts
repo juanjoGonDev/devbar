@@ -164,6 +164,7 @@ describe('renderer/prescript-confirm.ts', () => {
           cancelLabel: 'Ahora no',
           postpone: true,
           resumeCounts: { services: 3, actions: 0, workflows: 1 },
+          resumeNames: ['Deploy'],
           clickToConfirm: true,
         }),
       );
@@ -308,15 +309,28 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(byId('pc-resume').textContent).toContain(
         'Volver a iniciar lo que esté en marcha',
       );
-      expect(byId('pc-resume-hint').textContent).toBe(
-        '3 servicios, 1 workflow',
-      );
+      expect(byId('pc-resume-hint').textContent).toBe('3 servicios, «Deploy»');
       byId('pc-btn-confirm').dispatchEvent(
         new MouseEvent('click', { bubbles: true, detail: 1 }),
       );
       expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
         ['t1', 'confirm', { resume: true }],
       ]);
+    });
+
+    it('names at most three re-runs, saying how many more', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({
+          postpone: true,
+          resumeCounts: { services: 0, actions: 3, workflows: 2 },
+          resumeNames: ['Build', 'Lint', 'Test', 'Deploy', 'Seed'],
+        }),
+      );
+      expect(byId('pc-resume-hint').textContent).toBe(
+        '«Build», «Lint», «Test» y 2 más',
+      );
     });
 
     it('sends the unchecked choice with a postponed install too', async () => {

@@ -47,19 +47,30 @@ function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
 const plural = (n: number, one: string, many: string): string =>
   `${String(n)} ${n === 1 ? one : many}`;
 
-/** «3 servicios, 1 workflow»: what «Volver a iniciar…» brings back. */
-function resumeHint(counts: {
-  services: number;
-  actions: number;
-  workflows: number;
-}): string {
-  return [
-    counts.services ? plural(counts.services, 'servicio', 'servicios') : '',
-    counts.actions ? plural(counts.actions, 'acción', 'acciones') : '',
-    counts.workflows ? plural(counts.workflows, 'workflow', 'workflows') : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
+/** How many re-run names the hint lists before «y N más». */
+const MAX_NAMES = 3;
+
+/**
+ * «3 servicios, «Build», «Deploy»»: what «Volver a iniciar…» brings back —
+ * the services counted, the actions and workflows by name when known.
+ */
+function resumeHint(
+  counts: { services: number; actions: number; workflows: number },
+  names: readonly string[] | undefined,
+): string {
+  const parts = counts.services
+    ? [plural(counts.services, 'servicio', 'servicios')]
+    : [];
+  if (names) {
+    parts.push(...names.slice(0, MAX_NAMES).map((name) => `«${name}»`));
+    const rest = names.length - MAX_NAMES;
+    const listed = parts.join(', ');
+    return rest > 0 ? `${listed} y ${String(rest)} más` : listed;
+  }
+  if (counts.actions) parts.push(plural(counts.actions, 'acción', 'acciones'));
+  if (counts.workflows)
+    parts.push(plural(counts.workflows, 'workflow', 'workflows'));
+  return parts.join(', ');
 }
 async function init(): Promise<void> {
   if (!token) {
@@ -101,7 +112,7 @@ async function init(): Promise<void> {
   installsUpdate = context.postpone === true;
   byId('pc-resume', HTMLElement).hidden = !installsUpdate;
   byId('pc-resume-hint', HTMLElement).textContent = context.resumeCounts
-    ? resumeHint(context.resumeCounts)
+    ? resumeHint(context.resumeCounts, context.resumeNames)
     : '';
   if (context.secs != null) {
     const button = byId(

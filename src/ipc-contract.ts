@@ -160,6 +160,8 @@ export interface PrescriptConfirmContext {
   /** An update install: how many services, actions and workflow runs
    *  «Volver a iniciar lo que esté en marcha» would bring back. */
   resumeCounts?: { services: number; actions: number; workflows: number };
+  /** The names of those actions and workflows, for the same hint. */
+  resumeNames?: string[];
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;

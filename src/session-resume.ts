@@ -51,6 +51,9 @@ export interface RunningSet {
   services: string[];
   actions: string[];
   workflows: string[];
+  /** What the actions and workflows are called, for the install dialog's
+   *  hint (never persisted). */
+  labels?: string[];
 }
 
 /** What an id in the snapshot stands for, for the launch-time gate. */
@@ -392,17 +395,26 @@ export function runningSet(
   processManager: {
     runningCommandIds: () => string[];
     runningActionIds: () => string[];
+    resolveTarget: (id: string) => { target: { name: string } } | null;
   },
   workflowRunner: {
     runStates: () => ReadonlyArray<{ workflowId: string; status: string }>;
+    workflowName: (id: string) => string | null;
   },
 ): RunningSet {
+  const actions = processManager.runningActionIds();
+  const workflows = workflowRunner
+    .runStates()
+    .filter((run) => run.status === 'running')
+    .map((run) => run.workflowId);
+  const labels = [
+    ...actions.map((id) => processManager.resolveTarget(id)?.target.name),
+    ...workflows.map((id) => workflowRunner.workflowName(id)),
+  ].filter((name): name is string => typeof name === 'string' && name !== '');
   return {
     services: processManager.runningCommandIds(),
-    actions: processManager.runningActionIds(),
-    workflows: workflowRunner
-      .runStates()
-      .filter((run) => run.status === 'running')
-      .map((run) => run.workflowId),
+    actions,
+    workflows,
+    labels,
   };
 }

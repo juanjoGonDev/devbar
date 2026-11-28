@@ -126,6 +126,13 @@ function setup(workflows: Workflow[]) {
 }
 
 describe('src/workflow-runner.ts', () => {
+  it('names a workflow, or nothing for one that no longer exists', () => {
+    const w = workflow('w1', 'A');
+    const { runner } = setup([w]);
+    expect(runner.workflowName('w1')).toBe(w.name);
+    expect(runner.workflowName('gone')).toBeNull();
+  });
+
   it('runs two workflows at the same time', async () => {
     const { pm, runner, finish } = setup([
       workflow('w1', 'A'),
