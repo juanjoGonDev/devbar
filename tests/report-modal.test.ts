@@ -121,8 +121,12 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    const status = (): string =>
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '';
     expect(github?.disabled).toBe(true);
+    expect(status()).toBe('Comprobando gh…'); // why the button waits
     await win.settle('reportGhAvailable', true);
+    expect(status()).toBe('');
     expect(github?.textContent).toContain('Crear issue con gh');
     // …and, for gh, until this open's text to review is in.
     expect(github?.disabled).toBe(true);

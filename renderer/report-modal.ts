@@ -24,6 +24,7 @@ let dialog: HTMLDialogElement | null = null;
 
 const GITHUB_LABEL = 'Reportar bug en GitHub';
 const GH_LABEL = 'Crear issue con gh';
+const GH_CHECKING = 'Comprobando gh…';
 
 /** Whether the open dialog announced gh: only then does the click use it. */
 let viaGh = false;
@@ -173,6 +174,9 @@ async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++ghGeneration;
   showGitHubPath(dlg, false);
   ghAnswered = false;
+  // Says why the GitHub button waits, unless a report in flight says more.
+  const status = dlg.querySelector<HTMLElement>('[data-status]');
+  if (!publishing) setStatus(dlg, { ok: false, message: GH_CHECKING });
   try {
     const gh = await window.api.reportGhAvailable();
     if (generation === ghGeneration) showGitHubPath(dlg, gh);
@@ -182,6 +186,7 @@ async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
     if (generation === ghGeneration) {
       ghAnswered = true;
       lockGithub(dlg);
+      if (status?.textContent === GH_CHECKING) setStatus(dlg, null);
     }
   }
 }
