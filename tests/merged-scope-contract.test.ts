@@ -51,18 +51,20 @@ describe('both sides of a merged view share one membership rule', () => {
 });
 
 describe('boot auto-start adopts an in-flight run without a window', () => {
-  it('captures current() before awaiting run(), not after', () => {
+  it('captures current() before starting run(), and before awaiting it', () => {
     // Reading `current()` after the await loses a run that finished in
-    // between, leaving the synthetic `already_running` result. No behavioural
-    // test can pin that window shut, so this asserts the ORDER in the source.
+    // between, leaving the synthetic `already_running` result; reading it
+    // after `run()` answers the fresh run instead of the one to adopt. No
+    // behavioural test can pin those windows shut, so this asserts the
+    // ORDER in the source.
     const bootSource = read('src/main/startup.ts');
     const call = bootSource.indexOf(
       "const attempt = workflowRunner.run(workflow.id, 'startup')",
     );
     const capture = bootSource.indexOf('workflowRunner.current(workflow.id)');
     const awaitAttempt = bootSource.indexOf('await attempt');
-    expect(call).toBeGreaterThan(-1);
-    expect(capture).toBeGreaterThan(call);
-    expect(awaitAttempt).toBeGreaterThan(capture);
+    expect(capture).toBeGreaterThan(-1);
+    expect(call).toBeGreaterThan(capture);
+    expect(awaitAttempt).toBeGreaterThan(call);
   });
 });
