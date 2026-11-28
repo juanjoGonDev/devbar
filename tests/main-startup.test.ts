@@ -438,6 +438,46 @@ describe('src/main/startup.ts', () => {
       expect(h.toasts).toHaveLength(1);
     });
 
+    it('counts the blocks a resumed run finished before the boot release existed', async () => {
+      let finish = (): void => undefined;
+      const inFlight = new Promise<RunResult>((resolve) => {
+        finish = () => resolve({ ok: true, runId: 1 });
+      });
+      const h = harness({
+        workflowRunner: {
+          run: () => Promise.resolve({ ok: false, error: 'already_running' }),
+          current: () => inFlight,
+        },
+      });
+      h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
+      h.setSteps([step('s1', 'g1', 'vpn')]);
+      // The resumed run's block ends inside the 300 ms before boot work.
+      h.startup.onWorkflowBlockComplete({
+        workflowId: 'w-start',
+        blockId: 's1',
+      });
+      const boot = h.startup.autoStartAllMarkedCommands();
+      await Promise.resolve();
+      expect(h.started).toEqual(['cmd:g1:web']);
+      finish();
+      await boot;
+      expect(h.started).toEqual(['cmd:g1:web']);
+    });
+
+    it('ignores early completions when no run is left to adopt', async () => {
+      const h = harness();
+      h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
+      h.setSteps([step('s1', 'g1', 'vpn')]);
+      h.startup.onWorkflowBlockComplete({
+        workflowId: 'w-start',
+        blockId: 's1',
+      });
+      const boot = h.startup.autoStartAllMarkedCommands();
+      await Promise.resolve();
+      expect(h.started).toEqual([]);
+      await boot;
+    });
+
     it('adopts the result of a manual run that was already in flight', async () => {
       const h = harness({
         workflowRunner: {

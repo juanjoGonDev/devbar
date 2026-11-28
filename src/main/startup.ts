@@ -93,6 +93,23 @@ export function createStartup(deps: StartupDeps): Startup {
     started: Set<string>;
   } | null = null;
 
+  /** Block completions seen before the boot auto-start, per workflow. */
+  const earlyCompleted = new Map<string, Set<string>>();
+  /** The boot auto-start began: later completions are no longer early. */
+  let bootStarted = false;
+
+  /** Start every group the completed blocks now release, each only once. */
+  function releaseCompleted(
+    active: NonNullable<typeof activeAutoStartRelease>,
+  ) {
+    for (const groupId of releasableGroupIds(active.plan, active.completed)) {
+      if (active.started.has(groupId)) continue;
+      active.started.add(groupId);
+      const group = active.groupsById.get(groupId);
+      if (group) startGroupAutoStartCommands(group);
+    }
+  }
+
   function startGroupAutoStartCommands(group: Group): void {
     const eligible = (group.commands || []).filter(
       (cmd) => cmd.autoStart === true,
@@ -193,14 +210,17 @@ export function createStartup(deps: StartupDeps): Startup {
 
     onWorkflowBlockComplete({ workflowId, blockId }): void {
       const active = activeAutoStartRelease;
-      if (!active || active.workflowId !== workflowId) return;
-      active.completed.add(blockId);
-      for (const groupId of releasableGroupIds(active.plan, active.completed)) {
-        if (active.started.has(groupId)) continue;
-        active.started.add(groupId);
-        const group = active.groupsById.get(groupId);
-        if (group) startGroupAutoStartCommands(group);
+      if (!active) {
+        // A run already going before the boot release exists (one resumed
+        // after an update): kept, in case the boot run adopts that run.
+        if (bootStarted) return;
+        const blocks = earlyCompleted.get(workflowId) ?? new Set<string>();
+        earlyCompleted.set(workflowId, blocks.add(blockId));
+        return;
       }
+      if (active.workflowId !== workflowId) return;
+      active.completed.add(blockId);
+      releaseCompleted(active);
     },
 
     /**
@@ -220,6 +240,7 @@ export function createStartup(deps: StartupDeps): Startup {
     },
 
     async autoStartAllMarkedCommands(): Promise<void> {
+      bootStarted = true;
       // Only run pre-scripts when DevBar was launched by the OS at login — not
       // on every manual app restart. This protects the user from re-running
       // expensive `make setup` style scripts every time they reopen DevBar.
@@ -283,6 +304,15 @@ export function createStartup(deps: StartupDeps): Startup {
         // and loses the real run's `aggregatorId`.
         const attempt = workflowRunner.run(workflow.id, 'startup');
         const inFlight = workflowRunner.current(workflow.id);
+        // Adopting a run that was already going: the blocks it finished
+        // before this release existed count too. Otherwise they belonged to
+        // a run that is over, and count for nothing.
+        const early = earlyCompleted.get(workflow.id);
+        earlyCompleted.clear();
+        if (inFlight && early) {
+          for (const blockId of early) release.completed.add(blockId);
+          releaseCompleted(release);
+        }
         let res = await attempt;
         if (!res.ok && res.error === 'already_running' && inFlight) {
           // A manual run (e.g. the tray ▶▶) was already in flight when boot
