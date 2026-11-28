@@ -208,6 +208,11 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     wake,
     current: (): ScheduledInstall | null => deps.store.getScheduledInstall(),
     cancel: (): void => save(null),
+    /** An install started: the schedule is done with, then `exit` runs. */
+    forgetOn<T>(exit: (value: T) => void, value: T): void {
+      save(null);
+      exit(value);
+    },
     /** The app quits: drop the timer, keep the record for the next launch. */
     stop: (): void => {
       stopped = true;

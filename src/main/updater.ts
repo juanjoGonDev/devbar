@@ -126,6 +126,10 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     ...injected,
     downloadFile: stopper.downloadFile,
     confirmInstall: (version: string) => schedule.confirm(version),
+    // An install that starts, by whatever route, is the one a schedule
+    // waited for: it must not run (or ask) again after the relaunch.
+    markUpdateExit: (resume: boolean) =>
+      schedule.forgetOn(injected.markUpdateExit, resume),
   };
   let availableUpdate: AvailableUpdate | null = null;
   let lastUpdateCheckAt: string | null = null; // ISO of the last completed check
@@ -382,12 +386,14 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     pruneStagedUpdates,
     applyUpdate,
     canInstallStaged: () => swappable() !== null,
-    installStagedHeadless: async (resume = true) => {
+    // Headless (a phone, «Instalar ahora»): a postponed install's own
+    // «Volver a iniciar…» choice still stands.
+    installStagedHeadless: async (resume?: boolean) => {
       const ready = swappable();
       if (!ready) return { ok: false, error: 'not_staged' };
       return installStagedUpdate(deps, phase, ready.staged, ready.target, {
         ask: false,
-        resume,
+        resume: resume ?? schedule.current()?.resume ?? true,
       });
     },
     available: () => availableUpdate,

@@ -140,16 +140,12 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   );
   ipc.handle('updates:apply', () => deps.updater.applyUpdate());
   // «Instalar ahora» on a postponed install: the user picked the moment, so
-  // no modal asks again (as from a phone). It keeps the «Volver a iniciar…»
-  // choice made when postponing, and the schedule goes only once the swap
-  // has actually started.
-  ipc.handle('updates:installNow', async () => {
+  // no modal asks again (as from a phone). The updater keeps the schedule's
+  // «Volver a iniciar…» choice and forgets the schedule once the swap starts.
+  ipc.handle('updates:installNow', () => {
     if (!deps.updater.canInstallStaged())
       return { ok: false, error: 'not_staged' };
-    const resume = deps.updater.status().scheduledInstall?.resume ?? true;
-    const res = await deps.updater.installStagedHeadless(resume);
-    if (res.ok) deps.updater.cancelScheduledInstall();
-    return res;
+    return deps.updater.installStagedHeadless();
   });
   ipc.handle('updates:cancelSchedule', () => {
     deps.updater.cancelScheduledInstall();

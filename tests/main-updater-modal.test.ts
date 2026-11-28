@@ -253,6 +253,37 @@ describe('src/main/updater.ts — install modal', () => {
     log.mockRestore();
   });
 
+  it('keeps a scheduled resume choice for a headless install, and forgets the schedule', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    h.setScheduled({ version: '1.3.0', at, resume: false });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.updater.canInstallStaged()).toBe(true));
+    // A phone's «Instalar» (or «Instalar ahora»): no modal, no resume given.
+    await h.updater.installStagedHeadless();
+    expect(h.calls).toContain('markUpdateExit:no-resume');
+    expect(h.scheduled()).toBeNull();
+    log.mockRestore();
+  });
+
+  it('forgets a schedule once the install modal installs that update', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    h.setScheduled({
+      version: '1.3.0',
+      at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      resume: true,
+    });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.updater.canInstallStaged()).toBe(true));
+    h.confirm.answer = 'confirm';
+    await h.updater.applyUpdate();
+    expect(h.calls).toContain('spawnSwap');
+    expect(h.scheduled()).toBeNull();
+    log.mockRestore();
+  });
+
   it('opens no second modal while one is still waiting', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness({
