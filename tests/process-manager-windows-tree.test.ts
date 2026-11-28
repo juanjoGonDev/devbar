@@ -5,7 +5,13 @@ import { normalizeGroup } from '../src/groups-model.js';
 import type { Group, GlobalSettings } from '../src/domain-types.js';
 import { ProcessManager } from '../src/process-manager.js';
 import { windowsTool } from '../src/path-helper.js';
-import { descendantsOf, parsePidTable } from '../src/ports/socket-parsers.js';
+import {
+  descendantsOf,
+  descendantsSince,
+  parsePidTable,
+  parseProcessTable,
+  WINDOWS_PID_TABLE_ARGS,
+} from '../src/ports/socket-parsers.js';
 
 /**
  * Windows only (the CI Windows step runs it): a real `cmd /c` service whose
@@ -57,6 +63,17 @@ function tree(root: number): { pids: number[]; pings: number[] } {
     .map(([pid]) => Number(pid))
     .filter((pid) => pids.includes(pid));
   return { pids, pings };
+}
+
+/** What the stop's own snapshot sees below `root`: the reap kills these. */
+function snapshot(root: number): number[] {
+  const table = parseProcessTable(
+    execFileSync(windowsTool('powershell.exe'), WINDOWS_PID_TABLE_ARGS, {
+      encoding: 'utf8',
+      windowsHide: true,
+    }),
+  );
+  return [...descendantsSince(root, table).keys()];
 }
 
 function alive(pid: number): boolean {
@@ -121,6 +138,9 @@ describe.skipIf(process.platform !== 'win32')(
       const id = makeCommandId('g1', 'c1');
       const { pids, pings } = await startedTree(pm, id);
       leftover = pids;
+      // The reap works from this table: an unreadable one would find nothing.
+      const root = pm.getState(id).child?.pid ?? -1;
+      expect(snapshot(root)).toEqual(expect.arrayContaining(pings));
       await pm.stop(id);
       expect(await gone(pings), 'a ping.exe outlived the stop').toEqual([]);
       expect(await gone(pids)).toEqual([]);
@@ -131,6 +151,9 @@ describe.skipIf(process.platform !== 'win32')(
       const id = makeCommandId('g1', 'c1');
       const { pids, pings } = await startedTree(pm, id);
       leftover = pids;
+      // The reap works from this table: an unreadable one would find nothing.
+      const root = pm.getState(id).child?.pid ?? -1;
+      expect(snapshot(root)).toEqual(expect.arrayContaining(pings));
       pm.forceKillAll();
       expect(await gone(pings), 'a ping.exe outlived the stop').toEqual([]);
       expect(await gone(pids)).toEqual([]);

@@ -79,14 +79,16 @@ export function parseNetstat(stdout: string): ListenSocket[] {
 
 /**
  * PowerShell arguments printing Windows' `pid ppid created` table, `created`
- * as a FILETIME (0 when Windows does not say). `parsePidTable` reads only
+ * in Unix milliseconds (0 when Windows does not say): a FILETIME (~1.3e17)
+ * is past a safe integer, and would make every row unreadable. The date
+ * subtraction works on Windows PowerShell 5.1. `parsePidTable` reads only
  * the first two columns.
  */
 export const WINDOWS_PID_TABLE_ARGS = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
-  'Get-CimInstance Win32_Process | ForEach-Object { $c = if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }; "$($_.ProcessId) $($_.ParentProcessId) $c" }',
+  '$epoch = [datetime]\'1970-01-01\'; Get-CimInstance Win32_Process | ForEach-Object { $c = if ($_.CreationDate) { [long](($_.CreationDate.ToUniversalTime() - $epoch).TotalMilliseconds) } else { 0 }; "$($_.ProcessId) $($_.ParentProcessId) $c" }',
 ];
 
 /** A `pid ppid` table (`ps -A -o pid=,ppid=`, or the Windows equivalent). */

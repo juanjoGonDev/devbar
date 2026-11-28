@@ -7,6 +7,7 @@ import {
   parseProcessTable,
   descendantsSince,
   parseSs,
+  WINDOWS_PID_TABLE_ARGS,
 } from '../src/ports/socket-parsers.js';
 
 /** `lsof -nP -iTCP -sTCP:LISTEN -a -p … -F pn` on macOS. */
@@ -156,6 +157,29 @@ describe('src/ports/socket-parsers.ts', () => {
 
     it('finds nothing below a root the table does not know', () => {
       expect(descendantsSince(9999, table).size).toBe(0);
+    });
+
+    it('reads creation times in Unix milliseconds, as Windows prints them', () => {
+      // Captured shape: `pid ppid ms-since-1970`, real-sized values.
+      const real = parseProcessTable(
+        [
+          '0 0 0',
+          '4 0 1764316800123',
+          '8124 6012 1764320412345',
+          '9300 8124 1764320412987',
+        ].join('\r\n'),
+      );
+      expect(real.get(9300)).toEqual({ parent: 8124, created: 1764320412987 });
+      expect([...descendantsSince(8124, real)]).toEqual([
+        [9300, 1764320412987],
+      ]);
+    });
+
+    it('never mistakes a FILETIME-sized value for a creation time', () => {
+      // ~1.3e17 is past a safe integer: such a row cannot be trusted.
+      const table = parseProcessTable('9300 8124 134089940129870000');
+      expect(table.size).toBe(0);
+      expect(String(WINDOWS_PID_TABLE_ARGS)).not.toContain('ToFileTime');
     });
 
     it('keeps the two-column reader working on the three-column table', () => {
