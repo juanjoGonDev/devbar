@@ -195,6 +195,10 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       const answer = await deps.confirmInstall(version);
       if (answer.decision === 'later')
         schedule(version, answer.at, answer.resume);
+      // «Ahora no» to the very install a due schedule was waiting to run (or
+      // to ask about): declined, so it neither installs nor asks again.
+      const waiting = metOnTime || missedPending;
+      if (answer.decision === 'cancel' && waiting) save(null);
       return answer.decision === 'confirm' ? { resume: answer.resume } : null;
     },
 

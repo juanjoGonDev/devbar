@@ -120,7 +120,7 @@ describe('src/main/updater.ts — install modal', () => {
     }
   });
 
-  it('keeps a missed install prompt until a busy update step ends', async () => {
+  it('drops a missed install the user declines in the modal that kept it waiting', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     vi.useFakeTimers({
       toFake: [
@@ -160,10 +160,10 @@ describe('src/main/updater.ts — install modal', () => {
       wake();
       expect(h.calls).not.toContain('spawnSwap');
       expect(h.asked).toEqual(['1.3.0']);
-      // Busy no more: the missed prompt shows on the next retry.
+      // «Ahora no» to that same install: no second prompt, no install.
       answer('cancel');
       await vi.advanceTimersByTimeAsync(61 * 1000);
-      expect(h.asked).toEqual(['1.3.0', '1.3.0']);
+      expect(h.asked).toEqual(['1.3.0']);
       expect(h.calls).not.toContain('spawnSwap');
       expect(h.scheduled()).toBeNull();
     } finally {

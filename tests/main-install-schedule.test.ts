@@ -188,6 +188,36 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.stored()).toBeNull();
     });
 
+    it('drops a due install the user declines in the modal it waited on', async () => {
+      const h = harness({ answer: { decision: 'cancel' } });
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.busy = true;
+      h.fire(); // due while the install modal is up
+      await h.schedule.confirm('1.3.0'); // …answered «Ahora no»
+      expect(h.stored()).toBeNull();
+      expect(h.armed()).toEqual([]);
+    });
+
+    it('asks about a missed time once a busy step ends', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.busy = true;
+      h.setClock(at(28, 23));
+      h.schedule.wake(); // missed, but a step is busy: kept pending
+      expect(h.calls).not.toContain('ask');
+      h.state.busy = false;
+      h.fire();
+      expect(h.calls).toContain('ask');
+      expect(h.calls).not.toContain('install');
+    });
+
+    it('keeps a schedule still ahead when the modal says «Ahora no»', async () => {
+      const h = harness({ answer: { decision: 'cancel' } });
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      await h.schedule.confirm('1.3.0');
+      expect(h.stored()?.version).toBe('1.3.0');
+    });
+
     it('asks when a busy retry fires late because the machine slept', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
