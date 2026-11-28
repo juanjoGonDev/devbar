@@ -255,13 +255,13 @@ interface PreparedIssue {
  * clipboard or into a public GitHub URL unnoticed.
  */
 /** What may sit right before a home path in a log line. */
-const HOME_BOUNDARY = `[\\s"'(=\\[,]`;
+const HOME_BOUNDARY = `[\\s"'(=\\[,:/\`<|;?\\\\]`;
 /**
  * A user-name segment: a few space-separated words right before the next
- * separator (a name like «Juan Pérez»), or else up to a space, quote or
- * paren.
+ * separator (a name like «Juan Pérez» or «Juan (Work)»; an 8.3 short name
+ * like JUANPE~1 too), or else up to a space, quote or paren.
  */
-const HOME_USER = `(?:[^\\s\\\\/"'()]+(?: [^\\s\\\\/"'()]+){0,3}(?=[\\\\/])|[^\\s\\\\/"'()]+)`;
+const HOME_USER = `(?:[^\\s\\\\/"']+(?: [^\\s\\\\/"']+){0,3}(?=[\\\\/])|[^\\s\\\\/"'()]+)`;
 
 const REDACTIONS: [RegExp, string][] = [
   // GitHub tokens: classic ghp_/gho_/ghu_/ghs_/ghr_ and fine-grained.
@@ -292,6 +292,8 @@ const REDACTIONS: [RegExp, string][] = [
   [/\bnpm_[A-Za-z0-9]{20,}/g, '[token de npm]'],
   [/\bAIza[A-Za-z0-9_-]{30,}/g, '[clave de Google]'],
   [/\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}/g, '[clave de Stripe]'],
+  // OpenAI / Anthropic style API keys: sk-…, sk-proj-…, sk-ant-….
+  [/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/g, '[clave de API]'],
   // URLs with userinfo: ANY scheme, not just the web ones — a service log's
   // most likely secret is a connection string (postgres://, mysql://,
   // redis://, mongodb+srv://, amqp://) carrying its own password.
@@ -303,8 +305,10 @@ const REDACTIONS: [RegExp, string][] = [
   // prefix also covers Authorization headers. An Authorization scheme
   // (Basic/Bearer) is consumed WITH its credential — stopping at the
   // space would redact the scheme and leave the credential behind.
+  // Escaped JSON (`{\"password\":\"x\"}`, a JSON string logged inside
+  // another) counts too, and an Authorization scheme may also be `token`.
   [
-    /((?:^|[\s{[;,?&])["']?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}["']?\s*[=:]+\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"[^"]*"|'[^']*'|[^\s'"\\,}]+)/gi,
     '$1[redacted]',
   ],
   // CLI style: --api-key VALUE — flag and value as separate words.
@@ -329,7 +333,6 @@ const REDACTIONS: [RegExp, string][] = [
   // example.com/home/public intact; the user name may hold spaces when a
   // separator follows it, and Windows paths may use either separator — or a
   // run of them, as JSON escapes a backslash.
-  [new RegExp(`(^|${HOME_BOUNDARY})/(?:home|Users)/${HOME_USER}`, 'g'), '$1~'],
   [
     new RegExp(
       `(^|${HOME_BOUNDARY})[A-Za-z]:[\\\\/]+Users[\\\\/]+${HOME_USER}`,
@@ -337,6 +340,8 @@ const REDACTIONS: [RegExp, string][] = [
     ),
     '$1~',
   ],
+  // After the Windows rule: `C:/Users/x` is a drive path, not a POSIX one.
+  [new RegExp(`(^|${HOME_BOUNDARY})/(?:home|Users)/${HOME_USER}`, 'g'), '$1~'],
 ];
 
 /**

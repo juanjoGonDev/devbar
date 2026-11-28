@@ -307,6 +307,43 @@ describe('secret redaction at the export boundary', () => {
     expect(posix).toContain('at ~/repo');
   });
 
+  it('redacts secrets inside escaped JSON, API keys and more key names', () => {
+    const log = [
+      'body {\\"password\\":\\"hunter2\\",\\"ok\\":1}',
+      'key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA used',
+      'key sk-proj-BBBBBBBBBBBBBBBBBBBBBBBB used',
+      'Authorization: token ghx0123456789abcdef',
+      'cookie=abc123def session: s3ss10n credentials="c" private_key=pk1',
+    ].join('\n');
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    for (const secret of [
+      'hunter2',
+      'AAAAAAAA',
+      'BBBBBBBB',
+      'ghx0123456789abcdef',
+      'abc123def',
+      's3ss10n',
+      '"c"',
+      'pk1',
+    ])
+      expect(text).not.toContain(secret);
+    expect(text).toContain('\\"ok\\":1');
+  });
+
+  it('finds home paths after more separators, with parens or short names', () => {
+    const log = [
+      'cwd:/Users/juan/x',
+      'open file:///Users/juan/y',
+      'at \\\\?\\C:\\Users\\juan\\z',
+      'in C:\\Users\\Juan (Work)\\w',
+      'tmp C:\\Users\\JUANPE~1\\AppData',
+      'pipe |/home/juan/q',
+    ].join('\n');
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    expect(text).not.toMatch(/juan|JUANPE|Work/i);
+    expect(text).toContain('cwd:~/x');
+  });
+
   it('redacts query-string and CLI-assignment secrets', () => {
     const log = [
       'https://example.test/path?token=query-secret',
