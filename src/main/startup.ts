@@ -190,25 +190,31 @@ export function createStartup(deps: StartupDeps): Startup {
         if (result.ok) started++;
         else console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
       }
-      // A workflow runs again from its start, as at boot (no manual confirm).
-      for (const id of decision.workflows) {
-        started++;
-        void workflowRunner.run(id, 'startup');
-      }
-      console.log(
-        `[resume] ${started}/${total} restored (reason: ${decision.reason})`,
-      );
-      // No window may exist yet (tray app) — then this is a harmless no-op.
-      const label =
-        total === decision.resume.length
-          ? 'Servicios restaurados'
-          : 'Restaurado';
-      deps.broadcastToast(
-        'ok',
-        started === total
-          ? `${label}: ${started}`
-          : `${label}: ${started} de ${total}`,
-      );
+      // A workflow runs again from its start, as at boot (no manual confirm),
+      // and counts once its run succeeded.
+      const runs = decision.workflows.map(async (id) => {
+        const res = await workflowRunner.run(id, 'startup');
+        if (res.ok) started++;
+        else console.warn(`[resume] ${id}: ${res.error ?? 'run failed'}`);
+      });
+      const report = (): void => {
+        console.log(
+          `[resume] ${started}/${total} restored (reason: ${decision.reason})`,
+        );
+        // No window may exist yet (tray app) — then this is a harmless no-op.
+        const label =
+          total === decision.resume.length
+            ? 'Servicios restaurados'
+            : 'Restaurado';
+        deps.broadcastToast(
+          'ok',
+          started === total
+            ? `${label}: ${started}`
+            : `${label}: ${started} de ${total}`,
+        );
+      };
+      if (runs.length === 0) report();
+      else void Promise.all(runs).then(report);
     },
 
     startGroupAutoStartCommands,

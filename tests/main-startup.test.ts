@@ -150,7 +150,7 @@ describe('src/main/startup.ts', () => {
       warn.mockRestore();
     });
 
-    it('re-runs the actions and workflows that were running', () => {
+    it('re-runs the actions and workflows that were running', async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const runs: string[] = [];
       const h = harness({
@@ -171,8 +171,38 @@ describe('src/main/startup.ts', () => {
       h.startup.resumeSavedServices();
       expect(h.started).toEqual(['cmd:g1:web', 'act:g1:build']);
       expect(runs).toEqual(['wf1:startup']);
-      expect(h.toasts).toEqual([{ kind: 'ok', message: 'Restaurado: 3' }]);
+      await vi.waitFor(() =>
+        expect(h.toasts).toEqual([{ kind: 'ok', message: 'Restaurado: 3' }]),
+      );
       log.mockRestore();
+    });
+
+    it('counts a resumed workflow only once its run succeeded', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: [],
+          workflows: ['wf1'],
+          reason: 'fresh',
+        }),
+        workflowRunner: {
+          run: () => Promise.resolve({ ok: false, error: 'boom' }),
+          current: () => null,
+        },
+      });
+      h.startup.resumeSavedServices();
+      await vi.waitFor(() =>
+        expect(h.toasts).toEqual([
+          { kind: 'ok', message: 'Restaurado: 1 de 2' },
+        ]),
+      );
+      expect(warn).toHaveBeenCalledWith('[resume] wf1: boom');
+      log.mockRestore();
+      warn.mockRestore();
     });
 
     it('resumes an action or workflow only when nothing would ask first', () => {
