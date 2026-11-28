@@ -77,13 +77,22 @@ function scheduledContent(): { children: Node[]; title: string } | null {
   };
 }
 
+const errorText = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err);
+
 /** Held disabled while the call runs: a second click must not swap twice. */
 async function installNow(button: HTMLButtonElement): Promise<void> {
   if (button.disabled) return;
   button.disabled = true;
-  const res = await window.api.installUpdateNow().finally(() => {
+  let res: Awaited<ReturnType<typeof window.api.installUpdateNow>>;
+  try {
+    res = await window.api.installUpdateNow();
+  } catch (err) {
+    showToast(updateFailureText(errorText(err)), 'error');
+    return;
+  } finally {
     button.disabled = false;
-  });
+  }
   if (res && !res.ok && !res.busy)
     showToast(updateFailureText(res.error), 'error');
 }

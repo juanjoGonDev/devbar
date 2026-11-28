@@ -296,6 +296,19 @@ describe('renderer/tray.ts status strips', () => {
         );
       });
 
+      it('says so when «Instalar ahora» could not even be asked', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        const install =
+          strip().querySelector<HTMLButtonElement>('.strip-text-btn');
+        click(install ?? strip());
+        await win.fail('installUpdateNow', new Error('ipc gone'));
+        expect(byId('toast').textContent).toBe(
+          'No se pudo actualizar: ipc gone',
+        );
+        expect(install?.disabled).toBe(false);
+      });
+
       it('gives way to a running update step', async () => {
         const win = await openTray();
         await win.push('onUpdateStatus', scheduled());
