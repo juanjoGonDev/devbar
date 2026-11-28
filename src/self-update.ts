@@ -210,11 +210,14 @@ export async function stageDownloadedArtifact({
   destDir,
   version,
   kind,
+  digest,
 }: {
   filePath: string;
   destDir: string;
   version: string;
   kind: StagedKind;
+  /** Its verified SHA-256: lets Windows reuse an identical staged copy. */
+  digest?: string | undefined;
 }): Promise<StagedUpdate> {
   switch (kind) {
     case 'macBundle':
@@ -231,19 +234,21 @@ export async function stageDownloadedArtifact({
     case 'winInstaller':
       return {
         version,
-        appPath: stageWindowsArtifact({
+        appPath: await stageWindowsArtifact({
           filePath,
           destDir,
           fileName: path.basename(filePath),
+          digest,
         }),
       };
     case 'winPortable':
       return {
         version,
-        appPath: stageWindowsArtifact({
+        appPath: await stageWindowsArtifact({
           filePath,
           destDir,
           fileName: path.basename(filePath),
+          digest,
         }),
       };
   }

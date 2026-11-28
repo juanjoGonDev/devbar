@@ -208,15 +208,18 @@ export function portableContainerPath(execPath: string): string | null {
   return result;
 }
 
-export function stageWindowsArtifact({
+export async function stageWindowsArtifact({
   filePath,
   destDir,
   fileName,
+  digest,
 }: {
   filePath: string;
   destDir: string;
   fileName: string;
-}): string {
+  /** The download's verified SHA-256: a staged copy with it is reused. */
+  digest?: string | undefined;
+}): Promise<string> {
   // Both the NSIS installer and the portable app are PE executables.
   if (!looksLikeWindowsExe(filePath))
     throw new Error('la descarga no parece un ejecutable de Windows válido');
@@ -224,7 +227,11 @@ export function stageWindowsArtifact({
   // Every launch downloads the pending release again: the copy a previous
   // launch staged is reused as is, never deleted from under whatever (an
   // installer that ran, an antivirus scan) may still hold that dir.
-  if (sameBytes(existing, filePath)) return existing;
+  const stagedDigest = digest
+    ? await sha256File(existing).catch(() => null)
+    : null;
+  if (stagedDigest !== null && stagedDigest === digest?.toLowerCase())
+    return existing;
   const dir = clearStagingDir(destDir);
   const staged = path.join(dir, fileName);
   fs.copyFileSync(filePath, staged);
@@ -254,33 +261,18 @@ function clearStagingDir(destDir: string): string {
 }
 
 /**
- * True when both files exist with the same size and SHA-256. Any read
- * failure (a copy still held open, say) is a «no»: staging then clears the
- * dir, or falls back to a sibling, instead of failing the update.
+ * A file's SHA-256 (lowercase hex), streamed: a ~100 MB installer must not
+ * hold the main thread. Rejects when it cannot be read (a copy still held
+ * open, say) — staging then clears the dir, or falls back to a sibling.
  */
-function sameBytes(a: string, b: string): boolean {
-  try {
-    return (
-      fs.statSync(a).size === fs.statSync(b).size &&
-      sha256File(a) === sha256File(b)
-    );
-  } catch {
-    return false;
-  }
-}
-
-function sha256File(filePath: string): string {
+function sha256File(filePath: string): Promise<string> {
   const hash = createHash('sha256');
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const chunk = Buffer.alloc(1024 * 1024);
-    let read: number;
-    while ((read = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0)
-      hash.update(chunk.subarray(0, read));
-  } finally {
-    fs.closeSync(fd);
-  }
-  return hash.digest('hex');
+  return new Promise((resolve, reject) => {
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk: Buffer | string) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
 }
 
 const BAT_ENV_CLEAR_LINES = [

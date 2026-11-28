@@ -78,6 +78,7 @@ export interface UpdaterDeps extends AssistedUpdateDeps, LinuxUpdateDeps {
     destDir: string;
     version: string;
     kind: StagedKind;
+    digest?: string | undefined;
   }) => Promise<StagedUpdate>;
   extractUpdate: (input: {
     zipPath: string;
@@ -271,6 +272,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
           destDir: path.join(updatesDir, version),
           version,
           kind: plan.kind,
+          digest: download.digest,
         });
       // The quit: no failure, no follow-up staging (`finally` still cleans).
       else if (download.aborted) return null;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   afterAll,
   afterEach,
@@ -132,6 +133,11 @@ function isOwnerExecutable(filePath: string): boolean {
   // Not an exact mode compare: `writeFileSync(..., { mode })` is masked by the
   // contributor's umask, so only the bit that matters is asserted.
   return (fs.statSync(filePath).mode & 0o100) !== 0;
+}
+
+/** The SHA-256 a verified download carries. */
+function sha256(file: string): string {
+  return createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
 describe('platform updaters — staging and swap launch', () => {
@@ -420,10 +426,10 @@ describe('platform updaters — staging and swap launch', () => {
   });
 
   describe('src/self-update-windows.ts — stageWindowsArtifact', () => {
-    it('places the download in the staging dir under its own name', () => {
+    it('places the download in the staging dir under its own name', async () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const destDir = path.join(tempDir(), 'stage', '1.2.3');
-      const staged = stageWindowsArtifact({
+      const staged = await stageWindowsArtifact({
         filePath: source,
         destDir,
         fileName: 'DevBar-setup.exe',
@@ -432,13 +438,13 @@ describe('platform updaters — staging and swap launch', () => {
       expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
     });
 
-    it('clears whatever a previous attempt left in the staging dir', () => {
+    it('clears whatever a previous attempt left in the staging dir', async () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const destDir = path.join(tempDir(), 'stage');
       fs.mkdirSync(destDir, { recursive: true });
       const stale = path.join(destDir, 'old-setup.exe');
       fs.writeFileSync(stale, 'junk');
-      stageWindowsArtifact({
+      await stageWindowsArtifact({
         filePath: source,
         destDir,
         fileName: 'new-setup.exe',
@@ -446,7 +452,7 @@ describe('platform updaters — staging and swap launch', () => {
       expect(fs.existsSync(stale)).toBe(false);
     });
 
-    it('reuses an identical copy already staged without clearing the dir', () => {
+    it('reuses an identical copy already staged without clearing the dir', async () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const destDir = path.join(tempDir(), 'stage', '1.2.3');
       fs.mkdirSync(destDir, { recursive: true });
@@ -455,62 +461,72 @@ describe('platform updaters — staging and swap launch', () => {
       const held = path.join(destDir, 'held-by-installer.log');
       fs.writeFileSync(held, 'locked');
       const rm = vi.spyOn(fs, 'rmSync');
-      const staged = stageWindowsArtifact({
+      // Compared against the digest the download was verified with, read
+      // as a stream: nothing hashes the installer synchronously.
+      const stream = vi.spyOn(fs, 'createReadStream');
+      const staged = await stageWindowsArtifact({
         filePath: source,
         destDir,
         fileName: 'DevBar-setup.exe',
+        digest: sha256(source).toUpperCase(),
       });
       expect(staged).toBe(path.join(destDir, 'DevBar-setup.exe'));
       expect(rm).not.toHaveBeenCalled();
+      expect(stream).toHaveBeenCalledWith(
+        path.join(destDir, 'DevBar-setup.exe'),
+      );
+      stream.mockRestore();
       expect(fs.existsSync(held)).toBe(true);
       rm.mockRestore();
     });
 
-    it('stages afresh when the staged copy cannot be read to compare', () => {
+    it('stages afresh when the staged copy cannot be read to compare', async () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const destDir = path.join(tempDir(), 'stage', '1.2.3');
       fs.mkdirSync(destDir, { recursive: true });
       const existing = path.join(destDir, 'DevBar-setup.exe');
       fs.copyFileSync(source, existing);
-      const realOpen = fs.openSync.bind(fs);
-      const open = vi
-        .spyOn(fs, 'openSync')
+      const realStream = fs.createReadStream.bind(fs);
+      const stream = vi
+        .spyOn(fs, 'createReadStream')
         .mockImplementation((target, ...rest) => {
           if (target === existing)
             throw Object.assign(new Error('EBUSY, locked'), { code: 'EBUSY' });
-          return realOpen(target, ...rest);
+          return realStream(target, ...rest);
         });
-      const staged = stageWindowsArtifact({
+      const staged = await stageWindowsArtifact({
         filePath: source,
         destDir,
         fileName: 'DevBar-setup.exe',
+        digest: sha256(source),
       });
-      open.mockRestore();
+      stream.mockRestore();
       expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
     });
 
-    it('replaces a staged copy whose bytes differ from the download', () => {
+    it('replaces a staged copy whose bytes differ from the download', async () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const destDir = path.join(tempDir(), 'stage', '1.2.3');
       fs.mkdirSync(destDir, { recursive: true });
       fs.writeFileSync(path.join(destDir, 'DevBar-setup.exe'), 'MZ older');
-      const staged = stageWindowsArtifact({
+      const staged = await stageWindowsArtifact({
         filePath: source,
         destDir,
         fileName: 'DevBar-setup.exe',
+        digest: sha256(source),
       });
       expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
     });
 
     it.each(['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY', 'EEXIST'])(
       'stages into a fresh sibling dir when the staging dir is locked (%s)',
-      (code) => {
+      async (code) => {
         const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
         const destDir = path.join(tempDir(), 'stage', '1.2.3');
         const rm = vi.spyOn(fs, 'rmSync').mockImplementation(() => {
           throw Object.assign(new Error(`${code}, locked`), { code });
         });
-        const staged = stageWindowsArtifact({
+        const staged = await stageWindowsArtifact({
           filePath: source,
           destDir,
           fileName: 'DevBar-setup.exe',
@@ -524,31 +540,33 @@ describe('platform updaters — staging and swap launch', () => {
       },
     );
 
-    it('still fails when the staging dir cannot be cleared for another reason', () => {
+    it('still fails when the staging dir cannot be cleared for another reason', async () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const rm = vi.spyOn(fs, 'rmSync').mockImplementation(() => {
         throw Object.assign(new Error('ENOSPC, disk full'), { code: 'ENOSPC' });
       });
-      expect(() =>
+      await expect(
         stageWindowsArtifact({
           filePath: source,
           destDir: path.join(tempDir(), 'stage', '1.2.3'),
           fileName: 'DevBar-setup.exe',
         }),
-      ).toThrow('ENOSPC');
+      ).rejects.toThrow('ENOSPC');
       rm.mockRestore();
     });
 
-    it('refuses a download that is not a Windows executable', () => {
+    it('refuses a download that is not a Windows executable', async () => {
       const source = path.join(tempDir(), 'download.bin');
       fs.writeFileSync(source, 'this is an HTML error page, not an exe');
-      expect(() =>
+      await expect(
         stageWindowsArtifact({
           filePath: source,
           destDir: path.join(tempDir(), 'stage'),
           fileName: 'DevBar-setup.exe',
         }),
-      ).toThrow('la descarga no parece un ejecutable de Windows válido');
+      ).rejects.toThrow(
+        'la descarga no parece un ejecutable de Windows válido',
+      );
     });
   });
 
