@@ -102,8 +102,10 @@ describe('src/main/updater.ts — install modal', () => {
       const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
       h.setScheduled({ version: '1.3.0', at, resume: true });
       let wake = (): void => undefined;
-      h.updater.startCheckLoop((listener) => {
-        wake = listener;
+      h.updater.startCheckLoop({
+        on: (event, listener) => {
+          if (event === 'resume') wake = listener;
+        },
       });
       await h.updater.runUpdateCheck();
       await vi.waitFor(() =>
@@ -144,8 +146,10 @@ describe('src/main/updater.ts — install modal', () => {
       const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
       h.setScheduled({ version: '1.3.0', at, resume: true });
       let wake = (): void => undefined;
-      h.updater.startCheckLoop((listener) => {
-        wake = listener;
+      h.updater.startCheckLoop({
+        on: (event, listener) => {
+          if (event === 'resume') wake = listener;
+        },
       });
       await h.updater.runUpdateCheck();
       await vi.waitFor(() =>

@@ -20,8 +20,6 @@ function harness(
   } = {},
 ) {
   let clock = at(28, 12);
-  /** Advances with the wall clock, except over a sleep. */
-  let mono = 0;
   let stored = options.stored ?? null;
   const calls: string[] = [];
   const asked: string[] = [];
@@ -58,7 +56,6 @@ function harness(
     ask: () => calls.push('ask'),
     changed: () => calls.push('changed'),
     now: () => clock,
-    monotonic: () => mono,
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cleared: false };
       timers.push(timer);
@@ -68,8 +65,16 @@ function harness(
       (handle as { cleared: boolean }).cleared = true;
     },
   });
+  const power = new Map<string, () => void>();
+  schedule.follow({
+    on: (event, listener) => power.set(event, listener),
+  });
   return {
     schedule,
+    /** powerMonitor's 'suspend': the machine goes to sleep. */
+    suspend: () => power.get('suspend')?.(),
+    /** powerMonitor's 'resume': the machine woke up. */
+    wake: () => power.get('resume')?.(),
     calls,
     asked,
     state,
@@ -78,19 +83,13 @@ function harness(
     fire: (to?: Date) => {
       const live = timers.filter((t) => !t.cleared).at(-1);
       if (!live) throw new Error('no timer armed');
-      const next = to ?? new Date(clock.getTime() + live.ms);
-      mono += next.getTime() - clock.getTime();
-      clock = next;
+      clock = to ?? new Date(clock.getTime() + live.ms);
       live.cleared = true;
       live.fn();
     },
     armed: () => timers.filter((t) => !t.cleared),
     setClock: (to: Date) => {
       clock = to;
-    },
-    /** The machine slept `ms`: the wall clock jumps, the monotonic not. */
-    sleep: (ms: number) => {
-      clock = new Date(clock.getTime() + ms);
     },
   };
 }
@@ -228,17 +227,27 @@ describe('src/main/install-schedule.ts', () => {
     it('asks when the machine slept, even if the timer then fired on time', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
-      h.sleep(60 * 60 * 1000); // an hour asleep during the wait
-      h.fire(at(28, 22)); // the timer fires at the deadline all the same
+      h.suspend(); // the machine sleeps during the wait…
+      h.fire(at(28, 22)); // …and the timer fires on time before the wake
       expect(h.calls).not.toContain('install');
       expect(h.calls).toContain('ask');
+    });
+
+    it('installs on time after a sleep whose wake already re-armed it', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.suspend();
+      h.setClock(at(28, 21)); // woke before the deadline: timer recomputed
+      h.wake();
+      h.fire();
+      expect(h.calls).toContain('install');
     });
 
     it('recomputes the timer from the wall clock on a wake', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.setClock(at(28, 21, 30)); // slept through most of the wait
-      h.schedule.wake();
+      h.wake();
       expect(h.armed()).toHaveLength(1);
       expect(h.armed()[0]?.ms).toBe(30 * 60 * 1000);
     });
@@ -247,7 +256,7 @@ describe('src/main/install-schedule.ts', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.setClock(new Date(at(28, 22).getTime() + 10_000));
-      h.schedule.wake();
+      h.wake();
       expect(h.calls).toContain('ask');
       expect(h.calls).not.toContain('install');
       await h.schedule.confirm('1.3.0'); // «Ahora no»
@@ -270,7 +279,7 @@ describe('src/main/install-schedule.ts', () => {
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.state.busy = true;
       h.setClock(at(28, 23));
-      h.schedule.wake(); // missed, but a step is busy: kept pending
+      h.wake(); // missed, but a step is busy: kept pending
       expect(h.calls).not.toContain('ask');
       h.state.busy = false;
       h.fire();
@@ -313,7 +322,7 @@ describe('src/main/install-schedule.ts', () => {
       h.fire(); // on time, but busy: retries in a minute
       h.setClock(at(28, 23)); // the machine slept meanwhile
       h.state.busy = false;
-      h.schedule.wake();
+      h.wake();
       expect(h.calls).toContain('ask');
       expect(h.calls).not.toContain('install');
     });
@@ -391,7 +400,7 @@ describe('src/main/install-schedule.ts', () => {
     h.schedule.schedule('1.3.0', at(28, 22).getTime());
     h.schedule.stop();
     expect(h.armed()).toEqual([]);
-    h.schedule.wake();
+    h.wake();
     expect(h.armed()).toEqual([]);
     expect(h.stored()?.version).toBe('1.3.0');
   });
@@ -428,7 +437,7 @@ describe('src/main/install-schedule.ts', () => {
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.state.installable = false;
       h.setClock(at(28, 23));
-      h.schedule.wake();
+      h.wake();
       expect(h.calls).not.toContain('ask');
       expect(h.stored()).toBeNull();
       warn.mockRestore();

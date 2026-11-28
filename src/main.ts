@@ -396,7 +396,7 @@ function scheduleBootWork(): void {
   schedules.startScheduleLoop();
   powerMonitor.on('resume', () => void schedules.checkSchedules(new Date()));
   void updater.runUpdateCheck();
-  updater.startCheckLoop((wake) => powerMonitor.on('resume', wake));
+  updater.startCheckLoop(powerMonitor);
 }
 
 // ─────────────────────── App lifecycle ───────────────────────────────

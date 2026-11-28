@@ -30,11 +30,13 @@ export interface Updater {
   staged: () => StagedUpdate | null;
   setSimulatedUpdate: (update: AvailableUpdate | null) => void;
   /**
-   * Check for a release every five minutes, from now until `stop`.
-   * `onWake` subscribes to the machine waking up, when a scheduled install's
-   * timer is recomputed from the wall clock.
+   * Check for a release every five minutes, from now until `stop`. `power`
+   * (Electron's powerMonitor) says when the machine sleeps and wakes up: a
+   * scheduled install's timer is then recomputed, or the time asked about.
    */
-  startCheckLoop: (onWake: (listener: () => void) => void) => void;
+  startCheckLoop: (power: {
+    on(event: 'suspend' | 'resume', listener: () => void): unknown;
+  }) => void;
   /** Forget «Posponer…»: the update waits to be installed again. */
   cancelScheduledInstall: () => void;
   /** The app is quitting: no more checks, and every download is aborted. */

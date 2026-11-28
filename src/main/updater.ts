@@ -499,9 +499,9 @@ export function createUpdater(injected: UpdaterDeps): Updater {
 
     installedBundleId: () => installedBundleIdOf(deps),
 
-    startCheckLoop: (onWake) => {
+    startCheckLoop: (power) => {
       stopper.startLoop(() => void updater.runUpdateCheck());
-      onWake(() => schedule.wake()); // a timer slept with the machine
+      schedule.follow(power); // a timer sleeps with the machine
     },
     cancelScheduledInstall: () => schedule.cancel(),
     stop: () => {

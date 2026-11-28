@@ -300,8 +300,8 @@ describe('src/main/updater.ts', () => {
             return Promise.resolve(null);
           },
         });
-        h.updater.startCheckLoop(() => undefined);
-        h.updater.startCheckLoop(() => undefined); // one loop, however often it is started
+        h.updater.startCheckLoop({ on: () => undefined });
+        h.updater.startCheckLoop({ on: () => undefined }); // one loop, however often it is started
         await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
         expect(checks).toBe(2);
         h.updater.stop();
