@@ -7,6 +7,7 @@
  */
 import {
   execFile,
+  spawnSync,
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
 import { isWin, userShell } from '../platform.js';
@@ -160,6 +161,37 @@ export function killGroup(
       return null;
     } catch (error: unknown) {
       return error instanceof Error ? error : new Error(String(error));
+    }
+  }
+}
+
+/**
+ * Force every tree down and, on Windows, WAIT for it: for the moment the
+ * process is about to be ended (Windows' 'session-end'), when an async
+ * taskkill could die with us. One `budgetMs` is shared by all the trees; one
+ * it leaves no time for still gets its taskkill launched. POSIX SIGKILL is
+ * delivered synchronously already.
+ */
+export function forceKillTrees(
+  children: ReadonlyArray<ChildProcessWithoutNullStreams>,
+  budgetMs: number,
+  now: () => number = Date.now,
+): void {
+  const deadline = now() + budgetMs;
+  for (const child of children) {
+    if (!child.pid) continue;
+    const left = deadline - now();
+    if (!isWin || left <= 0) {
+      killGroup(child, 'SIGKILL');
+      continue;
+    }
+    try {
+      spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+        windowsHide: true,
+        timeout: left,
+      });
+    } catch {
+      killGroup(child, 'SIGKILL'); // could not even wait: launch it anyway
     }
   }
 }

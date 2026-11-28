@@ -20,10 +20,23 @@ const mocks = vi.hoisted(() => ({
   throwOnExecFile: false,
   /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
   throwOnFile: null as string | null,
+  syncCalls: [] as Array<{
+    file: string;
+    args: readonly string[];
+    timeout: number | undefined;
+  }>,
 }));
 
 vi.mock('node:child_process', () => ({
   execFileSync: () => '/devbar-test/shell-bin',
+  spawnSync: (
+    file: string,
+    args: readonly string[],
+    options: { timeout?: number },
+  ) => {
+    mocks.syncCalls.push({ file, args, timeout: options.timeout });
+    return { status: 0 };
+  },
   execFile: (
     file: string,
     args: readonly string[],
@@ -78,6 +91,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.lastCallback = null;
     mocks.throwOnExecFile = false;
     mocks.throwOnFile = null;
+    mocks.syncCalls.length = 0;
   });
 
   describe('nothing to signal', () => {
@@ -262,6 +276,55 @@ describe('src/process/spawn.ts — killGroup', () => {
       const killGroup = await killGroupFor('win32');
       const error = killGroup(fakeChild(4242), 'SIGKILL');
       expect(error?.message).toBe('spawn taskkill ENOENT');
+    });
+  });
+
+  describe('forceKillTrees — the last resort before the process ends', () => {
+    async function forceKillTreesFor(platform: 'win32' | 'linux') {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      return (await import('../src/process/spawn.js')).forceKillTrees;
+    }
+
+    it('waits for each taskkill /T /F on Windows, within one shared budget', async () => {
+      const forceKillTrees = await forceKillTreesFor('win32');
+      let clock = 1_000;
+      forceKillTrees([fakeChild(11), fakeChild(22)], 3_000, () => {
+        const t = clock;
+        clock += 1_000; // a second passes between readings
+        return t;
+      });
+      expect(mocks.syncCalls).toEqual([
+        {
+          file: 'taskkill',
+          args: ['/pid', '11', '/T', '/F'],
+          timeout: 2_000,
+        },
+        {
+          file: 'taskkill',
+          args: ['/pid', '22', '/T', '/F'],
+          timeout: 1_000,
+        },
+      ]);
+    });
+
+    it('still dispatches the kill of a tree the budget left no time for', async () => {
+      const forceKillTrees = await forceKillTreesFor('win32');
+      const times = [0, 5_000]; // the budget is spent before the first kill
+      forceKillTrees([fakeChild(33)], 3_000, () => times.shift() ?? 5_000);
+      // Out of budget before it started: launched, not awaited.
+      expect(mocks.syncCalls).toEqual([]);
+      expect(mocks.execFileCalls).toEqual([
+        { file: 'taskkill', args: ['/pid', '33', '/T', '/F'] },
+      ]);
+    });
+
+    it('sends SIGKILL to each process group on POSIX, already synchronous', async () => {
+      const forceKillTrees = await forceKillTreesFor('linux');
+      const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+      forceKillTrees([fakeChild(44)], 3_000);
+      expect(kill).toHaveBeenCalledWith(-44, 'SIGKILL');
+      expect(mocks.syncCalls).toEqual([]);
     });
   });
 });

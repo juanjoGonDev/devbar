@@ -9,6 +9,7 @@ import { readLines } from './process/line-splitter.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
+  forceKillTrees,
   killGroup,
   resolveSpawnEnv,
   serviceSpawnOptions,
@@ -25,6 +26,12 @@ import {
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
+
+/**
+ * How long a forced stop may hold the process when Windows ends the session:
+ * well inside the few seconds it waits before ending the process itself.
+ */
+const FORCE_KILL_BUDGET_MS = 3_500;
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 export { deriveColor } from './process/tray-color.js';
@@ -381,17 +388,18 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    * survives for a later stop() to retry/escalate.
    */
   /**
-   * Forces every running service's tree down NOW, no grace: the last resort
-   * when the process is about to be terminated (Windows ending the session)
-   * and a graceful stop could not finish. Dispatched synchronously.
+   * Forces every running service's tree down NOW, no grace, and waits for it
+   * (within `budgetMs` in all): the last resort when the process is about to
+   * be terminated (Windows ending the session) and a graceful stop could not
+   * finish.
    */
-  forceKillAll(): void {
-    for (const state of this.states.values()) {
-      if (state.status !== 'running' || !state.child) continue;
-      if (isWin && state.child.pid != null)
-        this.killRequested.add(state.child.pid);
-      killGroup(state.child, 'SIGKILL');
-    }
+  forceKillAll(budgetMs = FORCE_KILL_BUDGET_MS): void {
+    const children = [...this.states.values()].flatMap((state) =>
+      state.status === 'running' && state.child ? [state.child] : [],
+    );
+    for (const child of children)
+      if (isWin && child.pid != null) this.killRequested.add(child.pid);
+    forceKillTrees(children, budgetMs);
   }
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
     const running = [...this.states]

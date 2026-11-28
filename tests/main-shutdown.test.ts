@@ -331,6 +331,24 @@ describe('src/main/shutdown.ts', () => {
       expect(h.calls).toContain('forceKillAll');
     });
 
+    it('writes the resume snapshot before forcing the services down', () => {
+      const order: string[] = [];
+      const h = harness({
+        sessionResume: () => ({
+          flush: () => {
+            order.push('flush');
+            return true;
+          },
+        }),
+        processManager: {
+          stopAll: () => new Promise(() => undefined),
+          forceKillAll: () => order.push('forceKillAll'),
+        },
+      });
+      h.controller.onSessionEnd(true);
+      expect(order).toEqual(['flush', 'forceKillAll']);
+    });
+
     it('stops gracefully, forcing nothing, on the advance notice', () => {
       const h = harness();
       h.blockStopAll(new Promise(() => undefined));

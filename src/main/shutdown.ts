@@ -245,10 +245,11 @@ export function createShutdownController(
       // resume snapshot is written and every service gets its soft stop.
       scheduleQuitAfterCleanup();
       // Windows ends the process once 'session-end' returns, so nothing
-      // awaited is guaranteed to run: force the trees down now (taskkill is
-      // launched before we return) rather than leave orphans holding ports.
-      // Best effort: a service gets only what the 'query-session-end' notice
-      // gave it of a graceful stop.
+      // awaited is guaranteed to run. The snapshot is already written (just
+      // above, synchronously); now the trees are forced down and WAITED for,
+      // within a few seconds in all, so no orphan keeps a port. The graceful
+      // stop stays best effort: a service gets only what the time since the
+      // 'query-session-end' notice gave it.
       if (final && phase !== 'done') deps.processManager.forceKillAll();
     },
 
