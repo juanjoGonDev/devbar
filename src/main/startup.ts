@@ -11,7 +11,7 @@ import {
 } from '../autostart-schedule.js';
 import type { Group, LogEntry, Workflow } from '../domain-types.js';
 import { runnableScriptCount } from '../pipeline-graph.js';
-import type { ResumeKind } from '../session-resume.js';
+import { resumeGate, type ResumeKind } from '../session-resume.js';
 import type { RunResult } from '../pre-script-runner.js';
 import { startupWorkflow } from '../workflows.js';
 
@@ -168,20 +168,11 @@ export function createStartup(deps: StartupDeps): Startup {
     resumeSavedServices(): void {
       // Nothing that would ask first is resumed unattended: no confirm-gated
       // command or action, no workflow whose manual trigger confirms.
-      const canResume = (id: string, kind: ResumeKind): boolean => {
-        if (kind === 'workflow') {
-          const workflow = configStore.listWorkflows().find((w) => w.id === id);
-          if (!workflow) return false;
-          const { trigger } = workflow;
-          return !(trigger.kind === 'manual' && trigger.confirm);
-        }
-        const resolved = processManager.resolveTarget(id);
-        const expected = kind === 'service' ? 'command' : 'action';
-        if (!resolved || resolved.kind !== expected) return false;
-        if (!resolved.target.command || !resolved.target.command.trim())
-          return false;
-        return !resolved.target.confirm;
-      };
+      const canResume = resumeGate({
+        resolveTarget: (id) => processManager.resolveTarget(id),
+        workflow: (id) =>
+          configStore.listWorkflows().find((w) => w.id === id) ?? null,
+      });
       const decision = deps.consumeSnapshot(canResume);
       const processes = [...decision.resume, ...decision.actions];
       // No window may exist yet (tray app) — then a toast is a harmless no-op.

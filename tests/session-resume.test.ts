@@ -8,6 +8,7 @@ import {
   RESUME_WINDOW_MS,
   SessionResumeTracker,
   consumeSnapshot,
+  resumeGate,
   runningSet,
   saveSnapshot,
   type ResumeSnapshot,
@@ -675,29 +676,61 @@ describe('SessionResumeTracker', () => {
 });
 
 describe('runningSet', () => {
-  it('collects the running services, actions and workflow runs', () => {
+  const resolveTarget = (id: string) =>
+    ({
+      'cmd:g1:web': { kind: 'command', target: { name: 'Web', command: 'x' } },
+      'cmd:g1:gated': {
+        kind: 'command',
+        target: { name: 'Gated', command: 'x', confirm: true },
+      },
+      'act:g1:build': {
+        kind: 'action',
+        target: { name: 'Build', command: 'pnpm build' },
+      },
+      'act:g1:blank': {
+        kind: 'action',
+        target: { name: 'Blank', command: ' ' },
+      },
+    })[id] ?? null;
+  const workflow = (id: string) =>
+    ({
+      wf1: { name: 'Deploy', trigger: { kind: 'manual', confirm: false } },
+      wf2: { name: 'Asks', trigger: { kind: 'manual', confirm: true } },
+    })[id] ?? null;
+
+  it('collects only what a relaunch would bring back, with its names', () => {
     expect(
       runningSet(
         {
-          runningCommandIds: () => ['cmd:g1:web'],
-          runningActionIds: () => ['act:g1:build', 'act:g1:gone'],
-          resolveTarget: (id) =>
-            id === 'act:g1:build' ? { target: { name: 'Build' } } : null,
+          runningCommandIds: () => ['cmd:g1:web', 'cmd:g1:gated'],
+          runningActionIds: () => ['act:g1:build', 'act:g1:blank', 'act:gone'],
+          resolveTarget,
         },
         {
           runStates: () => [
             { workflowId: 'wf1', status: 'running' },
-            { workflowId: 'wf2', status: 'success' },
+            { workflowId: 'wf2', status: 'running' },
+            { workflowId: 'wf3', status: 'success' },
           ],
-          workflowName: (id) => (id === 'wf1' ? 'Deploy' : null),
+          workflow,
         },
       ),
     ).toEqual({
       services: ['cmd:g1:web'],
-      actions: ['act:g1:build', 'act:g1:gone'],
+      actions: ['act:g1:build'],
       workflows: ['wf1'],
-      // For the install dialog: what each re-run is called, when known.
+      // For the install dialog: what each re-run is called.
       labels: ['Build', 'Deploy'],
     });
+  });
+
+  it('shares its gate with the relaunch', () => {
+    const gate = resumeGate({ resolveTarget, workflow });
+    expect(gate('cmd:g1:web', 'service')).toBe(true);
+    expect(gate('cmd:g1:gated', 'service')).toBe(false);
+    expect(gate('act:g1:build', 'service')).toBe(false); // wrong kind
+    expect(gate('act:g1:blank', 'action')).toBe(false);
+    expect(gate('wf2', 'workflow')).toBe(false);
+    expect(gate('gone', 'workflow')).toBe(false);
   });
 });

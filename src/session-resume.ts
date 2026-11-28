@@ -399,35 +399,79 @@ export class SessionResumeTracker {
   }
 }
 
+/** What the gate needs to know about the ids it is asked about. */
+export interface ResumeLookups {
+  resolveTarget: (id: string) => {
+    kind: string;
+    target: {
+      name?: string | undefined;
+      command?: string | undefined;
+      confirm?: boolean | undefined;
+    };
+  } | null;
+  workflow: (id: string) => {
+    name: string;
+    trigger: { kind: string; confirm?: boolean | undefined };
+  } | null;
+}
+
 /**
- * What runs right now, as a session hands it over: the services, the
- * actions in flight and the workflow runs. Workflows run pre-scripts, never
- * actions, so an action here was started on its own and re-runs on its own.
+ * Whether `id` may be restarted unattended: still configured, still of its
+ * kind, with something to run, and never behind a confirmation (a confirm-
+ * gated command or action, a manual workflow that asks first). The one
+ * predicate the relaunch and the install dialog's hint share.
+ */
+export function resumeGate({ resolveTarget, workflow }: ResumeLookups) {
+  return (id: string, kind: ResumeKind): boolean => {
+    if (kind === 'workflow') {
+      const trigger = workflow(id)?.trigger;
+      return (
+        trigger !== undefined && !(trigger.kind === 'manual' && trigger.confirm)
+      );
+    }
+    const resolved = resolveTarget(id);
+    const expected = kind === 'service' ? 'command' : 'action';
+    if (!resolved || resolved.kind !== expected) return false;
+    if (!resolved.target.command?.trim()) return false;
+    return !resolved.target.confirm;
+  };
+}
+
+/**
+ * What runs right now and a relaunch would bring back, as a session hands
+ * it over: the services, the actions in flight and the workflow runs, each
+ * through `resumeGate`. Workflows run pre-scripts, never actions, so an
+ * action here was started on its own and re-runs on its own.
  */
 export function runningSet(
   processManager: {
     runningCommandIds: () => string[];
     runningActionIds: () => string[];
-    resolveTarget: (id: string) => { target: { name: string } } | null;
+    resolveTarget: ResumeLookups['resolveTarget'];
   },
   workflowRunner: {
     runStates: () => ReadonlyArray<{ workflowId: string; status: string }>;
-    workflowName: (id: string) => string | null;
+    workflow: ResumeLookups['workflow'];
   },
 ): RunningSet {
-  const actions = processManager.runningActionIds();
+  const gate = resumeGate({
+    resolveTarget: (id) => processManager.resolveTarget(id),
+    workflow: (id) => workflowRunner.workflow(id),
+  });
+  const services = processManager
+    .runningCommandIds()
+    .filter((id) => gate(id, 'service'));
+  const actions = processManager
+    .runningActionIds()
+    .filter((id) => gate(id, 'action'));
   const workflows = workflowRunner
     .runStates()
     .filter((run) => run.status === 'running')
-    .map((run) => run.workflowId);
+    .map((run) => run.workflowId)
+    .filter((id) => gate(id, 'workflow'));
   const labels = [
     ...actions.map((id) => processManager.resolveTarget(id)?.target.name),
-    ...workflows.map((id) => workflowRunner.workflowName(id)),
+    ...workflows.map((id) => workflowRunner.workflow(id)?.name),
   ].filter((name): name is string => typeof name === 'string' && name !== '');
-  return {
-    services: processManager.runningCommandIds(),
-    actions,
-    workflows,
-    labels,
-  };
+  return { services, actions, workflows, labels };
 }
