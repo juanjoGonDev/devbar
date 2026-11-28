@@ -180,7 +180,7 @@ jobs:
       # The update, shutdown and session-resume paths differ per OS (bat vs
       # shell scripts, taskkill vs signals, file locks), so their tests run
       # on every runner, not only on the ubuntu `ci` job.
-      - name: Tests — updates, shutdown and session resume
+      - name: Tests — updates, shutdown, session resume and gh reports
         run: >-
           pnpm test
           tests/session-resume.test.ts
@@ -197,6 +197,8 @@ jobs:
           tests/main-confirm-queue.test.ts
           tests/main-startup.test.ts
           tests/postpone-choices.test.ts
+          tests/gh-issue.test.ts
+          tests/process-manager-reap.test.ts
 
       - name: Build and verify macOS release
         if: matrix.os == 'macos'

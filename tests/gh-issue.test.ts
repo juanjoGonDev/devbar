@@ -177,6 +177,11 @@ describe('src/gh-issue.ts', () => {
   });
 
   describe('execFileRunner', () => {
+    // What PATH lookup finds on this OS: gh.exe on Windows.
+    const GH = process.platform === 'win32' ? 'gh.exe' : 'gh';
+    const BREW = path.join(path.sep, 'opt', 'homebrew', 'bin');
+    const USR = path.join(path.sep, 'usr', 'bin');
+
     it('runs gh with the login shell PATH, hidden and bounded', async () => {
       const seen: { file: string; args: string[]; options: unknown }[] = [];
       const run = execFileRunner(
@@ -185,21 +190,21 @@ describe('src/gh-issue.ts', () => {
           done(null, 'ok');
         },
         () => ({
-          PATH: ['/opt/homebrew/bin', '/usr/bin'].join(path.delimiter),
+          PATH: [BREW, USR].join(path.delimiter),
         }),
         () => true,
       );
       await expect(run('gh', ['auth', 'status'], 5_000)).resolves.toBe('ok');
       expect(seen).toEqual([
         {
-          file: path.join('/opt/homebrew/bin', 'gh'),
+          file: path.join(BREW, GH),
           args: ['auth', 'status'],
           options: {
             timeout: 5_000,
             windowsHide: true,
             encoding: 'utf8',
             env: {
-              PATH: ['/opt/homebrew/bin', '/usr/bin'].join(path.delimiter),
+              PATH: [BREW, USR].join(path.delimiter),
             },
           },
         },
@@ -214,12 +219,12 @@ describe('src/gh-issue.ts', () => {
           done(null, '');
         },
         () => ({
-          PATH: ['.', '/opt/homebrew/bin', '/usr/bin'].join(path.delimiter),
+          PATH: ['.', BREW, USR].join(path.delimiter),
         }),
-        (candidate) => candidate === path.join('/opt/homebrew/bin', 'gh'),
+        (candidate) => candidate === path.join(BREW, GH),
       );
       await run('gh', [], 1);
-      expect(seen).toEqual([path.join('/opt/homebrew/bin', 'gh')]);
+      expect(seen).toEqual([path.join(BREW, GH)]);
     });
 
     it('fails without running anything when gh is on no PATH dir', async () => {
@@ -228,7 +233,7 @@ describe('src/gh-issue.ts', () => {
         () => {
           ran = true;
         },
-        () => ({ PATH: '/usr/bin' }),
+        () => ({ PATH: USR }),
         () => false,
       );
       await expect(run('gh', [], 1)).rejects.toThrow('gh');
@@ -239,7 +244,7 @@ describe('src/gh-issue.ts', () => {
       const run = execFileRunner(
         (_file, _args, _options, done) =>
           done(Object.assign(new Error('killed'), { killed: true }), ''),
-        () => ({ PATH: '/usr/bin' }),
+        () => ({ PATH: USR }),
         () => true,
       );
       await expect(run('gh', [], 1)).rejects.toMatchObject({ timedOut: true });
