@@ -85,6 +85,9 @@ export interface AppIpcDeps {
     applyUpdate: () => Promise<ApplyUpdateResult>;
     copyInstallCommand: () => Promise<{ ok: boolean; error?: string }>;
     showDownloadedFile: () => { ok: boolean; error?: string };
+    canInstallStaged: () => boolean;
+    installStagedHeadless: () => Promise<ApplyUpdateResult>;
+    cancelScheduledInstall: () => void;
   };
   /** stopAll wiped every log buffer, so a stale run id must not linger. */
   /** An import replaces every workflow: no run may outlive its own. */
@@ -136,6 +139,19 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
     deps.updater.runUpdateCheck({ manual: true }),
   );
   ipc.handle('updates:apply', () => deps.updater.applyUpdate());
+  // «Instalar ahora» on a postponed install: the user picked the moment, so
+  // no modal asks again (as from a phone). The schedule goes only once the
+  // swap can actually start.
+  ipc.handle('updates:installNow', () => {
+    if (!deps.updater.canInstallStaged())
+      return { ok: false, error: 'not_staged' };
+    deps.updater.cancelScheduledInstall();
+    return deps.updater.installStagedHeadless();
+  });
+  ipc.handle('updates:cancelSchedule', () => {
+    deps.updater.cancelScheduledInstall();
+    return { ok: true };
+  });
   // No arguments on purpose: the command and the file come from main's own
   // update state, never from the renderer.
   ipc.handle('updates:copyCommand', () => deps.updater.copyInstallCommand());

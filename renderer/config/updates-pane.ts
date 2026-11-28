@@ -36,8 +36,11 @@ export function wireUpdatesPane(
   const command = byId('update-command', HTMLElement);
   const copyBtn = byId('update-copy-command', HTMLButtonElement);
   const folderBtn = byId('update-open-folder', HTMLButtonElement);
+  const cancelScheduleBtn = byId('cancel-scheduled-install', HTMLButtonElement);
 
   let lastStatus: UpdateStatus | null = null;
+  /** The apply button installs at once: the install was postponed. */
+  let scheduled = false;
   let phase: UpdatePhase = { state: 'idle' };
   /** A pushed phase is fresher than the one in a pending boot read. */
   let phasePushed = false;
@@ -51,6 +54,8 @@ export function wireUpdatesPane(
       lastCheckLabel(s.lastCheckAt, new Date()),
     );
     els.status.textContent = view.text;
+    scheduled = view.scheduled === true;
+    if (cancelScheduleBtn) cancelScheduleBtn.hidden = !scheduled;
     if (card) card.dataset.state = view.badge;
     if (title) title.textContent = view.title;
     if (els.applyBtn) {
@@ -95,7 +100,9 @@ export function wireUpdatesPane(
       els.applyBtn.disabled = true;
       let quitting = false;
       try {
-        const res = await window.api.applyUpdate();
+        const res = await (scheduled
+          ? window.api.installUpdateNow()
+          : window.api.applyUpdate());
         // Progress and outcome arrive as phase pushes; only a restart (the
         // window is about to close) and an error nobody else shows get a toast.
         if (res && res.ok && res.inPlace)
@@ -115,6 +122,11 @@ export function wireUpdatesPane(
       }
     });
   }
+
+  if (cancelScheduleBtn)
+    cancelScheduleBtn.addEventListener('click', () => {
+      void window.api.cancelScheduledInstall();
+    });
 
   if (copyBtn)
     copyBtn.addEventListener('click', async () => {

@@ -5231,6 +5231,7 @@ body.prescript-confirm {
 }
 .prescript-confirm .pc-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   margin-top: 6px;
@@ -5253,6 +5254,16 @@ body.prescript-confirm {
 .prescript-confirm .pc-cancel {
   background: var(--error);
   color: #fff;
+}
+/* «Instalar a las HH:MM»: a quieter third answer, on its own row. */
+.prescript-confirm .pc-later {
+  flex-basis: 100%;
+  background: var(--btn-bg);
+  color: inherit;
+  box-shadow: var(--btn-shadow);
+}
+.prescript-confirm .pc-later[hidden] {
+  display: none;
 }
 
 /* ================================================================

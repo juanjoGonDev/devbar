@@ -19,6 +19,7 @@ function settings(extra: Partial<GlobalSettings> = {}): GlobalSettings {
     showHiddenGroupsFold: false,
     showHiddenWorkflowsFold: true,
     autoUpdate: false,
+    updateInstallTime: '22:00',
     mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
     ...extra,
   };
@@ -129,6 +130,38 @@ describe('renderer/config/settings-pane.ts', () => {
       expect(input('set-show-hidden-groups-fold').checked).toBe(true);
       expect(input('set-show-hidden-workflows-fold').checked).toBe(false);
       expect(input('set-auto-update').checked).toBe(true);
+    });
+  });
+
+  describe('the scheduled install time', () => {
+    const field = (): HTMLButtonElement => {
+      const el = document.querySelector<HTMLButtonElement>(
+        '#set-update-install-time .sched-time',
+      );
+      if (!el) throw new Error('no install time field');
+      return el;
+    };
+
+    it('shows the stored time next to the auto-update switch', async () => {
+      win = await openConfigWindow();
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings({ updateInstallTime: '21:30' }));
+      expect(field().getAttribute('aria-label')).toBe(
+        'Hora de «Instalar a las…»: 21:30',
+      );
+    });
+
+    it('saves a new time with the other settings', async () => {
+      win = await openConfigWindow();
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings({ updateInstallTime: '21:30' }));
+      field().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+      );
+      expect(win.argsFor('saveSettings').at(-1)?.[0]).toMatchObject({
+        updateInstallTime: '22:30',
+        autoUpdate: false,
+      });
     });
   });
 

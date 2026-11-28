@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import type { ConfirmDecision } from '../src/main/ipc-validators.js';
 import { harness, update, updatesDir } from './helpers/updater-harness.js';
 
 /**
@@ -10,11 +11,11 @@ import { harness, update, updatesDir } from './helpers/updater-harness.js';
 describe('src/main/updater.ts — install modal', () => {
   it('asks with the install modal once the download is ready, and installs nothing until answered', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    let answer: (yes: boolean) => void = () => undefined;
+    let answer: (decision: ConfirmDecision) => void = () => undefined;
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>((resolve) => {
+        return new Promise<ConfirmDecision>((resolve) => {
           answer = resolve;
         });
       },
@@ -22,7 +23,7 @@ describe('src/main/updater.ts — install modal', () => {
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.asked).toEqual(['1.3.0']));
     expect(h.calls, 'nothing while the modal waits').not.toContain('spawnSwap');
-    answer(false);
+    answer('cancel');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(
       h.calls.filter(
@@ -44,10 +45,52 @@ describe('src/main/updater.ts — install modal', () => {
   it('restarts and installs once the modal is answered yes', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();
-    h.confirm.answer = true;
+    h.confirm.answer = 'confirm';
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.calls).toContain('quit:200'));
     expect(h.calls).toContain('spawnSwap');
+    log.mockRestore();
+  });
+
+  it('postpones the install to the set time on «Instalar a las HH:MM»', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    h.confirm.answer = 'later';
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.scheduled()?.version).toBe('1.3.0'));
+    expect(h.calls).not.toContain('spawnSwap');
+    expect(h.updater.status().scheduledInstall).toEqual(h.scheduled());
+    h.updater.cancelScheduledInstall();
+    expect(h.updater.status().scheduledInstall).toBeNull();
+    h.updater.stop();
+    log.mockRestore();
+  });
+
+  it('asks nothing about a staged version already scheduled for later', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    h.setScheduled({ version: '1.3.0', at });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() =>
+      expect(h.updater.status().phase.state).toBe('ready-to-install'),
+    );
+    expect(h.asked).toEqual([]);
+    expect(h.scheduled()).toEqual({ version: '1.3.0', at });
+    h.updater.cancelScheduledInstall(); // no timer left behind
+    log.mockRestore();
+  });
+
+  it('asks about a newer version, dropping the schedule of the older one', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const h = harness();
+    h.setScheduled({
+      version: '1.2.5',
+      at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.asked).toEqual(['1.3.0']));
+    expect(h.scheduled()).toBeNull();
     log.mockRestore();
   });
 
@@ -56,7 +99,7 @@ describe('src/main/updater.ts — install modal', () => {
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>(() => undefined);
+        return new Promise<ConfirmDecision>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -71,11 +114,11 @@ describe('src/main/updater.ts — install modal', () => {
 
   it('starts a single swap when the phone installs while the modal waits', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    let answer: (yes: boolean) => void = () => undefined;
+    let answer: (decision: ConfirmDecision) => void = () => undefined;
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>((resolve) => {
+        return new Promise<ConfirmDecision>((resolve) => {
           answer = resolve;
         });
       },
@@ -86,7 +129,7 @@ describe('src/main/updater.ts — install modal', () => {
       ok: true,
       quitting: true,
     });
-    answer(true);
+    answer('confirm');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(h.calls.filter((call) => call === 'spawnSwap')).toHaveLength(1);
     log.mockRestore();
@@ -94,13 +137,13 @@ describe('src/main/updater.ts — install modal', () => {
 
   it('keeps the download the open modal asks about when a newer release turns up', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    let answer: (yes: boolean) => void = () => undefined;
+    let answer: (decision: ConfirmDecision) => void = () => undefined;
     let latest = update;
     const h = harness({
       checkForUpdate: () => Promise.resolve(latest),
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>((resolve) => {
+        return new Promise<ConfirmDecision>((resolve) => {
           answer = resolve;
         });
       },
@@ -113,7 +156,7 @@ describe('src/main/updater.ts — install modal', () => {
     expect(h.calls).not.toContain(`stage:${path.join(updatesDir, '1.4.0')}`);
     expect(h.dirs.get(updatesDir)).toContain('1.3.0');
     expect(h.updater.staged()?.version).toBe('1.3.0');
-    answer(true);
+    answer('confirm');
     await vi.waitFor(() => expect(h.calls).toContain('spawnSwap'));
     log.mockRestore();
   });
@@ -123,7 +166,7 @@ describe('src/main/updater.ts — install modal', () => {
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>(() => undefined);
+        return new Promise<ConfirmDecision>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -144,7 +187,7 @@ describe('src/main/updater.ts — install modal', () => {
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>(() => undefined);
+        return new Promise<ConfirmDecision>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -169,7 +212,7 @@ describe('src/main/updater.ts — install modal', () => {
       checkForUpdate: () => Promise.resolve(latest),
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<boolean>(() => undefined);
+        return new Promise<ConfirmDecision>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -353,7 +396,7 @@ describe('src/main/updater.ts — install modal', () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     let latest = update;
     const h = harness({ checkForUpdate: () => Promise.resolve(latest) });
-    h.confirm.answer = true;
+    h.confirm.answer = 'confirm';
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.calls).toContain('quit:200'));
     latest = { ...update, version: '1.4.0' };

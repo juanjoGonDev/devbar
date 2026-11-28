@@ -23,6 +23,7 @@ describe('src/main/updater.ts', () => {
         lastCheckAt: null,
         currentVersion: '1.2.0',
         phase: { state: 'idle' },
+        scheduledInstall: null,
       });
       expect(h.updater.available()).toBeNull();
       expect(h.updater.staged()).toBeNull();
@@ -299,8 +300,8 @@ describe('src/main/updater.ts', () => {
             return Promise.resolve(null);
           },
         });
-        h.updater.startCheckLoop();
-        h.updater.startCheckLoop(); // one loop, however often it is started
+        h.updater.startCheckLoop(() => undefined);
+        h.updater.startCheckLoop(() => undefined); // one loop, however often it is started
         await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
         expect(checks).toBe(2);
         h.updater.stop();
@@ -431,7 +432,7 @@ describe('src/main/updater.ts', () => {
           version: update.version,
           appPath: '/staged',
         });
-        h.confirm.answer = true;
+        h.confirm.answer = 'confirm';
         await expect(h.updater.applyUpdate()).resolves.toEqual({
           ok: true,
           quitting: true,
@@ -458,7 +459,7 @@ describe('src/main/updater.ts', () => {
       const h = harness();
       await h.updater.runUpdateCheck();
       await stagedAndAsked(h);
-      h.confirm.answer = true;
+      h.confirm.answer = 'confirm';
       await expect(h.updater.applyUpdate()).resolves.toEqual({
         ok: true,
         quitting: true,
@@ -508,7 +509,7 @@ describe('src/main/updater.ts', () => {
       });
       await h.updater.runUpdateCheck();
       await stagedAndAsked(h);
-      h.confirm.answer = true;
+      h.confirm.answer = 'confirm';
       await expect(h.updater.applyUpdate()).resolves.toMatchObject({
         ok: false,
         error: 'permission denied',

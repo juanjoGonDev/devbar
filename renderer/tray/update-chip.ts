@@ -1,4 +1,5 @@
 import { latestWins } from '../latest-wins.js';
+import { scheduledInstallTime } from '../scheduled-install.js';
 import type { UpdatePhase, UpdateStatus } from '../../src/ipc-contract.js';
 import { showToast } from './host.js';
 import {
@@ -54,6 +55,38 @@ async function retry(phase: UpdatePhase): Promise<void> {
 }
 
 let dismissedKey: string | null = null;
+/** The newest status and phase: the strip shows the phase, else a schedule. */
+let currentStatus: UpdateStatus | null = null;
+let currentPhase: UpdatePhase = { state: 'idle' };
+
+/** «Instalar a las HH:MM» was chosen: when, install now, or cancel. */
+function scheduledContent(): { children: Node[]; title: string } | null {
+  const time = scheduledInstallTime(currentStatus);
+  if (!time) return null;
+  return {
+    title: '',
+    children: [
+      stripIcon('clock', 'strip-muted'),
+      stripSpan('strip-title', `Se instalará a las ${time}`),
+      stripTextButton('Instalar ahora', () => void installNow()),
+      stripIconButton(
+        'prestep-cancel',
+        'x',
+        'Cancelar la instalación programada',
+        () => void window.api.cancelScheduledInstall(),
+      ),
+    ],
+  };
+}
+
+async function installNow(): Promise<void> {
+  const res = await window.api.installUpdateNow();
+  if (res && !res.ok && !res.busy)
+    showToast(
+      `No se pudo actualizar: ${typeof res.error === 'string' && res.error ? res.error : 'desconocido'}`,
+      'error',
+    );
+}
 
 function stripContent(phase: UpdatePhase): {
   children: Node[];
@@ -123,12 +156,20 @@ function stripContent(phase: UpdatePhase): {
 }
 
 function showPhase(phase: UpdatePhase): void {
+  currentPhase = phase;
   const el = document.getElementById('update-strip');
   if (!el) return;
   const key = phaseKey(phase);
   // A dismissal holds only for the phase it dismissed.
   if (dismissedKey !== key) dismissedKey = null;
-  const content = dismissedKey === null ? stripContent(phase) : null;
+  const content =
+    dismissedKey === null
+      ? (stripContent(phase) ??
+        // Only while nothing runs: a step under way says what it does.
+        (['idle', 'available', 'ready-to-install'].includes(phase.state)
+          ? scheduledContent()
+          : null))
+      : null;
   el.title = content?.title ?? '';
   paintStrip(el, content?.children ?? null);
 }
@@ -145,14 +186,17 @@ export function wireUpdateChip(): void {
       // would be undone here, dropping the dot from the version chip until
       // the next check hours later.
       if (initialUpdateStatus()) {
+        currentStatus = status;
         markVersionUpdate(status);
-        if (status?.phase && !phasePushed) showPhase(status.phase);
+        showPhase(status?.phase && !phasePushed ? status.phase : currentPhase);
       }
     })
     .catch(() => {});
   window.api.onUpdateStatus((status) => {
     pushedUpdateStatus.invalidate();
+    currentStatus = status;
     markVersionUpdate(status);
+    showPhase(currentPhase);
   });
   window.api.onUpdatePhase((phase) => {
     phasePushed = true;

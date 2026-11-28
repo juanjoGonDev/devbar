@@ -82,6 +82,7 @@ function updateStatus(version: string | null): UpdateStatus {
       : null,
     staged: null,
     lastCheckAt: null,
+    scheduledInstall: null,
     currentVersion: '0.0.0',
     phase: { state: 'idle' },
   };

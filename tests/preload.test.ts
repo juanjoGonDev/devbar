@@ -324,6 +324,18 @@ const FORWARDS: readonly Forward[] = [
   ['checkForUpdates', (api) => api.checkForUpdates(), 'updates:check', []],
   ['applyUpdate', (api) => api.applyUpdate(), 'updates:apply', []],
   [
+    'installUpdateNow',
+    (api) => api.installUpdateNow(),
+    'updates:installNow',
+    [],
+  ],
+  [
+    'cancelScheduledInstall',
+    (api) => api.cancelScheduledInstall(),
+    'updates:cancelSchedule',
+    [],
+  ],
+  [
     'copyUpdateCommand',
     (api) => api.copyUpdateCommand(),
     'updates:copyCommand',

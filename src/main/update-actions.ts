@@ -1,4 +1,5 @@
 import { errorMessage } from './ipc-validators.js';
+import { shouldNotifyUpdate } from './update-plan.js';
 import type { ApplyUpdateResult } from './assisted-update.js';
 import type { UpdatePhase } from '../ipc-contract.js';
 
@@ -90,4 +91,30 @@ export function noticeReady(
     cta: { label: 'Reiniciar e instalar', action: 'install-update' },
     logOnly: true,
   });
+}
+
+/**
+ * The non-insistent «vX disponible» banner of the manual (assisted) route:
+ * at most once per launch unless asked for, never over the open config
+ * window. True when it was shown.
+ */
+export function noticeAvailable(
+  deps: {
+    configFocused: () => boolean;
+    showBannerNotification: (
+      title: string,
+      body: string,
+      options: { cta: { label: string; action: string } },
+    ) => void;
+  },
+  title: string,
+  version: string,
+  when: { manual: boolean; notifiedThisLaunch: boolean },
+): boolean {
+  if (!shouldNotifyUpdate({ ...when, configFocused: deps.configFocused() }))
+    return false;
+  deps.showBannerNotification(title, `v${version} disponible.`, {
+    cta: { label: 'Ver', action: 'open-about' },
+  });
+  return true;
 }

@@ -244,6 +244,7 @@ const updater = createUpdater({
     Boolean(registry.config && (registry.config as BrowserWindow).isFocused()),
   autoUpdate: () => configStore.getGlobalSettings().autoUpdate,
   confirmInstall: confirms.confirmInstall,
+  installSchedule: configStore,
 });
 
 const startup = createStartup({
@@ -394,7 +395,7 @@ function scheduleBootWork(): void {
   schedules.startScheduleLoop();
   powerMonitor.on('resume', () => void schedules.checkSchedules(new Date()));
   void updater.runUpdateCheck();
-  updater.startCheckLoop();
+  updater.startCheckLoop((wake) => powerMonitor.on('resume', wake));
 }
 
 // ─────────────────────── App lifecycle ───────────────────────────────

@@ -28,8 +28,14 @@ export interface Updater {
   available: () => AvailableUpdate | null;
   staged: () => StagedUpdate | null;
   setSimulatedUpdate: (update: AvailableUpdate | null) => void;
-  /** Check for a release every five minutes, from now until `stop`. */
-  startCheckLoop: () => void;
+  /**
+   * Check for a release every five minutes, from now until `stop`.
+   * `onWake` subscribes to the machine waking up, when a scheduled install's
+   * timer is recomputed from the wall clock.
+   */
+  startCheckLoop: (onWake: (listener: () => void) => void) => void;
+  /** Forget «Instalar a las HH:MM»: the update waits to be installed again. */
+  cancelScheduledInstall: () => void;
   /** The app is quitting: no more checks, and every download is aborted. */
   stop: () => void;
 }

@@ -123,6 +123,30 @@ describe('renderer/config/updates-pane.ts', () => {
       );
     });
 
+    it('says when a postponed install runs, offering it now or not at all', async () => {
+      win = await openConfigWindow();
+      const at = new Date(2026, 10, 28, 22, 0).toISOString();
+      await win.settle('getUpdateStatus', {
+        ...staged('9.9.9'),
+        scheduledInstall: { version: '9.9.9', at },
+      });
+      expect(statusText()).toContain('Se instalará a las 22:00');
+      expect(button('apply-update').textContent).toBe('Instalar ahora');
+      const cancel = button('cancel-scheduled-install');
+      expect(cancel.hidden).toBe(false);
+      button('apply-update').click();
+      expect(win.callCount('installUpdateNow')).toBe(1);
+      expect(win.callCount('applyUpdate')).toBe(0);
+      cancel.click();
+      expect(win.callCount('cancelScheduledInstall')).toBe(1);
+    });
+
+    it('hides the cancel button with nothing scheduled', async () => {
+      win = await openConfigWindow();
+      await win.settle('getUpdateStatus', staged('9.9.9'));
+      expect(button('cancel-scheduled-install').hidden).toBe(true);
+    });
+
     it('ignores an empty status', async () => {
       win = await openConfigWindow();
       await win.settle('getUpdateStatus', null);

@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type { GlobalSettings } from '../domain-types.js';
+import { isClockTime } from './install-schedule.js';
 import type {
   ConfigSection,
   ImportPreview,
@@ -31,7 +32,7 @@ export interface IpcRegistrar {
 }
 
 /** `confirm` proceeds with the gated start; `cancel` declines it. */
-export type ConfirmDecision = 'confirm' | 'cancel';
+export type ConfirmDecision = 'confirm' | 'cancel' | 'later';
 
 export function errorMessage(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
@@ -87,7 +88,7 @@ export function ipcConfigSection(value: unknown): ConfigSection {
   return value;
 }
 export function ipcConfirmDecision(value: unknown): ConfirmDecision {
-  if (value !== 'confirm' && value !== 'cancel')
+  if (value !== 'confirm' && value !== 'cancel' && value !== 'later')
     throw new TypeError('Invalid IPC confirmation decision');
   return value;
 }
@@ -143,6 +144,11 @@ export function ipcGlobalSettingsPatch(
     )
       throw new TypeError('Invalid IPC theme');
     patch['theme'] = raw['theme'];
+  }
+  if (raw['updateInstallTime'] !== undefined) {
+    if (!isClockTime(raw['updateInstallTime']))
+      throw new TypeError('Invalid IPC updateInstallTime');
+    patch['updateInstallTime'] = raw['updateInstallTime'];
   }
   for (const field of ['maxLogLines'] as const) {
     if (raw[field] !== undefined) patch[field] = ipcNumber(raw[field], field);

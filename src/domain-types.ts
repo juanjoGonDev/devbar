@@ -334,6 +334,8 @@ export interface GlobalSettings {
    * Off, only «Buscar ahora» checks. Installing always waits for the user.
    */
   autoUpdate: boolean;
+  /** «HH:MM» the install modal's «Instalar a las…» postpones an update to. */
+  updateInstallTime: string;
   /** The MCP server for AI assistants; changed only by `setMcpEnabled`. */
   mcp: McpSettings;
 }

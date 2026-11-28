@@ -213,7 +213,7 @@ describe('src/main/confirm-queue.ts', () => {
   describe('confirmInstall', () => {
     it('asks to restart and install the downloaded version, with no countdown', async () => {
       const { queue, timers } = harness();
-      const answer = queue.confirmInstall('1.3.0');
+      const answer = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       expect(queue.getContext('t1')).toEqual({
         name: 'DevBar v1.3.0',
@@ -227,17 +227,38 @@ describe('src/main/confirm-queue.ts', () => {
           'Ya está descargada. DevBar se cerrará, se sustituirá por la nueva versión y volverá a abrirse sola.',
         confirmLabel: 'Reiniciar e instalar',
         cancelLabel: 'Ahora no',
+        laterLabel: 'Instalar a las 22:00',
         clickToConfirm: true,
       });
       expect(timers).toHaveLength(0);
       queue.resolveConfirm('t1', 'confirm');
-      await expect(answer).resolves.toBe(true);
+      await expect(answer).resolves.toBe('confirm');
+    });
+
+    it('answers «later» when the user postpones it to the set time', async () => {
+      const { queue } = harness();
+      const answer = queue.confirmInstall('1.3.0', '21:30');
+      await tick();
+      expect(queue.getContext('t1')?.laterLabel).toBe('Instalar a las 21:30');
+      queue.resolveConfirm('t1', 'later');
+      await expect(answer).resolves.toBe('later');
+    });
+
+    it('treats «later» on a script confirmation as a no', async () => {
+      const { queue } = harness();
+      const answer = queue.confirmIfNeeded(
+        { ...script, confirm: true } as never,
+        null,
+      );
+      await tick();
+      queue.resolveConfirm('t1', 'later');
+      await expect(answer).resolves.toBe(false);
     });
 
     it('waits its turn behind a script confirmation', async () => {
       const { queue, windows } = harness();
       void queue.confirmScript(script, null);
-      const answer = queue.confirmInstall('1.3.0');
+      const answer = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       expect(windows).toHaveLength(1);
       expect(queue.getContext('t1')?.name, 'the script opens first').toBe(
@@ -248,18 +269,18 @@ describe('src/main/confirm-queue.ts', () => {
       expect(windows).toHaveLength(2);
       expect(queue.getContext('t2')?.title).toBe('DevBar v1.3.0 está lista');
       queue.resolveConfirm('t2', 'cancel');
-      await expect(answer).resolves.toBe(false);
+      await expect(answer).resolves.toBe('cancel');
     });
 
     it('steps aside, unanswered, for a script confirmation', async () => {
       const { queue, windows } = harness();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       const command = queue.confirmIfNeeded(
         makeCommand({ confirm: true }),
         null,
       );
-      await expect(install).resolves.toBe(false);
+      await expect(install).resolves.toBe('cancel');
       expect(windows[0]?.win.closed).toBe(true);
       await tick();
       expect(windows).toHaveLength(2);
@@ -269,12 +290,12 @@ describe('src/main/confirm-queue.ts', () => {
 
     it('steps aside before it ever shows when a script arrives first', async () => {
       const { queue, windows } = harness();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       const command = queue.confirmIfNeeded(
         makeCommand({ confirm: true }),
         null,
       );
-      await expect(install).resolves.toBe(false);
+      await expect(install).resolves.toBe('cancel');
       await tick();
       expect(windows, 'only the script modal opened').toHaveLength(1);
       queue.resolveConfirm('t1', 'confirm');
@@ -285,14 +306,14 @@ describe('src/main/confirm-queue.ts', () => {
       const { queue, windows } = harness();
       const first = queue.confirmScript(script, null);
       await tick();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       const command = queue.confirmIfNeeded(
         makeCommand({ confirm: true }),
         null,
       );
       queue.resolveConfirm('t1', 'confirm');
       await expect(first).resolves.toBe(true);
-      await expect(install).resolves.toBe(false);
+      await expect(install).resolves.toBe('cancel');
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'confirm');
@@ -301,10 +322,10 @@ describe('src/main/confirm-queue.ts', () => {
 
     it('steps aside for a workflow confirmation', async () => {
       const { queue, windows } = harness();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       const workflow = queue.confirmInteractive(script, null);
-      await expect(install).resolves.toBe(false);
+      await expect(install).resolves.toBe('cancel');
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'confirm');
@@ -313,15 +334,15 @@ describe('src/main/confirm-queue.ts', () => {
 
     it('steps aside for a pre-script as well', async () => {
       const { queue } = harness();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       void queue.confirmScript(script, null);
-      await expect(install).resolves.toBe(false);
+      await expect(install).resolves.toBe('cancel');
     });
 
     it('stays open through a pipeline cancel, and off a phone', async () => {
       const { queue } = harness();
-      void queue.confirmInstall('1.3.0');
+      void queue.confirmInstall('1.3.0', '22:00');
       await tick();
       queue.cancelConfirm();
       expect(queue.hasPending('t1')).toBe(true);
@@ -346,8 +367,8 @@ describe('src/main/confirm-queue.ts', () => {
       const { queue, windows } = harness();
       void queue.confirmInteractive(script, null);
       await tick();
-      const install = queue.confirmInstall('1.3.0');
-      await expect(install).resolves.toBe(false);
+      const install = queue.confirmInstall('1.3.0', '22:00');
+      await expect(install).resolves.toBe('cancel');
       expect(windows).toHaveLength(1);
     });
   });
@@ -355,7 +376,9 @@ describe('src/main/confirm-queue.ts', () => {
   describe('a window that cannot open', () => {
     it('leaves no stale entry behind', async () => {
       const { queue } = harness(new Error('no window'));
-      await expect(queue.confirmInstall('1.3.0')).rejects.toThrow('no window');
+      await expect(queue.confirmInstall('1.3.0', '22:00')).rejects.toThrow(
+        'no window',
+      );
       expect(queue.hasPending('t1')).toBe(false);
     });
   });
@@ -363,15 +386,15 @@ describe('src/main/confirm-queue.ts', () => {
   describe('windowClosed', () => {
     it('is a cancel when the window just closes', async () => {
       const { queue } = harness();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       queue.windowClosed('t1');
-      await expect(install).resolves.toBe(false);
+      await expect(install).resolves.toBe('cancel');
     });
 
     it('reports an install prompt that never loaded, instead of «Ahora no»', async () => {
       const { queue } = harness();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       await tick();
       queue.windowClosed('t1', 'missing page');
       await expect(install).rejects.toThrow('missing page');
@@ -396,15 +419,15 @@ describe('src/main/confirm-queue.ts', () => {
 
     it('keeps the queue moving after a failed install prompt', async () => {
       const { queue, windows } = harness();
-      const install = queue.confirmInstall('1.3.0');
-      const next = queue.confirmInstall('1.4.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
+      const next = queue.confirmInstall('1.4.0', '22:00');
       await tick();
       queue.windowClosed('t1', 'missing page');
       await expect(install).rejects.toThrow('missing page');
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'cancel');
-      await expect(next).resolves.toBe(false);
+      await expect(next).resolves.toBe('cancel');
     });
   });
 
@@ -424,12 +447,12 @@ describe('src/main/confirm-queue.ts', () => {
       const { queue, windows } = harness();
       const preview = queue.previewInstall('1.3.0');
       await tick();
-      const install = queue.confirmInstall('1.3.0');
+      const install = queue.confirmInstall('1.3.0', '22:00');
       await expect(preview).resolves.toBe(false);
       await tick();
       expect(windows).toHaveLength(2);
       queue.resolveConfirm('t2', 'confirm');
-      await expect(install).resolves.toBe(true);
+      await expect(install).resolves.toBe('confirm');
     });
 
     it('never shows ahead of a real install queued after it', async () => {
@@ -437,7 +460,7 @@ describe('src/main/confirm-queue.ts', () => {
       void queue.confirmScript(script, null);
       await tick();
       const preview = queue.previewInstall('1.3.0');
-      void queue.confirmInstall('1.3.0');
+      void queue.confirmInstall('1.3.0', '22:00');
       queue.resolveConfirm('t1', 'confirm');
       await expect(preview).resolves.toBe(false);
       await tick();

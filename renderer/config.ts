@@ -261,6 +261,7 @@ const settings = createSettingsPane(
     autostart: setAutostart,
     autostartHint,
     autoUpdate: setAutoUpdate,
+    updateInstallTime: byId('set-update-install-time', HTMLElement),
     silenceWarnings: setSilenceWarnings,
     silenceErrors: setSilenceErrors,
     maxLogLines: setMaxLogLines,

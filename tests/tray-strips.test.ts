@@ -30,6 +30,7 @@ function updateStatus(version: string | null): UpdateStatus {
       : null,
     staged: null,
     lastCheckAt: null,
+    scheduledInstall: null,
     currentVersion: '0.0.0',
     phase: { state: 'idle' },
   };
@@ -224,6 +225,51 @@ describe('renderer/tray.ts status strips', () => {
       await win.push('onUpdatePhase', { state: 'idle' });
       expect(strip().hidden).toBe(true);
       expect(strips().hidden).toBe(true);
+    });
+
+    describe('an install postponed to a time', () => {
+      const at = new Date(2026, 10, 28, 22, 0).toISOString();
+      const scheduled = (): UpdateStatus => ({
+        ...updateStatus('9.9.9'),
+        staged: { version: '9.9.9', appPath: '/tmp/DevBar.app' },
+        scheduledInstall: { version: '9.9.9', at },
+      });
+
+      it('says when it installs, with install now and cancel', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        expect(strip().hidden).toBe(false);
+        expect(stripText(strip())).toBe(
+          '[clock] Se instalará a las 22:00 Instalar ahora [x]',
+        );
+        click(strip().querySelector('.strip-text-btn') ?? strip());
+        expect(win.callCount('installUpdateNow')).toBe(1);
+        const cancel = strip().querySelector('.prestep-cancel');
+        expect(cancel?.getAttribute('aria-label')).toBe(
+          'Cancelar la instalación programada',
+        );
+        click(cancel ?? strip());
+        expect(win.callCount('cancelScheduledInstall')).toBe(1);
+      });
+
+      it('gives way to a running update step', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        await win.push('onUpdatePhase', {
+          state: 'restarting',
+          version: '9.9.9',
+        });
+        expect(stripText(strip())).not.toContain('Se instalará');
+      });
+
+      it('shows nothing for a schedule of a version no longer staged', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', {
+          ...scheduled(),
+          staged: { version: '9.9.8', appPath: '/tmp/DevBar.app' },
+        });
+        expect(strip().hidden).toBe(true);
+      });
     });
 
     it('shows the phase from the initial read when nothing was pushed', async () => {

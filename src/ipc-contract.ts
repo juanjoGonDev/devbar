@@ -154,6 +154,8 @@ export interface PrescriptConfirmContext {
   detail?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** A third answer, `later`: installing an update at the set time. */
+  laterLabel?: string;
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;
@@ -373,7 +375,7 @@ export interface DevBarApi
   ): Promise<PrescriptConfirmContext | null>;
   resolvePrescriptConfirm(
     token: string,
-    decision: 'confirm' | 'cancel',
+    decision: 'confirm' | 'cancel' | 'later',
   ): Promise<SimpleResult>;
   quit(): Promise<SimpleResult>;
   /**

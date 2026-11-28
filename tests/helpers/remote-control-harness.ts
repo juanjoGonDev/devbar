@@ -97,6 +97,7 @@ export function fakeRuntime(): RemoteControlRuntime {
         lastCheckAt: null,
         currentVersion: '0.11.0',
         phase: { state: 'idle' },
+        scheduledInstall: null,
       }),
       canInstallStaged: () => false,
       installStagedHeadless: () => Promise.resolve({ ok: false }),

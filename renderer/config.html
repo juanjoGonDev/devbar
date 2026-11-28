@@ -166,6 +166,16 @@
                   ></span
                 >
               </label>
+              <div class="settings-row">
+                <span class="settings-row-label"
+                  >Hora de «Instalar a las…»
+                  <small
+                    >Al pedirte permiso para reiniciar, puedes dejar la
+                    instalación para esta hora.</small
+                  ></span
+                >
+                <div id="set-update-install-time"></div>
+              </div>
             </section>
           </div>
           <div class="settings-group">
@@ -1069,6 +1079,14 @@
                   >
                     <span class="icon" data-icon="refresh-cw"></span
                     ><span class="btn-label">Buscar ahora</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="cancel-scheduled-install"
+                    class="small-btn"
+                    hidden
+                  >
+                    Cancelar
                   </button>
                   <button
                     type="button"

@@ -7,6 +7,8 @@ import path from 'node:path';
 import { createUpdater, type UpdaterDeps } from '../../src/main/updater.js';
 import type { AvailableUpdate } from '../../src/domain-types.js';
 import type { UpdatePhase } from '../../src/ipc-contract.js';
+import type { ConfirmDecision } from '../../src/main/ipc-validators.js';
+import type { ScheduledInstall } from '../../src/main/install-schedule.js';
 
 export const updatesDir = path.join(path.sep, 'home', 'updates');
 
@@ -26,7 +28,9 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
   /** Every version the install modal asked about, in order. */
   const asked: string[] = [];
   /** What the user answers in the install modal; «Ahora no» by default. */
-  const confirm = { answer: false };
+  const confirm: { answer: ConfirmDecision } = { answer: 'cancel' };
+  /** The postponed install, as the config store keeps it. */
+  let scheduled: ScheduledInstall | null = null;
   /** Notices kept for a linked phone. */
   const notices: string[] = [];
   const toasts: { kind: string; message: string }[] = [];
@@ -130,6 +134,13 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
       asked.push(version);
       return Promise.resolve(confirm.answer);
     },
+    installSchedule: {
+      getScheduledInstall: () => scheduled,
+      saveScheduledInstall: (next) => {
+        scheduled = next;
+      },
+      getGlobalSettings: () => ({ updateInstallTime: '22:00' }),
+    },
     ...overrides,
   };
   return {
@@ -145,5 +156,9 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
     processes,
     removed,
     dirs,
+    scheduled: () => scheduled,
+    setScheduled: (next: ScheduledInstall | null) => {
+      scheduled = next;
+    },
   };
 }

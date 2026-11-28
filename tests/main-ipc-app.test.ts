@@ -18,7 +18,10 @@ const payload = {
   globalSettings: {},
 } as unknown as ImportPayload;
 
-function harness(overrides: Partial<AppIpcDeps> = {}) {
+function harness(
+  overrides: Partial<AppIpcDeps> = {},
+  { installable = true }: { installable?: boolean } = {},
+) {
   const calls: string[] = [];
   const written: { path: string; contents: string }[] = [];
   const timers: (() => void)[] = [];
@@ -78,6 +81,7 @@ function harness(overrides: Partial<AppIpcDeps> = {}) {
         available: null,
         staged: null,
         lastCheckAt: null,
+        scheduledInstall: null,
         currentVersion: '1.2.0',
         phase: { state: 'idle' },
       }),
@@ -97,6 +101,12 @@ function harness(overrides: Partial<AppIpcDeps> = {}) {
         calls.push('showDownload');
         return { ok: false, error: 'no_file' };
       },
+      canInstallStaged: () => installable,
+      installStagedHeadless: () => {
+        calls.push('installHeadless');
+        return Promise.resolve({ ok: true, quitting: true });
+      },
+      cancelScheduledInstall: () => calls.push('cancelSchedule'),
     },
     workflowRunner: { cancelAll: () => calls.push('cancelWorkflows') },
     expandTilde: (value) => value.replace('~', '/home/me'),
@@ -169,6 +179,8 @@ describe('src/main/ipc/app-ipc.ts', () => {
         'updates:status',
         'updates:check',
         'updates:apply',
+        'updates:installNow',
+        'updates:cancelSchedule',
         'updates:copyCommand',
         'updates:showDownload',
         'updates:changelog',
@@ -327,6 +339,30 @@ describe('src/main/ipc/app-ipc.ts', () => {
         error: 'no_file',
       });
       expect(h.calls).toEqual(['copyCommand', 'showDownload']);
+    });
+
+    it('installs a postponed update now, with no modal, dropping its time', async () => {
+      const h = harness();
+      await expect(h.ipc.invoke('updates:installNow')).resolves.toEqual({
+        ok: true,
+        quitting: true,
+      });
+      expect(h.calls).toEqual(['cancelSchedule', 'installHeadless']);
+    });
+
+    it('keeps the schedule when nothing could be installed now', () => {
+      const h = harness({}, { installable: false });
+      expect(h.ipc.invoke('updates:installNow')).toEqual({
+        ok: false,
+        error: 'not_staged',
+      });
+      expect(h.calls).toEqual([]);
+    });
+
+    it('cancels a postponed install', () => {
+      const h = harness();
+      expect(h.ipc.invoke('updates:cancelSchedule')).toEqual({ ok: true });
+      expect(h.calls).toEqual(['cancelSchedule']);
     });
 
     it('serves the last five releases with the repo link', async () => {

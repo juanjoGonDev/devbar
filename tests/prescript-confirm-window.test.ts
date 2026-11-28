@@ -159,6 +159,27 @@ describe('renderer/prescript-confirm.ts', () => {
       ]);
     });
 
+    it('postpones an install to the set time from its third button', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ laterLabel: 'Instalar a las 22:00', clickToConfirm: true }),
+      );
+      const later = byId('pc-btn-later');
+      expect(later.hidden).toBe(false);
+      expect(later.textContent).toBe('Instalar a las 22:00');
+      later.click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        ['t1', 'later'],
+      ]);
+    });
+
+    it('has no third button for a script', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle('getPrescriptConfirmContext', context());
+      expect(byId('pc-btn-later').hidden).toBe(true);
+    });
+
     it('cancels from the cancel button', async () => {
       const gate = await openGate('?token=t1');
       await gate.settle('getPrescriptConfirmContext', context());

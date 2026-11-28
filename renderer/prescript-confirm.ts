@@ -13,7 +13,7 @@ let keyboardConfirms = false;
 // No yes at all, not even a click, before the question is on screen: the
 // window may show while its context is still loading. A no is always fine.
 let asked = false;
-function decide(decision: 'confirm' | 'cancel'): void {
+function decide(decision: 'confirm' | 'cancel' | 'later'): void {
   if (decided || !token) return;
   decided = true;
   if (countdownInterval) clearInterval(countdownInterval);
@@ -53,6 +53,10 @@ async function init(): Promise<void> {
       context.confirmLabel;
   if (context.cancelLabel)
     byId('pc-btn-cancel', HTMLButtonElement).textContent = context.cancelLabel;
+  // A third answer (installing an update later): shown only when offered.
+  const later = byId('pc-btn-later', HTMLButtonElement);
+  later.textContent = context.laterLabel ?? '';
+  later.hidden = !context.laterLabel;
   if (context.secs != null) {
     const button = byId(
       context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',
@@ -83,6 +87,9 @@ byId('pc-btn-confirm', HTMLButtonElement).addEventListener('click', (event) => {
 byId('pc-btn-cancel', HTMLButtonElement).addEventListener('click', () =>
   decide('cancel'),
 );
+byId('pc-btn-later', HTMLButtonElement).addEventListener('click', () => {
+  if (asked) decide('later');
+});
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && keyboardConfirms) decide('confirm');
   else if (event.key === 'Escape') decide('cancel');
