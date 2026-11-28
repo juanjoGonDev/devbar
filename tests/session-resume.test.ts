@@ -507,7 +507,7 @@ describe('the resume window setting', () => {
     );
   });
 
-  it('never goes stale with «Sin límite»', () => {
+  it('never goes stale with «Siempre»', () => {
     saveSnapshot(dir, ['cmd:g1:a'], 'live', clock);
     expect(
       consumeSnapshot(dir, () => true, 'unlimited', after(30 * 24 * HOUR))

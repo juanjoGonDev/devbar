@@ -147,14 +147,18 @@ describe('renderer/config/settings-pane.ts', () => {
       await win.settle('getSettings', settings({ resumeWindow: '4h' }));
       expect(select().disabled).toBe(false);
       expect(select().value).toBe('4h');
-      expect([...select().options].map((o) => o.textContent?.trim())).toEqual([
+      expect(
+        [...select().options].map((o) =>
+          o.textContent?.replace(/\s+/g, ' ').trim(),
+        ),
+      ).toEqual([
         'Nunca',
-        '10 minutos',
-        '30 minutos',
-        '1 hora',
-        '4 horas',
-        '24 horas',
-        'Sin límite',
+        'Si vuelves a abrir DevBar en 10 minutos',
+        'Si vuelves a abrir DevBar en 30 minutos',
+        'Si vuelves a abrir DevBar en 1 hora',
+        'Si vuelves a abrir DevBar en 4 horas',
+        'Si vuelves a abrir DevBar en 24 horas',
+        'Siempre',
       ]);
     });
 
