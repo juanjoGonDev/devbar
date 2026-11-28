@@ -171,9 +171,35 @@ describe('src/main/startup.ts', () => {
       h.startup.resumeSavedServices();
       expect(h.started).toEqual(['cmd:g1:web', 'act:g1:build']);
       expect(runs).toEqual(['wf1:startup']);
+      // Services and actions at once; the workflow once its run settles.
+      expect(h.toasts).toEqual([{ kind: 'ok', message: 'Restaurado: 2' }]);
       await vi.waitFor(() =>
-        expect(h.toasts).toEqual([{ kind: 'ok', message: 'Restaurado: 3' }]),
+        expect(h.toasts).toEqual([
+          { kind: 'ok', message: 'Restaurado: 2' },
+          { kind: 'ok', message: 'Workflows relanzados: 1' },
+        ]),
       );
+      log.mockRestore();
+    });
+
+    it('reports the services without waiting for a long workflow run', () => {
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: [],
+          workflows: ['wf1'],
+          reason: 'fresh',
+        }),
+        workflowRunner: {
+          run: () => new Promise(() => undefined), // still running
+          current: () => null,
+        },
+      });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      h.startup.resumeSavedServices();
+      expect(h.toasts).toEqual([
+        { kind: 'ok', message: 'Servicios restaurados: 1' },
+      ]);
       log.mockRestore();
     });
 
@@ -197,7 +223,8 @@ describe('src/main/startup.ts', () => {
       h.startup.resumeSavedServices();
       await vi.waitFor(() =>
         expect(h.toasts).toEqual([
-          { kind: 'ok', message: 'Restaurado: 1 de 2' },
+          { kind: 'ok', message: 'Servicios restaurados: 1' },
+          { kind: 'ok', message: 'Workflows relanzados: 0 de 1' },
         ]),
       );
       expect(warn).toHaveBeenCalledWith('[resume] wf1: boom');

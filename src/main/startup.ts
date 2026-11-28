@@ -182,39 +182,43 @@ export function createStartup(deps: StartupDeps): Startup {
       };
       const decision = deps.consumeSnapshot(canResume);
       const processes = [...decision.resume, ...decision.actions];
-      const total = processes.length + decision.workflows.length;
-      if (total === 0) return;
-      let started = 0;
-      for (const id of processes) {
-        const result = processManager.start(id);
-        if (result.ok) started++;
-        else console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
-      }
-      // A workflow runs again from its start, as at boot (no manual confirm),
-      // and counts once its run succeeded.
-      const runs = decision.workflows.map(async (id) => {
-        const res = await workflowRunner.run(id, 'startup');
-        if (res.ok) started++;
-        else console.warn(`[resume] ${id}: ${res.error ?? 'run failed'}`);
-      });
-      const report = (): void => {
+      // No window may exist yet (tray app) — then a toast is a harmless no-op.
+      const report = (label: string, done: number, total: number): void => {
         console.log(
-          `[resume] ${started}/${total} restored (reason: ${decision.reason})`,
+          `[resume] ${label}: ${done}/${total} (reason: ${decision.reason})`,
         );
-        // No window may exist yet (tray app) — then this is a harmless no-op.
-        const label =
-          total === decision.resume.length
-            ? 'Servicios restaurados'
-            : 'Restaurado';
         deps.broadcastToast(
           'ok',
-          started === total
-            ? `${label}: ${started}`
-            : `${label}: ${started} de ${total}`,
+          done === total
+            ? `${label}: ${done}`
+            : `${label}: ${done} de ${total}`,
         );
       };
-      if (runs.length === 0) report();
-      else void Promise.all(runs).then(report);
+      if (processes.length > 0) {
+        let started = 0;
+        for (const id of processes) {
+          const result = processManager.start(id);
+          if (result.ok) started++;
+          else
+            console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
+        }
+        const label = decision.actions.length
+          ? 'Restaurado'
+          : 'Servicios restaurados';
+        report(label, started, processes.length);
+      }
+      if (decision.workflows.length === 0) return;
+      // A workflow runs again from its start, as at boot (no manual confirm),
+      // and counts once its run succeeded: reported apart, when all settle.
+      let succeeded = 0;
+      const runs = decision.workflows.map(async (id) => {
+        const res = await workflowRunner.run(id, 'startup');
+        if (res.ok) succeeded++;
+        else console.warn(`[resume] ${id}: ${res.error ?? 'run failed'}`);
+      });
+      void Promise.all(runs).then(() =>
+        report('Workflows relanzados', succeeded, decision.workflows.length),
+      );
     },
 
     startGroupAutoStartCommands,
