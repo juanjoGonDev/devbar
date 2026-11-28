@@ -15,12 +15,12 @@ import {
 
 /**
  * Windows only (the CI Windows step runs it): a real `cmd /c` service whose
- * `start /b` child is not a direct target of the stop. Neither a stop nor
- * the session-end forced stop may leave any process of the tree behind —
- * one would keep the service's port.
+ * `start /b` child IGNORES Ctrl+C and outlives the root — only the reap can
+ * take it. Neither a stop nor the session-end forced stop may leave any
+ * process of the tree behind: one would keep the service's port.
  */
-const COMMAND =
-  'start /b ping -n 3600 127.0.0.1 >nul & ping -n 3600 127.0.0.1 >nul';
+const STUBBORN = "process.on('SIGINT',()=>{});setInterval(()=>{},1e6)";
+const COMMAND = `start /b "" "${process.execPath}" -e "${STUBBORN}" & ping -n 3600 127.0.0.1 >nul`;
 
 const GROUP: Group = normalizeGroup({
   id: 'g1',
@@ -49,20 +49,24 @@ const NAMED_TABLE_ARGS = [
   'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }',
 ];
 
-/** The tree below `root` right now (root included), and its ping.exe pids. */
-function tree(root: number): { pids: number[]; pings: number[] } {
+/** The tree below `root` right now (root included): its ping and its node. */
+function tree(root: number): { pids: number[]; workers: number[] } {
   const stdout = execFileSync(windowsTool('powershell.exe'), NAMED_TABLE_ARGS, {
     encoding: 'utf8',
     windowsHide: true,
   });
   const pids = [...descendantsOf(root, parsePidTable(stdout))];
-  const pings = stdout
-    .split(/\r?\n/)
-    .map((line) => line.trim().split(/\s+/))
-    .filter(([, , name]) => /^ping\.exe$/i.test(name ?? ''))
-    .map(([pid]) => Number(pid))
-    .filter((pid) => pids.includes(pid));
-  return { pids, pings };
+  const named = (pattern: RegExp): number[] =>
+    stdout
+      .split(/\r?\n/)
+      .map((line) => line.trim().split(/\s+/))
+      .filter(([, , name]) => pattern.test(name ?? ''))
+      .map(([pid]) => Number(pid))
+      .filter((pid) => pids.includes(pid));
+  return {
+    pids,
+    workers: [...named(/^ping\.exe$/i), ...named(/^node\.exe$/i)],
+  };
 }
 
 /** What the stop's own snapshot sees below `root`: the reap kills these. */
@@ -85,18 +89,18 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Waits until the service has its whole tree up: root and BOTH pings. */
+/** Waits until the service has its whole tree up: root, ping and node. */
 async function startedTree(
   pm: ProcessManager,
   id: string,
-): Promise<{ pids: number[]; pings: number[] }> {
+): Promise<{ pids: number[]; workers: number[] }> {
   pm.start(id);
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const root = pm.getState(id).child?.pid;
     if (root !== undefined) {
       const found = tree(root);
-      if (found.pings.length >= 2) return found;
+      if (found.workers.length >= 2) return found;
     }
     await sleep(250);
   }
@@ -136,26 +140,28 @@ describe.skipIf(process.platform !== 'win32')(
     it('leaves no process of the tree behind after stop()', async () => {
       pm = new ProcessManager(store);
       const id = makeCommandId('g1', 'c1');
-      const { pids, pings } = await startedTree(pm, id);
+      const { pids, workers } = await startedTree(pm, id);
       leftover = pids;
       // The reap works from this table: an unreadable one would find nothing.
       const root = pm.getState(id).child?.pid ?? -1;
-      expect(snapshot(root)).toEqual(expect.arrayContaining(pings));
+      expect(snapshot(root)).toEqual(expect.arrayContaining(workers));
       await pm.stop(id);
-      expect(await gone(pings), 'a ping.exe outlived the stop').toEqual([]);
+      // The node ignores Ctrl+C: only the reap could have ended it.
+      expect(await gone(workers), 'a worker outlived the stop').toEqual([]);
       expect(await gone(pids)).toEqual([]);
     }, 30_000);
 
     it('leaves no process of the tree behind after forceKillAll()', async () => {
       pm = new ProcessManager(store);
       const id = makeCommandId('g1', 'c1');
-      const { pids, pings } = await startedTree(pm, id);
+      const { pids, workers } = await startedTree(pm, id);
       leftover = pids;
       // The reap works from this table: an unreadable one would find nothing.
       const root = pm.getState(id).child?.pid ?? -1;
-      expect(snapshot(root)).toEqual(expect.arrayContaining(pings));
+      expect(snapshot(root)).toEqual(expect.arrayContaining(workers));
       pm.forceKillAll();
-      expect(await gone(pings), 'a ping.exe outlived the stop').toEqual([]);
+      // Its root may be gone already: the recorded tree is killed too.
+      expect(await gone(workers), 'a worker outlived the stop').toEqual([]);
       expect(await gone(pids)).toEqual([]);
     }, 30_000);
   },
