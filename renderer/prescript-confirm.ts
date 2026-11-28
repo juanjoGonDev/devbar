@@ -161,6 +161,11 @@ function showPostpone(open: boolean): void {
     const time = button.querySelector('[data-postpone-time]');
     const at = postponeAt(button.dataset.postpone as PostponeChoice, now);
     if (time && at) time.textContent = clockLabel(at);
+    // Past 22:00, «tonight» is tomorrow's: say so.
+    const label = button.querySelector('[data-postpone-label]');
+    if (label && at)
+      label.textContent =
+        at.getDate() === now.getDate() ? 'Esta noche' : 'Mañana por la noche';
   }
 }
 

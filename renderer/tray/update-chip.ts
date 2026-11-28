@@ -1,5 +1,5 @@
 import { latestWins } from '../latest-wins.js';
-import { scheduledInstallTime } from '../scheduled-install.js';
+import { scheduledInstallWhen } from '../scheduled-install.js';
 import type { UpdatePhase, UpdateStatus } from '../../src/ipc-contract.js';
 import { showToast } from './host.js';
 import {
@@ -61,13 +61,13 @@ let currentPhase: UpdatePhase = { state: 'idle' };
 
 /** «Posponer…» was chosen: when, install now, or cancel. */
 function scheduledContent(): { children: Node[]; title: string } | null {
-  const time = scheduledInstallTime(currentStatus);
-  if (!time) return null;
+  const when = scheduledInstallWhen(currentStatus);
+  if (!when) return null;
   return {
     title: '',
     children: [
       stripIcon('clock', 'strip-muted'),
-      stripSpan('strip-title', `Se instalará a las ${time}`),
+      stripSpan('strip-title', `Se instalará ${when}`),
       stripTextButton('Instalar ahora', () => void installNow()),
       stripIconButton(
         'prestep-cancel',

@@ -125,7 +125,14 @@ describe('renderer/config/updates-pane.ts', () => {
 
     it('says when a postponed install runs, offering it now or not at all', async () => {
       win = await openConfigWindow();
-      const at = new Date(2026, 10, 28, 22, 0).toISOString();
+      const today = new Date();
+      const at = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate(),
+        22,
+        0,
+      ).toISOString();
       await win.settle('getUpdateStatus', {
         ...staged('9.9.9'),
         scheduledInstall: { version: '9.9.9', at, resume: true },

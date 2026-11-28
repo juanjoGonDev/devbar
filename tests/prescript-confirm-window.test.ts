@@ -235,6 +235,18 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(document.activeElement).toBe(byId('pc-other-time'));
     });
 
+    it('calls «Esta noche» «Mañana por la noche» once 22:00 has passed', async () => {
+      await openInstall();
+      vi.setSystemTime(new Date(2026, 10, 28, 23, 0));
+      byId('pc-btn-later').click();
+      expect(choice('tonight').textContent).toContain('Mañana por la noche');
+      expect(choice('tonight').textContent).toContain('22:00');
+      byId('pc-btn-back').click();
+      vi.setSystemTime(now);
+      byId('pc-btn-later').click();
+      expect(choice('tonight').textContent).toContain('Esta noche');
+    });
+
     it('asks for a time before scheduling', async () => {
       const gate = await openInstall();
       byId('pc-btn-later').click();

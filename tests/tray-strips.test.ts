@@ -228,7 +228,14 @@ describe('renderer/tray.ts status strips', () => {
     });
 
     describe('an install postponed to a time', () => {
-      const at = new Date(2026, 10, 28, 22, 0).toISOString();
+      const today = new Date();
+      const at = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate(),
+        22,
+        0,
+      ).toISOString();
       const scheduled = (): UpdateStatus => ({
         ...updateStatus('9.9.9'),
         staged: { version: '9.9.9', appPath: '/tmp/DevBar.app' },

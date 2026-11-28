@@ -1,5 +1,5 @@
 import type { UpdatePhase, UpdateStatus } from '../../src/ipc-contract.js';
-import { scheduledInstallTime } from '../scheduled-install.js';
+import { scheduledInstallWhen } from '../scheduled-install.js';
 
 /**
  * What the Updates pane shows for one status + phase: the status line, the
@@ -200,11 +200,11 @@ export function describeUpdate(
       apply: null,
       help: null,
     };
-  const time = ready ? scheduledInstallTime(status) : null;
-  if (time)
+  const when = ready ? scheduledInstallWhen(status) : null;
+  if (when)
     return {
       ...READY,
-      text: `Se instalará a las ${time} (v${version})`,
+      text: `Se instalará ${when} (v${version})`,
       apply: offer('Instalar ahora'),
       help: null,
       scheduled: true,
