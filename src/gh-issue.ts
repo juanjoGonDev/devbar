@@ -16,9 +16,12 @@ export type RunFile = (
 
 export interface GhDeps {
   run: RunFile;
-  tmpDir: () => string;
+  /** Creates a fresh private dir (owner only) for the body file. */
+  makeTempDir: () => string;
+  /** Writes a NEW file: an existing one is an error, never overwritten. */
   writeFile: (target: string, text: string) => void;
-  removeFile: (target: string) => void;
+  /** Removes the dir and whatever is in it. */
+  removeDir: (dir: string) => void;
 }
 
 const GH_REPO = 'juanjoGonDev/devbar';
@@ -32,10 +35,18 @@ const CUT_NOTE =
 /** Room under the limit for the note and any counting slack. */
 const BODY_MARGIN = 512;
 
-/** True when gh is installed and logged in: `gh auth status` succeeds. */
+/**
+ * True when gh is installed and its ACTIVE github.com account is logged in:
+ * an expired account elsewhere (another host, an inactive one) must not
+ * turn the feature off.
+ */
 export async function ghReady(run: RunFile): Promise<boolean> {
   try {
-    await run('gh', ['auth', 'status'], AUTH_TIMEOUT_MS);
+    await run(
+      'gh',
+      ['auth', 'status', '--active', '--hostname', 'github.com'],
+      AUTH_TIMEOUT_MS,
+    );
     return true;
   } catch {
     return false;
@@ -53,19 +64,19 @@ export function fitIssueBody(body: string): string {
 }
 
 /**
- * `gh issue create` with the body in a temp file (a command line could not
- * hold it), removed afterwards whatever happens. Resolves the issue URL.
+ * `gh issue create` with the body in a file of a fresh private temp dir (a
+ * command line could not hold it), removed afterwards whatever happens.
+ * Resolves the issue URL.
  */
 export async function createGhIssue(
   deps: GhDeps,
   { title, body }: { title: string; body: string },
 ): Promise<string> {
-  const bodyFile = path.join(
-    deps.tmpDir(),
-    `devbar-issue-${String(Date.now())}.md`,
-  );
-  deps.writeFile(bodyFile, fitIssueBody(body));
+  const dir = deps.makeTempDir();
   try {
+    // Inside the try: a write that fails half-way leaves nothing behind.
+    const bodyFile = path.join(dir, 'issue.md');
+    deps.writeFile(bodyFile, fitIssueBody(body));
     const out = await deps.run(
       'gh',
       [
@@ -85,9 +96,9 @@ export async function createGhIssue(
     return url;
   } finally {
     try {
-      deps.removeFile(bodyFile);
+      deps.removeDir(dir);
     } catch {
-      // A temp file left behind is the OS's to clean, never a failed report.
+      // A temp dir left behind is the OS's to clean, never a failed report.
     }
   }
 }

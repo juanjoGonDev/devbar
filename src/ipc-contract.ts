@@ -407,8 +407,10 @@ export interface DevBarApi
   reportIssue(options?: { viaGh?: boolean }): Promise<{
     ok: boolean;
     bodyIncluded?: boolean;
-    /** `viaGh` worked: the issue exists already and its page opened. */
+    /** `viaGh` worked: the issue exists (its page may have failed to
+     *  open: then `ok` is false and `url` names it). */
     createdWithGh?: boolean;
+    url?: string;
     /** `viaGh` failed: the pre-filled form opened instead. */
     ghFailed?: boolean;
     /** True when the failure happened AFTER the copy: the report is on

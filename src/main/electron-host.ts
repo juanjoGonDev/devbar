@@ -387,10 +387,14 @@ export function createElectronHost(options: ElectronHostOptions) {
         const url = await createGhIssue(
           {
             run: runFile,
-            tmpDir: () => os.tmpdir(),
+            // mkdtemp: a private (0700) dir no other user can pre-place a
+            // file or link in; 'wx' refuses anything already there.
+            makeTempDir: () =>
+              fs.mkdtempSync(path.join(os.tmpdir(), 'devbar-issue-')),
             writeFile: (target, text) =>
-              fs.writeFileSync(target, text, { mode: 0o600 }),
-            removeFile: (target) => fs.rmSync(target, { force: true }),
+              fs.writeFileSync(target, text, { mode: 0o600, flag: 'wx' }),
+            removeDir: (dir) =>
+              fs.rmSync(dir, { recursive: true, force: true }),
           },
           { title: report.title, body: report.clipboardText },
         );

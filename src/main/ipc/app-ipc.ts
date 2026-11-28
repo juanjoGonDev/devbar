@@ -344,7 +344,16 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       // The report IS on the clipboard already (reportIssue copies before
       // launching): say so, or the renderer would claim total failure and
       // the user would never think of pasting what they have.
-      return { ok: false, copied: true, error: errorMessage(err) };
+      // An issue gh already created stays created: say where it is, so the
+      // dialog neither claims a failure nor publishes it again.
+      return {
+        ok: false,
+        copied: true,
+        ...(report.createdWithGh
+          ? { createdWithGh: true, url: report.url }
+          : {}),
+        error: errorMessage(err),
+      };
     }
   });
   // Whether the dialog may offer creating the issue with gh. A probe that

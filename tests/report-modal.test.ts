@@ -136,6 +136,27 @@ describe('renderer/report-modal.ts', () => {
     ).toContain('Issue creado en GitHub');
   });
 
+  it('names the created issue and never publishes it twice', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    github?.click();
+    await win.settle('reportIssue', {
+      ok: false,
+      copied: true,
+      createdWithGh: true,
+      url: 'https://github.com/juanjoGonDev/devbar/issues/7',
+      error: 'no browser',
+    });
+    const status = opened.dlg.querySelector('[data-status]')?.textContent ?? '';
+    expect(status).toContain('Issue creado en GitHub con gh');
+    expect(status).toContain('https://github.com/juanjoGonDev/devbar/issues/7');
+    expect(github?.disabled).toBe(true);
+    github?.click();
+    expect(win.callCount('reportIssue')).toBe(1);
+  });
+
   it('says gh failed when the browser flow took over', async () => {
     const opened = await openReport();
     win = opened.win;

@@ -282,6 +282,25 @@ describe('src/main/ipc/app-ipc.ts', () => {
       expect(asked).toEqual([true, false, false]);
     });
 
+    it('still says gh created the issue when its page fails to open', async () => {
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: true,
+          }),
+        openExternalAsync: () => Promise.reject(new Error('no browser')),
+      });
+      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+        ok: false,
+        copied: true,
+        createdWithGh: true,
+        url: 'https://github.test/issues/7',
+        error: 'no browser',
+      });
+    });
+
     it('says when gh failed and the URL flow took over', async () => {
       const h = harness({
         reportIssue: () =>

@@ -21,6 +21,8 @@ const GH_LABEL = 'Crear issue con gh';
 
 /** Whether the open dialog announced gh: only then does the click use it. */
 let viaGh = false;
+/** gh already created this report's issue (even if its page never opened). */
+let issueCreated = false;
 
 function build(): HTMLDialogElement {
   const next = document.createElement('dialog');
@@ -143,12 +145,14 @@ function githubOutcomeMessage(res: {
   copied?: boolean;
   createdWithGh?: boolean;
   ghFailed?: boolean;
+  url?: string;
 }): Outcome {
-  if (res.ok && res.createdWithGh)
+  if (res.createdWithGh)
     return {
       ok: true,
-      message:
-        'Issue creado en GitHub con gh — el informe completo sigue en el portapapeles',
+      message: res.ok
+        ? 'Issue creado en GitHub con gh — el informe completo sigue en el portapapeles'
+        : `Issue creado en GitHub con gh: ${res.url ?? ''} — el navegador no se abrió`,
     };
   const ghFailed = res.ghFailed ? 'gh no pudo crear el issue. ' : '';
   if (res.ok)
@@ -177,6 +181,7 @@ async function runAction(
     copied?: boolean;
     createdWithGh?: boolean;
     ghFailed?: boolean;
+    url?: string;
     error?: string;
   }>,
   success: (res: {
@@ -185,6 +190,7 @@ async function runAction(
     copied?: boolean;
     createdWithGh?: boolean;
     ghFailed?: boolean;
+    url?: string;
   }) => Outcome,
   failure: string,
 ): Promise<void> {
@@ -193,11 +199,16 @@ async function runAction(
   );
   buttons.forEach((b) => (b.disabled = true));
   try {
-    setStatus(dlg, success(await action()));
+    const res = await action();
+    if (res.createdWithGh) issueCreated = true;
+    setStatus(dlg, success(res));
   } catch {
     setStatus(dlg, { ok: false, message: failure });
   } finally {
-    buttons.forEach((b) => (b.disabled = false));
+    // The issue exists: this report is never published a second time.
+    buttons.forEach(
+      (b) => (b.disabled = issueCreated && b.dataset.github !== undefined),
+    );
   }
 }
 
@@ -208,6 +219,10 @@ export function openReportModal(): void {
   const dlg = dialog ?? build();
   dialog = dlg;
   setStatus(dlg, null);
+  issueCreated = false;
+  dlg
+    .querySelector<HTMLButtonElement>('[data-github]')
+    ?.removeAttribute('disabled');
   void loadPreview(dlg);
   void loadGhAvailability(dlg);
   if (!dlg.open) dlg.showModal();
@@ -215,13 +230,15 @@ export function openReportModal(): void {
   if (back) back.onclick = () => dlg.close();
   const github = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (github)
-    github.onclick = () =>
+    github.onclick = () => {
+      if (issueCreated) return;
       void runAction(
         dlg,
         () => window.api.reportIssue({ viaGh }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
       );
+    };
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)
     copy.onclick = () =>

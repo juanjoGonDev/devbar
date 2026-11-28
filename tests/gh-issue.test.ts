@@ -10,8 +10,11 @@ import {
 
 const CREATED = 'https://github.com/juanjoGonDev/devbar/issues/140';
 
+const PRIVATE_DIR = path.join(path.sep, 'tmp', 'devbar-issue-abc');
+
 function fakeGh(
   answer: (file: string, args: readonly string[]) => string | Error,
+  { failWrite = false }: { failWrite?: boolean } = {},
 ) {
   const runs: { file: string; args: readonly string[]; timeoutMs: number }[] =
     [];
@@ -29,11 +32,16 @@ function fakeGh(
       const out = answer(file, args);
       return out instanceof Error ? Promise.reject(out) : Promise.resolve(out);
     },
-    tmpDir: () => path.join(path.sep, 'tmp'),
-    writeFile: (target, text) => files.set(target, text),
-    removeFile: (target) => {
-      removed.push(target);
-      files.delete(target);
+    makeTempDir: () => PRIVATE_DIR,
+    writeFile: (target, text) => {
+      // A failed write may still leave a partial file behind.
+      files.set(target, failWrite ? text.slice(0, 1) : text);
+      if (failWrite) throw new Error('ENOSPC');
+    },
+    removeDir: (dir) => {
+      removed.push(dir);
+      for (const file of [...files.keys()])
+        if (path.dirname(file) === dir) files.delete(file);
     },
   };
   return { deps, runs, bodies, files, removed };
@@ -45,7 +53,11 @@ describe('src/gh-issue.ts', () => {
       const gh = fakeGh(() => 'Logged in to github.com');
       await expect(ghReady(gh.deps.run)).resolves.toBe(true);
       expect(gh.runs).toEqual([
-        { file: 'gh', args: ['auth', 'status'], timeoutMs: 5_000 },
+        {
+          file: 'gh',
+          args: ['auth', 'status', '--active', '--hostname', 'github.com'],
+          timeoutMs: 5_000,
+        },
       ]);
     });
 
@@ -75,10 +87,10 @@ describe('src/gh-issue.ts', () => {
         '--body-file',
       ]);
       const bodyFile = run?.args[7] ?? '';
-      expect(path.dirname(bodyFile)).toBe(path.join(path.sep, 'tmp'));
+      expect(path.dirname(bodyFile)).toBe(PRIVATE_DIR);
       expect(run?.timeoutMs).toBe(30_000);
       expect(gh.bodies).toEqual(['FULL REPORT']);
-      expect(gh.removed).toEqual([bodyFile]);
+      expect(gh.removed).toEqual([PRIVATE_DIR]);
       expect(gh.files.size).toBe(0);
     });
 
@@ -89,6 +101,16 @@ describe('src/gh-issue.ts', () => {
       ).rejects.toThrow('HTTP 401');
       expect(gh.removed).toHaveLength(1);
       expect(gh.files.size).toBe(0);
+    });
+
+    it('removes its private dir, partial file included, when the write fails', async () => {
+      const gh = fakeGh(() => CREATED, { failWrite: true });
+      await expect(
+        createGhIssue(gh.deps, { title: 't', body: 'body' }),
+      ).rejects.toThrow('ENOSPC');
+      expect(gh.removed).toEqual([PRIVATE_DIR]);
+      expect(gh.files.size).toBe(0);
+      expect(gh.runs).toEqual([]);
     });
 
     it('fails when gh answers no issue URL', async () => {
