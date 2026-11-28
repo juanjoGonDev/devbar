@@ -170,6 +170,18 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.armed()).toEqual([]);
     });
 
+    it('drops a missed time the user chose to install now', async () => {
+      const h = harness({ answer: { decision: 'confirm', resume: true } });
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.fire(at(29, 8));
+      await expect(h.schedule.confirm('1.3.0')).resolves.toEqual({
+        resume: true,
+      });
+      // An install that then fails asks in its own modal, not every minute.
+      expect(h.stored()).toBeNull();
+      expect(h.armed()).toEqual([]);
+    });
+
     it('asks again when the missed-time modal stepped aside at once', async () => {
       const h = harness({ answer: { decision: 'cancel', yielded: true } });
       h.schedule.schedule('1.3.0', at(28, 22).getTime());

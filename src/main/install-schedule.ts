@@ -231,7 +231,13 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       const waiting = metOnTime || missedPending;
       // A modal that only stepped aside (for a script's confirmation) was
       // answered by nobody: the busy retry keeps its turn, and asks again.
-      if (answer.decision === 'cancel' && !answer.yielded && waiting)
+      // Answered «Reiniciar e instalar» too: the install goes ahead now, and
+      // one that fails says so in its own modal, never in a minute's retry.
+      if (
+        waiting &&
+        (answer.decision === 'confirm' ||
+          (answer.decision === 'cancel' && !answer.yielded))
+      )
         save(null);
       else if (answer.decision === 'cancel' && missedPending)
         wait(BUSY_RETRY_MS);
