@@ -398,4 +398,47 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(mocks.syncCalls).toEqual([]);
     });
   });
+
+  describe('settleTrees — a short grace, then the forced stop', () => {
+    async function settleTreesFor(platform: 'win32' | 'linux') {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      return (await import('../src/process/spawn.js')).settleTrees;
+    }
+
+    it('waits while trees are going, then forces only those still there', async () => {
+      const settleTrees = await settleTreesFor('win32');
+      let clock = 0;
+      const alive = new Set([11, 22]);
+      settleTrees([fakeChild(11), fakeChild(22)], {
+        graceMs: 1_500,
+        budgetMs: 3_500,
+        now: () => clock,
+        sleep: (ms) => {
+          clock += ms;
+          if (clock >= 200) alive.delete(11); // 11 obeyed its Ctrl+C
+        },
+        alive: (pid) => alive.has(pid),
+      });
+      expect(mocks.syncCalls.map((c) => c.args[1])).toEqual(['22']);
+      // The forced stop gets what the grace left of the budget.
+      expect(mocks.syncCalls[0]?.timeout).toBe(2_000);
+    });
+
+    it('forces nothing when every tree went within the grace', async () => {
+      const settleTrees = await settleTreesFor('win32');
+      let clock = 0;
+      settleTrees([fakeChild(11)], {
+        graceMs: 1_500,
+        budgetMs: 3_500,
+        now: () => clock,
+        sleep: (ms) => {
+          clock += ms;
+        },
+        alive: () => clock < 100,
+      });
+      expect(mocks.syncCalls).toEqual([]);
+      expect(mocks.execFileCalls).toEqual([]);
+    });
+  });
 });

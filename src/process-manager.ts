@@ -9,11 +9,11 @@ import { readLines } from './process/line-splitter.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
-  forceKillTrees,
   killGroup,
   releaseSoftKill,
   resolveSpawnEnv,
   serviceSpawnOptions,
+  settleTrees,
 } from './process/spawn.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
@@ -27,12 +27,6 @@ import {
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
-
-/**
- * How long a forced stop may hold the process when Windows ends the session:
- * well inside the few seconds it waits before ending the process itself.
- */
-const FORCE_KILL_BUDGET_MS = 3_500;
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 export { deriveColor } from './process/tray-color.js';
@@ -382,18 +376,18 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     return { ok: true };
   }
   /**
-   * Forces every running service's tree down NOW, no grace: synchronously
-   * while `budgetMs` lasts, then only dispatched (see `forceKillTrees`). The
-   * last resort when the process is about to be terminated (Windows ending
-   * the session) and a graceful stop could not finish.
+   * The last resort when the process is about to be terminated (Windows
+   * ending the session): synchronously, a short grace for the soft stop
+   * already sent, then the forced stop of the trees still there — waited
+   * for while its budget lasts, only dispatched after (see `settleTrees`).
    */
-  forceKillAll(budgetMs = FORCE_KILL_BUDGET_MS): void {
+  forceKillAll(): void {
     const children = [...this.states.values()].flatMap((state) =>
       state.status === 'running' && state.child ? [state.child] : [],
     );
     for (const child of children)
       if (isWin && child.pid != null) this.killRequested.add(child.pid);
-    forceKillTrees(children, budgetMs);
+    settleTrees(children);
   }
   /**
    * Stops every running service. A service whose stop FAILED (kill error or

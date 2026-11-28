@@ -26,8 +26,7 @@ import { errorMessage } from './ipc-validators.js';
  * process before every service tree is gone.
  */
 
-/** `ending`: Windows announced the session end; services are stopping. */
-type ShutdownPhase = 'idle' | 'ending' | 'cleaning' | 'done';
+type ShutdownPhase = 'idle' | 'cleaning' | 'done';
 
 export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -67,8 +66,6 @@ export interface ShutdownDeps {
     stopAll(): Promise<{ ok: boolean; failed: string[] }>;
     /** Last resort, no grace: the process is about to be terminated. */
     forceKillAll(): void;
-    /** Starts a service again (a cancelled logoff). */
-    start(id: string): { ok: boolean };
   };
   /** Read late: the tracker only exists once the app-data dir is known. */
   sessionResume: () => ResumeTrackerLike | null;
@@ -81,7 +78,6 @@ export interface ShutdownDeps {
   appQuit: () => void;
   processExit: (code: number) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (handle: unknown) => void;
   stopAllDeadlineMs?: number;
   forceExitDelayMs?: number;
 }
@@ -105,25 +101,18 @@ export interface ShutdownController {
   onSessionEnd: (final?: boolean) => void;
   /**
    * Windows' 'query-session-end': the session may end — or the user may
-   * still cancel it. The services are saved and stopped gracefully, but
-   * DevBar stays: 'session-end' quits it, and without one the services
-   * start again.
+   * still cancel it. Only the resume snapshot is written (services back at
+   * the next launch); nothing stops until 'session-end'.
    */
   onSessionEndNotice: () => void;
 }
-
-/** How long a cancelled logoff may take to show: no 'session-end' by then. */
-const SESSION_END_WAIT_MS = 15_000;
 
 export function createShutdownController(
   deps: ShutdownDeps,
 ): ShutdownController {
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-  const clearTimer =
-    deps.clearTimer ??
-    ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-  /** What ran when Windows announced the session end, and its restore. */
-  let noticed: { services: string[]; restore: unknown } | null = null;
+  /** Windows' 'session-end' reaches every window: handled once. */
+  let sessionEnded = false;
   const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 8000;
   const forceExitDelayMs = deps.forceExitDelayMs ?? 4000;
 
@@ -151,9 +140,7 @@ export function createShutdownController(
       return resumeAfterUpdate
         ? deps.runningSet()
         : { services: [], actions: [], workflows: [] };
-    // After a session-end notice, what ran then: the services are stopping.
-    const services = noticed?.services ?? deps.runningSet().services;
-    return { services, actions: [], workflows: [] };
+    return { services: deps.runningSet().services, actions: [], workflows: [] };
   };
 
   async function performShutdownCleanup(): Promise<void> {
@@ -270,38 +257,35 @@ export function createShutdownController(
         deps.appQuit();
         return;
       }
-      // The session really ends: nothing to start again.
-      if (noticed) clearTimer(noticed.restore);
-      if (phase === 'ending') phase = 'idle';
-      // Starting the cleanup runs its synchronous part right here: the
-      // resume snapshot is written and every service gets its soft stop.
-      scheduleQuitAfterCleanup();
+      // A shutdown, reboot or logoff is not a deliberate «stop everything»:
+      // the services come back at the next launch, on every OS.
+      if (pendingExitReason !== 'update') pendingExitReason = 'kill';
+      if (!final) {
+        scheduleQuitAfterCleanup();
+        return;
+      }
+      if (sessionEnded) return;
+      sessionEnded = true;
       // Windows ends the process once 'session-end' returns, so nothing
-      // awaited is guaranteed to run. The snapshot is already written (just
-      // above, synchronously); now the trees are forced down: synchronously
-      // within a 3.5 s budget, after which the remaining ones only get a
-      // dispatched taskkill. Nothing guarantees every tree stopped before
-      // Windows ends the process, and the graceful stop stays best effort: a
-      // service gets only what the time since 'query-session-end' gave it.
-      if (final && phase !== 'done') deps.processManager.forceKillAll();
+      // awaited is guaranteed to run. Starting the cleanup runs its
+      // synchronous part right here: the snapshot is written and every tree
+      // gets its soft stop (Ctrl+C, soft taskkill). Then, still synchronous,
+      // a short wait for them to go and a forced taskkill of the rest within
+      // a few seconds. Best effort: Windows may end DevBar before every tree
+      // is gone.
+      scheduleQuitAfterCleanup();
+      if (phase !== 'done') deps.processManager.forceKillAll();
     },
 
     onSessionEndNotice(): void {
       if (!deps.isPrimary || phase !== 'idle') return;
-      phase = 'ending'; // no live tracking overwrites the snapshot below
-      pendingExitReason = 'kill'; // the next launch brings the services back
-      const services = deps.runningSet().services;
+      // An update on its way writes its own snapshot.
+      if (pendingExitReason === 'update') return;
       const tracker = deps.smokeMode ? null : deps.sessionResume();
-      tracker?.flush(pendingExitReason, services, {});
-      void deps.processManager.stopAll();
-      const restore = setTimer(() => {
-        // No 'session-end': the logoff was cancelled. Back as it was.
-        noticed = null;
-        phase = 'idle';
-        pendingExitReason = 'quit';
-        for (const id of services) deps.processManager.start(id);
-      }, SESSION_END_WAIT_MS);
-      noticed = { services, restore };
+      tracker?.flush('kill', deps.runningSet().services, {
+        actions: [],
+        workflows: [],
+      });
     },
 
     onTerminalSignal(): void {

@@ -173,6 +173,58 @@ export function killGroup(
  * dispatched, so nothing guarantees every tree stopped before Windows ends
  * the process. POSIX SIGKILL is delivered synchronously already.
  */
+/**
+ * How long settling may hold the process when Windows ends the session —
+ * well inside the few seconds it waits before ending the process itself —
+ * and, of that, how long the soft stop already sent gets first.
+ */
+const SETTLE_BUDGET_MS = 3_500;
+const SETTLE_GRACE_MS = 1_500;
+
+/** Blocks the thread for `ms`: an exit path that cannot await. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Whether `pid` still exists (signal 0 checks without signalling). */
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Synchronously, for an exit that cannot await (Windows ending the
+ * session): give the trees already sent their soft stop up to `graceMs` to
+ * go, then force down the ones still there with what is left of `budgetMs`.
+ */
+export function settleTrees(
+  children: ReadonlyArray<ChildProcessWithoutNullStreams>,
+  {
+    graceMs = SETTLE_GRACE_MS,
+    budgetMs = SETTLE_BUDGET_MS,
+    now = Date.now,
+    sleep = sleepSync,
+    alive = pidAlive,
+  }: {
+    graceMs?: number;
+    budgetMs?: number;
+    now?: () => number;
+    sleep?: (ms: number) => void;
+    alive?: (pid: number) => boolean;
+  } = {},
+): void {
+  const start = now();
+  const running = (): ChildProcessWithoutNullStreams[] =>
+    children.filter((child) => child.pid !== undefined && alive(child.pid));
+  while (running().length > 0 && now() - start < graceMs) sleep(50);
+  const left = running();
+  if (left.length > 0) forceKillTrees(left, budgetMs - (now() - start), now);
+}
+
 /** taskkill's exit code when the process no longer exists. */
 const TASKKILL_NOT_FOUND = 128;
 
