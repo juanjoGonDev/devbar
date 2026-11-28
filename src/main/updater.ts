@@ -11,6 +11,7 @@ import {
   type AssistedUpdateDeps,
 } from './assisted-update.js';
 import { createLinuxUpdateFlow, type LinuxUpdateDeps } from './linux-update.js';
+import { createUpdateStopper } from './update-stopper.js';
 import { pruneStagedVersions } from './update-prune.js';
 import { downloadVerified } from './update-download.js';
 import { installStagedUpdate } from './install-staged-update.js';
@@ -115,7 +116,9 @@ const BANNER_TITLE = 'DevBar — actualización';
 const MODAL_OWNS_UPDATE = 'aviso de instalación abierto o descarga en curso';
 const OPEN_UPDATES = { cta: { label: 'Ver', action: 'open-about' } };
 
-export function createUpdater(deps: UpdaterDeps): Updater {
+export function createUpdater(injected: UpdaterDeps): Updater {
+  const stopper = createUpdateStopper(injected.downloadFile);
+  const deps = { ...injected, downloadFile: stopper.downloadFile };
   let availableUpdate: AvailableUpdate | null = null;
   let lastUpdateCheckAt: string | null = null; // ISO of the last completed check
   let updateNotifiedThisLaunch = false; // banner shown at most once per launch
@@ -389,7 +392,7 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     return { staged, target };
   };
 
-  return {
+  const updater: Updater = {
     status,
     broadcastStatus,
     pruneStagedUpdates,
@@ -492,10 +495,15 @@ export function createUpdater(deps: UpdaterDeps): Updater {
 
     installedBundleId: () => installedBundleIdOf(deps),
 
+    startCheckLoop: () =>
+      stopper.startLoop(() => void updater.runUpdateCheck()),
+    stop: () => stopper.stop(),
+
     setSimulatedUpdate(update): void {
       if (asking || stagingVersion !== null) throw new Error(MODAL_OWNS_UPDATE);
       devUpdateSimulated = update !== null;
       availableUpdate = update;
     },
   };
+  return updater;
 }

@@ -289,6 +289,45 @@ describe('src/main/updater.ts', () => {
       log.mockRestore();
     });
 
+    it('checks every five minutes until stopped', async () => {
+      vi.useFakeTimers();
+      try {
+        let checks = 0;
+        const h = harness({
+          checkForUpdate: () => {
+            checks += 1;
+            return Promise.resolve(null);
+          },
+        });
+        h.updater.startCheckLoop();
+        h.updater.startCheckLoop(); // one loop, however often it is started
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        expect(checks).toBe(2);
+        h.updater.stop();
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        expect(checks).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('aborts an in-flight download once stopped for the quit', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const signals: (AbortSignal | undefined)[] = [];
+      const h = harness({
+        downloadFile: (_url, dest, options) => {
+          signals.push(options?.signal);
+          return Promise.resolve(dest);
+        },
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      expect(signals[0]?.aborted).toBe(false);
+      h.updater.stop();
+      expect(signals[0]?.aborted).toBe(true);
+      log.mockRestore();
+    });
+
     it('keeps the dir a locked staging fell back to out of the prune', async () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const h = harness({

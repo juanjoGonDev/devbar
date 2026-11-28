@@ -134,39 +134,23 @@ export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
 /**
  * Signal the child's whole tree. Returns the error that made the attempt
  * impossible, or null when the kill was dispatched (which on Windows means
- * "taskkill was launched", not "the tree is gone" — it is asynchronous, and
- * its failure is logged from the callback).
+ * "the helpers were launched", not "the tree is gone" — they are
+ * asynchronous, and a forced kill's failure is logged from its callback).
+ *
+ * Windows has no signals: SIGKILL is `taskkill /T /F`; anything else is the
+ * graceful attempt — Ctrl+C to the service's console plus a soft
+ * `taskkill /T` for windowed processes — that the caller escalates from
+ * after its grace period.
  */
 export function killGroup(
   child: ChildProcessWithoutNullStreams | null,
   signal: NodeJS.Signals,
 ): Error | null {
   if (!child?.pid) return null;
-  if (isWin) {
-    // No process groups on Windows: taskkill /T walks the whole tree
-    // (cmd.exe + whatever the user command spawned). /F because there is no
-    // portable graceful equivalent that reaches grandchildren.
-    try {
-      // Log the async failure: a swallowed taskkill error is the only
-      // way stop() can reach its 6.5 s give-up, and without this line
-      // the give-up would be unexplainable in the app log.
-      execFile(
-        'taskkill',
-        ['/pid', String(child.pid), '/T', '/F'],
-        { windowsHide: true },
-        (error) => {
-          if (error) {
-            console.error(
-              `taskkill failed for pid ${child?.pid}: ${error.message}`,
-            );
-          }
-        },
-      );
-      return null;
-    } catch (error: unknown) {
-      return error instanceof Error ? error : new Error(String(error));
-    }
-  }
+  if (isWin)
+    return signal === 'SIGKILL'
+      ? forceKillTree(child.pid)
+      : softKillTree(child.pid);
   try {
     process.kill(-child.pid, signal);
     return null;
@@ -178,4 +162,77 @@ export function killGroup(
       return error instanceof Error ? error : new Error(String(error));
     }
   }
+}
+
+/** No process groups on Windows: taskkill /T walks the whole tree. */
+function forceKillTree(pid: number): Error | null {
+  try {
+    // Log the async failure: a swallowed taskkill error is the only way
+    // stop() can reach its 6.5 s give-up, and without this line the give-up
+    // would be unexplainable in the app log.
+    execFile(
+      'taskkill',
+      ['/pid', String(pid), '/T', '/F'],
+      { windowsHide: true },
+      (error) => {
+        if (error)
+          console.error(`taskkill failed for pid ${pid}: ${error.message}`);
+      },
+    );
+    return null;
+  } catch (error: unknown) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/**
+ * The graceful stop: what a user's Ctrl+C would do, so a service can finish
+ * what it is writing. Both steps are best effort and their refusals expected
+ * (a console process "can only be terminated forcefully" by taskkill): the
+ * forced kill after the grace period is what guarantees the stop.
+ */
+function softKillTree(pid: number): Error | null {
+  try {
+    // Ctrl+C only for a service with a console of its own (a GUI-launched
+    // DevBar hides each one's): one started from a terminal shares DevBar's,
+    // where the event would also hit DevBar and the terminal itself.
+    if (serviceSpawnOptions().windowsHide)
+      execFile(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
+        { windowsHide: true, timeout: 10_000 },
+        () => undefined,
+      );
+    execFile(
+      'taskkill',
+      ['/pid', String(pid), '/T'],
+      { windowsHide: true },
+      () => undefined,
+    );
+    return null;
+  } catch {
+    return forceKillTree(pid);
+  }
+}
+
+/**
+ * Sends CTRL_C_EVENT to every process on `pid`'s console: the helper leaves
+ * its own console, attaches to the service's, ignores the event itself and
+ * raises it. Services are spawned without a new process group, so Ctrl+C
+ * is not disabled for them.
+ */
+function ctrlCScript(pid: number): string {
+  return [
+    "Add-Type -Namespace DevBar -Name Console -MemberDefinition '",
+    '[DllImport("kernel32.dll")] public static extern bool FreeConsole();',
+    '[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid);',
+    '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(System.IntPtr handler, bool add);',
+    '[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint group);',
+    "';",
+    '[DevBar.Console]::FreeConsole() | Out-Null;',
+    `if (-not [DevBar.Console]::AttachConsole(${String(pid)})) { exit 1 };`,
+    '[DevBar.Console]::SetConsoleCtrlHandler([System.IntPtr]::Zero, $true) | Out-Null;',
+    'if (-not [DevBar.Console]::GenerateConsoleCtrlEvent(0, 0)) { exit 1 };',
+    'exit 0',
+  ].join('\n');
 }

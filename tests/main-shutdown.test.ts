@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createShutdownController,
+  routeExits,
   withDeadline,
   type ShutdownDeps,
 } from '../src/main/shutdown.js';
@@ -39,6 +40,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
     }),
     runningCommandIds: () => ['cmd:g1:web', 'cmd:g1:api'],
     releaseConfigCloseGuard: () => calls.push('releaseGuard'),
+    stopUpdates: () => calls.push('stopUpdates'),
     appQuit: () => calls.push('quit'),
     processExit: (code) => calls.push(`exit:${code}`),
     setTimer: (fn) => {
@@ -83,15 +85,20 @@ describe('src/main/shutdown.ts', () => {
     it('drops the config close veto and stops the watchers before stopping services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 2)).toEqual(['releaseGuard', 'closeAll']);
+      expect(h.calls.slice(0, 3)).toEqual([
+        'releaseGuard',
+        'stopUpdates',
+        'closeAll',
+      ]);
       expect(h.controller.phase()).toBe('done');
     });
 
     it('stops the remote-control server with the watchers, before the services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 3)).toEqual([
+      expect(h.calls.slice(0, 4)).toEqual([
         'releaseGuard',
+        'stopUpdates',
         'closeAll',
         'remoteClose',
       ]);
@@ -199,6 +206,81 @@ describe('src/main/shutdown.ts', () => {
     });
   });
 
+  describe('updates', () => {
+    it('stops the update checks and downloads before stopping services', async () => {
+      const order: string[] = [];
+      const h = harness({
+        stopUpdates: () => order.push('stopUpdates'),
+        processManager: {
+          stopAll: () => {
+            order.push('stopAll');
+            return Promise.resolve({ ok: true, failed: [] });
+          },
+        },
+      });
+      await h.controller.cleanup();
+      expect(order).toEqual(['stopUpdates', 'stopAll']);
+    });
+
+    it('still stops the services when stopping the updates throws', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const stopped: string[] = [];
+      const h = harness({
+        stopUpdates: () => {
+          throw new Error('timer gone');
+        },
+        processManager: {
+          stopAll: () => {
+            stopped.push('stopAll');
+            return Promise.resolve({ ok: true, failed: [] });
+          },
+        },
+      });
+      await h.controller.cleanup();
+      expect(stopped).toEqual(['stopAll']);
+      error.mockRestore();
+    });
+  });
+
+  describe('onSessionEnd', () => {
+    it('stops the services through the same cleanup, then quits', async () => {
+      const h = harness();
+      h.controller.onSessionEnd();
+      await h.controller.cleanup();
+      await Promise.resolve();
+      expect(h.calls).toContain('stopUpdates');
+      expect(h.calls.filter((call) => call === 'quit')).toHaveLength(1);
+      // An OS shutdown is not a deliberate «stop everything»: same exit
+      // reason as any other quit.
+      expect(h.flushes[0]?.exit).toBe('quit');
+    });
+
+    it('runs the cleanup once when several windows report the session end', async () => {
+      let stops = 0;
+      const h = harness({
+        processManager: {
+          stopAll: () => {
+            stops += 1;
+            return Promise.resolve({ ok: true, failed: [] });
+          },
+        },
+      });
+      h.controller.onSessionEnd();
+      h.controller.onSessionEnd();
+      h.controller.onBeforeQuit({ preventDefault: vi.fn() });
+      await h.controller.cleanup();
+      await Promise.resolve();
+      expect(stops).toBe(1);
+      expect(h.calls.filter((call) => call === 'quit')).toHaveLength(1);
+    });
+
+    it('quits a second instance straight away', () => {
+      const h = harness({ isPrimary: false });
+      h.controller.onSessionEnd();
+      expect(h.calls).toEqual(['quit']);
+    });
+  });
+
   describe('onBeforeQuit', () => {
     it('holds the quit and re-issues it after the cleanup', async () => {
       const h = harness();
@@ -275,6 +357,69 @@ describe('src/main/shutdown.ts', () => {
       h.calls.length = 0;
       h.controller.onTerminalSignal();
       expect(h.calls).toEqual([]);
+    });
+  });
+
+  describe('routeExits', () => {
+    type Listener = (...args: never[]) => void;
+    function emitters() {
+      const on =
+        (into: Map<string, Listener>) => (event: string, l: Listener) =>
+          into.set(event, l);
+      const app = new Map<string, Listener>();
+      const proc = new Map<string, Listener>();
+      const power = new Map<string, Listener>();
+      const win = new Map<string, Listener>();
+      return {
+        app,
+        proc,
+        power,
+        win,
+        emitters: {
+          app: { on: on(app), whenReady: () => Promise.resolve() },
+          process: { on: on(proc) },
+          powerMonitor: { on: on(power) },
+        },
+        createWindow: () =>
+          (
+            app.get('browser-window-created') as (
+              e: unknown,
+              w: unknown,
+            ) => void
+          )({}, { on: on(win) }),
+      };
+    }
+
+    it('sends every way out through the controller', async () => {
+      const seen: string[] = [];
+      const controller = {
+        ...harness().controller,
+        onBeforeQuit: () => seen.push('before-quit'),
+        onTerminalSignal: () => seen.push('signal'),
+        onSessionEnd: () => seen.push('session-end'),
+      };
+      const e = emitters();
+      routeExits(controller, e.emitters);
+      (e.app.get('before-quit') as (event: unknown) => void)({
+        preventDefault: () => undefined,
+      });
+      (e.proc.get('SIGINT') as () => void)();
+      (e.proc.get('SIGTERM') as () => void)();
+      e.createWindow();
+      (e.win.get('query-session-end') as () => void)();
+      (e.win.get('session-end') as () => void)();
+      await Promise.resolve();
+      const preventDefault = vi.fn();
+      (e.power.get('shutdown') as (event: unknown) => void)({ preventDefault });
+      expect(preventDefault).toHaveBeenCalled();
+      expect(seen).toEqual([
+        'before-quit',
+        'signal',
+        'signal',
+        'session-end',
+        'session-end',
+        'session-end',
+      ]);
     });
   });
 

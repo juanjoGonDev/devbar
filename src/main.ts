@@ -48,7 +48,7 @@ import {
 import { remoteControlFor } from './main/remote/remote-wiring.js';
 import { mcpFor, withMcpShutdown } from './main/mcp/mcp-wiring.js';
 import { createScheduleRunner } from './main/schedule-runner.js';
-import { createShutdownController } from './main/shutdown.js';
+import { createShutdownController, routeExits } from './main/shutdown.js';
 import { isSmokeMode, runSmokeMode } from './main/smoke-mode.js';
 import { createStartup } from './main/startup.js';
 import { createStateSnapshots } from './main/state-snapshot.js';
@@ -305,6 +305,7 @@ const shutdown = createShutdownController({
   sessionResume: () => sessionResume,
   runningCommandIds: () => processManager.runningCommandIds(),
   releaseConfigCloseGuard: appWindows.releaseConfigCloseGuard,
+  stopUpdates: () => updater.stop(),
   appQuit: () => app.quit(),
   processExit: (code) => process.exit(code),
 });
@@ -393,7 +394,7 @@ function scheduleBootWork(): void {
   schedules.startScheduleLoop();
   powerMonitor.on('resume', () => void schedules.checkSchedules(new Date()));
   void updater.runUpdateCheck();
-  setInterval(() => void updater.runUpdateCheck(), 5 * 60 * 1000);
+  updater.startCheckLoop();
 }
 
 // ─────────────────────── App lifecycle ───────────────────────────────
@@ -490,6 +491,4 @@ app.on('window-all-closed', () => {
   // listener is registered for this event.
 });
 
-app.on('before-quit', (event) => shutdown.onBeforeQuit(event));
-process.on('SIGINT', () => shutdown.onTerminalSignal());
-process.on('SIGTERM', () => shutdown.onTerminalSignal());
+routeExits(shutdown, { app, process, powerMonitor });

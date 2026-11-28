@@ -28,4 +28,8 @@ export interface Updater {
   available: () => AvailableUpdate | null;
   staged: () => StagedUpdate | null;
   setSimulatedUpdate: (update: AvailableUpdate | null) => void;
+  /** Check for a release every five minutes, from now until `stop`. */
+  startCheckLoop: () => void;
+  /** The app is quitting: no more checks, and every download is aborted. */
+  stop: () => void;
 }

@@ -13,6 +13,8 @@ import { errorMessage } from './ipc-validators.js';
  *     ready" pattern.
  *   * SIGINT / SIGTERM — Ctrl+C in the `pnpm start` terminal, or `kill <pid>`.
  *     Node's default is to exit instantly, leaving every service tree alive.
+ *   * OS shutdown / logoff — `powerMonitor` 'shutdown' (macOS, Linux) and a
+ *     window's 'query-session-end' / 'session-end' (Windows).
  *
  * A hard kill (SIGKILL, `taskkill` without /T) runs none of this; that remains
  * the only way a service can outlive DevBar.
@@ -56,6 +58,8 @@ export interface ShutdownDeps {
   runningCommandIds: () => string[];
   /** Drop the config window's unsaved-changes veto before the windows go. */
   releaseConfigCloseGuard: () => void;
+  /** No update check or download may start or keep running past the quit. */
+  stopUpdates: () => void;
   appQuit: () => void;
   processExit: (code: number) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
@@ -70,6 +74,8 @@ export interface ShutdownController {
   cleanup: () => Promise<void>;
   onBeforeQuit: (event: { preventDefault(): void }) => void;
   onTerminalSignal: () => void;
+  /** The OS is shutting down or logging off: stop the services, then quit. */
+  onSessionEnd: () => void;
 }
 
 export function createShutdownController(
@@ -94,6 +100,11 @@ export function createShutdownController(
   async function performShutdownCleanup(): Promise<void> {
     try {
       deps.releaseConfigCloseGuard();
+      try {
+        deps.stopUpdates();
+      } catch (err) {
+        console.error(`shutdown: could not stop updates: ${errorMessage(err)}`);
+      }
       deps.repoWatcher.closeAll();
       deps.remoteServer.close();
       // Cancel every workflow run still in flight.
@@ -189,6 +200,16 @@ export function createShutdownController(
       scheduleQuitAfterCleanup();
     },
 
+    onSessionEnd(): void {
+      // Sent to every window, and macOS also quits the app on its own: the
+      // shared follow-up makes all of them one cleanup and one quit.
+      if (!deps.isPrimary) {
+        deps.appQuit();
+        return;
+      }
+      scheduleQuitAfterCleanup();
+    },
+
     onTerminalSignal(): void {
       terminalSignals += 1;
       if (!deps.isPrimary) {
@@ -221,4 +242,58 @@ export function createShutdownController(
       // process (the before-quit follow-up or the first signal's exit).
     },
   };
+}
+
+interface SessionWindow {
+  on(event: 'query-session-end', listener: () => void): unknown;
+  on(event: 'session-end', listener: () => void): unknown;
+}
+
+/** The Electron and Node emitters every exit arrives through. */
+export interface ExitEmitters {
+  app: {
+    on(
+      event: 'before-quit',
+      listener: (event: { preventDefault(): void }) => void,
+    ): unknown;
+    on(
+      event: 'browser-window-created',
+      listener: (event: unknown, win: SessionWindow) => void,
+    ): unknown;
+    whenReady(): Promise<unknown>;
+  };
+  process: { on(event: NodeJS.Signals, listener: () => void): unknown };
+  /** Usable only once the app is ready. */
+  powerMonitor: {
+    on(
+      event: 'shutdown',
+      listener: (event?: { preventDefault?: () => void }) => void,
+    ): unknown;
+  };
+}
+
+/**
+ * Route every way out into the controller. OS shutdown / logoff too: macOS
+ * and Linux announce it through powerMonitor (preventDefault asks the system
+ * to wait for the cleanup); Windows tells every window, with no way to hold
+ * the session end (Electron has no ShutdownBlockReason), so the cleanup just
+ * starts as early as it can.
+ */
+export function routeExits(
+  controller: ShutdownController,
+  { app, process, powerMonitor }: ExitEmitters,
+): void {
+  app.on('before-quit', (event) => controller.onBeforeQuit(event));
+  process.on('SIGINT', () => controller.onTerminalSignal());
+  process.on('SIGTERM', () => controller.onTerminalSignal());
+  app.on('browser-window-created', (_event, win) => {
+    win.on('query-session-end', () => controller.onSessionEnd());
+    win.on('session-end', () => controller.onSessionEnd());
+  });
+  void app.whenReady().then(() =>
+    powerMonitor.on('shutdown', (event) => {
+      event?.preventDefault?.();
+      controller.onSessionEnd();
+    }),
+  );
 }

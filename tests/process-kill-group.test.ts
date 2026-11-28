@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   lastCallback: null as null | ((error: Error | null) => void),
   /** Makes `execFile` itself throw, the way a missing taskkill would. */
   throwOnExecFile: false,
+  /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
+  throwOnFile: null as string | null,
 }));
 
 vi.mock('node:child_process', () => ({
@@ -29,6 +31,12 @@ vi.mock('node:child_process', () => ({
     callback: (error: Error | null) => void,
   ) => {
     if (mocks.throwOnExecFile) throw new Error('spawn taskkill ENOENT');
+    if (
+      mocks.throwOnFile === 'taskkill-soft' &&
+      file === 'taskkill' &&
+      !args.includes('/F')
+    )
+      throw new Error('spawn taskkill EMFILE');
     mocks.execFileCalls.push({ file, args });
     mocks.lastCallback = callback;
     return {};
@@ -69,6 +77,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.execFileCalls.length = 0;
     mocks.lastCallback = null;
     mocks.throwOnExecFile = false;
+    mocks.throwOnFile = null;
   });
 
   describe('nothing to signal', () => {
@@ -152,12 +161,24 @@ describe('src/process/spawn.ts — killGroup', () => {
   });
 
   describe('Windows', () => {
-    it('walks the tree with taskkill instead of signalling a group', async () => {
+    const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+    /** Whether DevBar runs in a terminal its services share. */
+    function sharedConsole(value: boolean): void {
+      Object.defineProperty(process.stdout, 'isTTY', {
+        configurable: true,
+        value,
+      });
+    }
+
+    afterEach(() => {
+      if (tty) Object.defineProperty(process.stdout, 'isTTY', tty);
+      else delete (process.stdout as { isTTY?: boolean }).isTTY;
+    });
+
+    it('forces the whole tree down with taskkill /T /F on SIGKILL', async () => {
       const killGroup = await killGroupFor('win32');
       const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
-      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
-      // /T reaches cmd.exe's children (the actual service); /F because there
-      // is no portable graceful equivalent that reaches grandchildren.
+      expect(killGroup(fakeChild(4242), 'SIGKILL')).toBeNull();
       expect(mocks.execFileCalls).toEqual([
         { file: 'taskkill', args: ['/pid', '4242', '/T', '/F'] },
       ]);
@@ -165,12 +186,62 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(kill).not.toHaveBeenCalled();
     });
 
-    it('logs an async taskkill failure instead of losing it', async () => {
+    it('asks a service with its own console to stop with Ctrl+C, then closes its windows', async () => {
+      sharedConsole(false);
+      const killGroup = await killGroupFor('win32');
+      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
+      const [ctrlC, close] = mocks.execFileCalls;
+      expect(ctrlC?.file).toBe('powershell.exe');
+      const script = ctrlC?.args.at(-1) ?? '';
+      expect(script).toContain('AttachConsole(4242)');
+      expect(script).toContain('GenerateConsoleCtrlEvent(0, 0)');
+      // No /F: a soft taskkill only closes windows, the forced one comes
+      // after the grace period.
+      expect(close).toEqual({
+        file: 'taskkill',
+        args: ['/pid', '4242', '/T'],
+      });
+      expect(mocks.execFileCalls).toHaveLength(2);
+    });
+
+    it('never sends Ctrl+C to a console the service shares with DevBar', async () => {
+      // Started from a terminal, the service shares it: Ctrl+C there would
+      // also hit DevBar itself and the terminal's own process.
+      sharedConsole(true);
+      const killGroup = await killGroupFor('win32');
+      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
+      expect(mocks.execFileCalls).toEqual([
+        { file: 'taskkill', args: ['/pid', '4242', '/T'] },
+      ]);
+    });
+
+    it('stays quiet when a soft stop is refused, the forced one follows', async () => {
+      sharedConsole(true);
+      const killGroup = await killGroupFor('win32');
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      killGroup(fakeChild(4242), 'SIGTERM');
+      mocks.lastCallback?.(
+        new Error('This process can only be terminated forcefully'),
+      );
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('forces the tree down at once when the soft stop cannot be launched', async () => {
+      sharedConsole(true);
+      mocks.throwOnFile = 'taskkill-soft';
+      const killGroup = await killGroupFor('win32');
+      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
+      expect(mocks.execFileCalls).toEqual([
+        { file: 'taskkill', args: ['/pid', '4242', '/T', '/F'] },
+      ]);
+    });
+
+    it('logs an async forced taskkill failure instead of losing it', async () => {
       // A swallowed taskkill error is the only way stop() can reach its
       // 6.5 s give-up; without this line the give-up is unexplainable.
       const killGroup = await killGroupFor('win32');
       const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-      killGroup(fakeChild(4242), 'SIGTERM');
+      killGroup(fakeChild(4242), 'SIGKILL');
       expect(mocks.lastCallback).not.toBeNull();
       mocks.lastCallback?.(new Error('Access is denied.'));
       expect(logged).toHaveBeenCalledWith(
@@ -181,7 +252,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     it('stays quiet when taskkill reports no error', async () => {
       const killGroup = await killGroupFor('win32');
       const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-      killGroup(fakeChild(4242), 'SIGTERM');
+      killGroup(fakeChild(4242), 'SIGKILL');
       mocks.lastCallback?.(null);
       expect(logged).not.toHaveBeenCalled();
     });
@@ -189,7 +260,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     it('reports a taskkill that could not even be launched', async () => {
       mocks.throwOnExecFile = true;
       const killGroup = await killGroupFor('win32');
-      const error = killGroup(fakeChild(4242), 'SIGTERM');
+      const error = killGroup(fakeChild(4242), 'SIGKILL');
       expect(error?.message).toBe('spawn taskkill ENOENT');
     });
   });
