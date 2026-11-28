@@ -557,6 +557,59 @@ describe('src/main/shutdown.ts', () => {
       expect(h.controller.phase()).toBe('idle');
     });
 
+    /** A harness whose running services can change after the notice. */
+    function noticed(): {
+      h: ReturnType<typeof harness>;
+      setRunning: (ids: string[]) => void;
+    } {
+      let running = ['cmd:g1:web', 'cmd:g1:api'];
+      const h = harness({
+        runningSet: () => ({ services: running, actions: [], workflows: [] }),
+      });
+      h.controller.onSessionEndNotice();
+      return {
+        h,
+        setRunning: (ids) => {
+          running = ids;
+        },
+      };
+    }
+
+    it('brings back at the session end what Windows stopped after the notice', () => {
+      const { h, setRunning } = noticed();
+      setRunning(['cmd:g1:web']); // api went down with the logoff
+      h.blockStopAll(new Promise(() => undefined));
+      h.controller.onSessionEnd(true);
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web', 'cmd:g1:api']);
+    });
+
+    it('ignores the notice on any other exit', async () => {
+      const { h, setRunning } = noticed();
+      // The logoff was cancelled, and the user stopped api before quitting.
+      setRunning(['cmd:g1:web']);
+      h.controller.onTerminalSignal();
+      await h.controller.cleanup();
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web']);
+    });
+
+    it('drops only the survivors from what the notice saw', async () => {
+      const { h, setRunning } = noticed();
+      setRunning(['cmd:g1:web']);
+      h.setStopAll({ ok: false, failed: ['cmd:g1:web'] });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      h.controller.onSessionEnd(true);
+      await h.controller.cleanup();
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:api']);
+      error.mockRestore();
+    });
+
+    it('restores nothing after the notice when an update said not to', async () => {
+      const { h } = noticed();
+      h.controller.markUpdateExit(false);
+      await h.controller.cleanup();
+      expect(h.flushes.at(-1)).toMatchObject({ exit: 'update', ids: [] });
+    });
+
     it('leaves an update exit alone on the notice and at the end', () => {
       const h = harness();
       h.controller.markUpdateExit(true);

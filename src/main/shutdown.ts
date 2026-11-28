@@ -142,6 +142,11 @@ export function createShutdownController(
   let pendingExitReason: ResumeExitReason = 'quit';
   /** The install dialog's «Volver a iniciar…»: unchecked, nothing resumes. */
   let resumeAfterUpdate = true;
+  /**
+   * What ran at Windows' 'query-session-end': services Windows stops before
+   * 'session-end' arrives still come back. Only that end reads it.
+   */
+  let noticedServices: readonly string[] = [];
 
   /**
    * What the next launch gets back: nothing after an update that said no,
@@ -153,7 +158,14 @@ export function createShutdownController(
       return resumeAfterUpdate
         ? deps.runningSet()
         : { services: [], actions: [], workflows: [] };
-    return { services: deps.runningSet().services, actions: [], workflows: [] };
+    const services = deps.runningSet().services;
+    return {
+      services: sessionEnded
+        ? [...new Set([...noticedServices, ...services])]
+        : services,
+      actions: [],
+      workflows: [],
+    };
   };
 
   async function performShutdownCleanup(): Promise<void> {
@@ -306,8 +318,9 @@ export function createShutdownController(
       // An update on its way writes its own snapshot.
       if (pendingExitReason === 'update') return;
       const tracker = deps.smokeMode ? null : deps.sessionResume();
+      noticedServices = deps.runningSet().services;
       // Tracking goes on: the user may still cancel the logoff.
-      tracker?.snapshot('kill', deps.runningSet().services, {
+      tracker?.snapshot('kill', noticedServices, {
         actions: [],
         workflows: [],
       });

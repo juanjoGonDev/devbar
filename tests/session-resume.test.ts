@@ -668,32 +668,6 @@ describe('SessionResumeTracker', () => {
     expect(fake.pendingTimeouts()).toBe(1);
   });
 
-  it('keeps the noticed set while a session end takes services down', () => {
-    tracker.track(['cmd:g1:a', 'cmd:g1:b']);
-    fake.fireNextTimeout();
-    tracker.snapshot('kill', ['cmd:g1:a', 'cmd:g1:b']);
-    // Windows stops services before 'session-end' arrives.
-    tracker.track(['cmd:g1:a']);
-    tracker.track([]);
-    expect(fileExists(dir)).toBe(true);
-    expect(readSnapshot(dir).services).toEqual(['cmd:g1:a', 'cmd:g1:b']);
-    expect(fake.pendingTimeouts()).toBe(0);
-    // The session end's cleanup writes what was noticed, not what is left.
-    tracker.flush('kill', ['cmd:g1:a']);
-    expect(readSnapshot(dir).services).toEqual(['cmd:g1:a', 'cmd:g1:b']);
-    // …once: a later rewrite (survivors dropped) is taken as given.
-    tracker.flush('kill', ['cmd:g1:b']);
-    expect(readSnapshot(dir).services).toEqual(['cmd:g1:b']);
-  });
-
-  it('tracks again once a service starts after a cancelled logoff', () => {
-    tracker.track(['cmd:g1:a']);
-    tracker.snapshot('kill', ['cmd:g1:a']);
-    tracker.track(['cmd:g1:a', 'cmd:g1:c']); // the logoff was cancelled
-    tracker.track([]);
-    expect(fileExists(dir)).toBe(false);
-  });
-
   it('flush without ids falls back to the tracked set', () => {
     tracker.track(['cmd:g1:a']);
     tracker.flush('update');

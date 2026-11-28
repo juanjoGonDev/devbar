@@ -336,11 +336,6 @@ export class SessionResumeTracker {
   private pending: string[] = [];
   private writeTimer: unknown = null;
   private refreshTimer: unknown = null;
-  /**
-   * What a session-end notice wrote: Windows may stop services before the
-   * session really ends, and that shrink is not the user stopping them.
-   */
-  private noticed: string[] | null = null;
 
   constructor(dir: string, opts: TrackerOptions = {}) {
     this.dir = dir;
@@ -359,13 +354,6 @@ export class SessionResumeTracker {
    * services the user already stopped.
    */
   track(ids: readonly string[]): void {
-    const noticed = this.noticed;
-    // After a session-end notice nothing shrinks or deletes the snapshot;
-    // a service starting means the logoff was cancelled.
-    if (noticed) {
-      if (ids.every((id) => noticed.includes(id))) return;
-      this.noticed = null;
-    }
     if (sameSet(this.pending, ids)) return;
     if (this.writeTimer !== null) this.timers.clearTimeout(this.writeTimer);
     this.writeTimer = null;
@@ -392,11 +380,6 @@ export class SessionResumeTracker {
     ids?: readonly string[],
     extras: ResumeExtras = {},
   ): boolean {
-    // The session end that was noticed: a set that only shrank since then
-    // lost its services to Windows, not to the user.
-    const noticed = this.noticed;
-    this.noticed = null;
-    if (noticed && ids?.every((id) => noticed.includes(id))) ids = noticed;
     if (this.writeTimer !== null) {
       this.timers.clearTimeout(this.writeTimer);
       this.writeTimer = null;
@@ -407,17 +390,15 @@ export class SessionResumeTracker {
   }
 
   /**
-   * A session end was announced: write `ids` now with `exit`, and keep
-   * tracking — the pending write and the refresh stay (a session end
-   * announced but then cancelled must not turn the crash snapshot off).
-   * Until it ends or a service starts, `track` keeps the set from shrinking.
+   * Write `ids` now with `exit`, and keep tracking: the pending write and
+   * the refresh stay (a session end announced but then cancelled must not
+   * turn the crash snapshot off).
    */
   snapshot(
     exit: ResumeExitReason,
     ids: readonly string[],
     extras: ResumeExtras = {},
   ): boolean {
-    this.noticed = [...ids];
     return saveSnapshot(this.dir, ids, exit, this.clock, extras);
   }
 
