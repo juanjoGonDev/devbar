@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 
 /**
@@ -41,6 +42,25 @@ type ExecFile = (
 ) => unknown;
 
 /**
+ * `file` in the first absolute PATH dir that has it (`.exe` on Windows),
+ * or null: never a relative dir — the working directory included — where a
+ * planted `gh` could run instead.
+ */
+function onPath(
+  file: string,
+  pathVar: string,
+  exists: (candidate: string) => boolean,
+): string | null {
+  const name = process.platform === 'win32' ? `${file}.exe` : file;
+  for (const dir of pathVar.split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) continue;
+    const candidate = path.join(dir, name);
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+/**
  * The real `RunFile`: no shell, hidden, bounded, and with `env()` — the
  * login shell's PATH, or a DevBar opened from the Finder or a desktop
  * launcher would never find a Homebrew or ~/.local gh.
@@ -48,13 +68,21 @@ type ExecFile = (
 export function execFileRunner(
   exec: ExecFile,
   env: () => NodeJS.ProcessEnv,
+  exists: (candidate: string) => boolean = (candidate) =>
+    fs.existsSync(candidate),
 ): RunFile {
   return (file, args, timeoutMs) =>
     new Promise((resolve, reject) => {
+      const vars = env();
+      const found = onPath(file, vars.PATH ?? '', exists);
+      if (!found) {
+        reject(new Error(`${file} no está en el PATH`));
+        return;
+      }
       exec(
-        file,
+        found,
         [...args],
-        { timeout: timeoutMs, windowsHide: true, encoding: 'utf8', env: env() },
+        { timeout: timeoutMs, windowsHide: true, encoding: 'utf8', env: vars },
         (error, stdout) => {
           // `killed`: the timeout ended it, so whatever it did may be done.
           if (error)

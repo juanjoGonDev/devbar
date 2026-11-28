@@ -168,28 +168,63 @@ describe('src/gh-issue.ts', () => {
           seen.push({ file, args, options });
           done(null, 'ok');
         },
-        () => ({ PATH: '/opt/homebrew/bin:/usr/bin' }),
+        () => ({
+          PATH: ['/opt/homebrew/bin', '/usr/bin'].join(path.delimiter),
+        }),
+        () => true,
       );
       await expect(run('gh', ['auth', 'status'], 5_000)).resolves.toBe('ok');
       expect(seen).toEqual([
         {
-          file: 'gh',
+          file: path.join('/opt/homebrew/bin', 'gh'),
           args: ['auth', 'status'],
           options: {
             timeout: 5_000,
             windowsHide: true,
             encoding: 'utf8',
-            env: { PATH: '/opt/homebrew/bin:/usr/bin' },
+            env: {
+              PATH: ['/opt/homebrew/bin', '/usr/bin'].join(path.delimiter),
+            },
           },
         },
       ]);
+    });
+
+    it('runs gh by its absolute path found on PATH, never from the cwd', async () => {
+      const seen: string[] = [];
+      const run = execFileRunner(
+        (file, _args, _options, done) => {
+          seen.push(file);
+          done(null, '');
+        },
+        () => ({
+          PATH: ['.', '/opt/homebrew/bin', '/usr/bin'].join(path.delimiter),
+        }),
+        (candidate) => candidate === path.join('/opt/homebrew/bin', 'gh'),
+      );
+      await run('gh', [], 1);
+      expect(seen).toEqual([path.join('/opt/homebrew/bin', 'gh')]);
+    });
+
+    it('fails without running anything when gh is on no PATH dir', async () => {
+      let ran = false;
+      const run = execFileRunner(
+        () => {
+          ran = true;
+        },
+        () => ({ PATH: '/usr/bin' }),
+        () => false,
+      );
+      await expect(run('gh', [], 1)).rejects.toThrow('gh');
+      expect(ran).toBe(false);
     });
 
     it('marks a run its timeout killed', async () => {
       const run = execFileRunner(
         (_file, _args, _options, done) =>
           done(Object.assign(new Error('killed'), { killed: true }), ''),
-        () => ({}),
+        () => ({ PATH: '/usr/bin' }),
+        () => true,
       );
       await expect(run('gh', [], 1)).rejects.toMatchObject({ timedOut: true });
     });
