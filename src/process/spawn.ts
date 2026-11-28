@@ -356,12 +356,28 @@ function readTable(): Promise<Map<number, ProcessEntry>> {
   });
 }
 
+/** Reaps still under way: a quit waits for them (`reapsSettled`). */
+const reaps = new Set<Promise<void>>();
+
 /**
  * The stop of the tree rooted at `root` settled (its root exited, or the
  * stop gave up): force down every descendant recorded when it began that
  * still runs — it would otherwise keep the service's port. Windows only.
+ * Resolves once the kill finished.
  */
-export async function reapTree(root: number): Promise<void> {
+export function reapTree(root: number): Promise<void> {
+  const run = reap(root);
+  reaps.add(run);
+  void run.finally(() => reaps.delete(run));
+  return run;
+}
+
+/** Every reap under way finished, or `ms` went by. */
+export function reapsSettled(ms: number): Promise<void> {
+  return within(Promise.all(reaps), ms);
+}
+
+async function reap(root: number): Promise<void> {
   const snapshot = treeSnapshots.get(root);
   treeSnapshots.delete(root);
   if (!snapshot) return;
@@ -370,17 +386,20 @@ export async function reapTree(root: number): Promise<void> {
   // Gone ones, and pids reused since by another process, are left alone.
   const survivors = stillTheSame(recorded, await readTable());
   if (survivors.length === 0) return;
-  execFile(
-    windowsTool('taskkill.exe'),
-    killArgs(survivors),
-    { windowsHide: true },
-    (error) => {
-      if (error)
-        console.error(
-          `taskkill of ${String(root)}'s survivors failed: ${error.message}`,
-        );
-    },
-  );
+  await new Promise<void>((resolve) => {
+    execFile(
+      windowsTool('taskkill.exe'),
+      killArgs(survivors),
+      { windowsHide: true },
+      (error) => {
+        if (error)
+          console.error(
+            `taskkill of ${String(root)}'s survivors failed: ${error.message}`,
+          );
+        resolve();
+      },
+    );
+  });
 }
 
 /** No process groups on Windows: taskkill /T walks the whole tree. */

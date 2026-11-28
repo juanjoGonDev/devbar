@@ -310,6 +310,37 @@ describe('src/main/shutdown.ts', () => {
     });
   });
 
+  describe('reaps', () => {
+    it('waits for the reaps still under way, within what the deadline leaves', async () => {
+      let clock = 1_000;
+      const waits: number[] = [];
+      const order: string[] = [];
+      const h = harness({
+        now: () => clock,
+        stopAllDeadlineMs: 8_000,
+        processManager: {
+          forceKillAll: () => undefined,
+          stopAll: () => {
+            clock += 6_000; // the stops took six seconds
+            order.push('stopAll');
+            return Promise.resolve({ ok: true, failed: [] });
+          },
+        },
+        reapsSettled: (ms) => {
+          waits.push(ms);
+          order.push('reaps');
+          return Promise.resolve();
+        },
+        appQuit: () => order.push('quit'),
+      });
+      h.controller.onBeforeQuit({ preventDefault: vi.fn() });
+      await h.controller.cleanup();
+      await Promise.resolve();
+      expect(waits).toEqual([2_000]);
+      expect(order).toEqual(['stopAll', 'reaps', 'quit']);
+    });
+  });
+
   describe('onSessionEnd', () => {
     it('stops the services through the same cleanup, then quits', async () => {
       const h = harness();

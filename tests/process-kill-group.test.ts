@@ -321,10 +321,23 @@ describe('src/process/spawn.ts — killGroup', () => {
       // The root exited; 501 ignored the Ctrl+C and still runs.
       await Promise.resolve();
       mocks.pidTable = ['501 500 3000', '900 1 4000'].join('\n');
-      await spawnModule.reapTree(4242);
-      expect(mocks.execFileCalls).toEqual([
-        { file: TASKKILL, args: ['/F', '/PID', '501'] },
-      ]);
+      const reaping = spawnModule.reapTree(4242);
+      await vi.waitFor(() =>
+        expect(mocks.execFileCalls).toEqual([
+          { file: TASKKILL, args: ['/F', '/PID', '501'] },
+        ]),
+      );
+      // A quit waits for the kill itself, not just its launch.
+      let settled = false;
+      const quitting = spawnModule.reapsSettled(5_000).then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      mocks.lastCallback?.(null);
+      await reaping;
+      await quitting;
+      expect(settled).toBe(true);
       // Reaped once: nothing left to do a second time.
       mocks.execFileCalls.length = 0;
       await spawnModule.reapTree(4242);
@@ -374,10 +387,28 @@ describe('src/process/spawn.ts — killGroup', () => {
       // The root is gone by now; what was recorded still finds 500.
       mocks.pidTable = '500 4242 2000';
       mocks.execFileCalls.length = 0;
-      await spawnModule.reapTree(4242);
-      expect(mocks.execFileCalls).toEqual([
-        { file: TASKKILL, args: ['/F', '/PID', '500'] },
-      ]);
+      const reaping = spawnModule.reapTree(4242);
+      await vi.waitFor(() =>
+        expect(mocks.execFileCalls).toEqual([
+          { file: TASKKILL, args: ['/F', '/PID', '500'] },
+        ]),
+      );
+      mocks.lastCallback?.(null);
+      await reaping;
+    });
+
+    it('lets a quit go on when a reap outlasts its budget', async () => {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      mocks.pidTable = ['4242 1 1000', '500 4242 2000'].join('\n');
+      await spawnModule.softStop(
+        fakeChild(4242),
+        () => true,
+        () => undefined,
+      );
+      void spawnModule.reapTree(4242); // its taskkill never answers
+      await expect(spawnModule.reapsSettled(10)).resolves.toBeUndefined();
     });
 
     it('skips the soft stop of a service that exited meanwhile', async () => {
