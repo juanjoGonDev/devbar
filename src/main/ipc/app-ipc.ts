@@ -115,6 +115,8 @@ export interface AppIpcDeps {
     bodyIncluded: boolean;
     createdWithGh?: boolean;
     ghFailed?: boolean;
+    /** gh may have created it: `url` is the issue list to check. */
+    ghUncertain?: boolean;
   }>;
   reportGhAvailable: () => Promise<boolean>;
   copyReport: () => Promise<{ ok: boolean; error?: string }>;
@@ -348,6 +350,7 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
         bodyIncluded: report.bodyIncluded,
         ...(report.createdWithGh ? { createdWithGh: true } : {}),
         ...(report.ghFailed ? { ghFailed: true } : {}),
+        ...(report.ghUncertain ? { ghUncertain: true } : {}),
       };
     } catch (err) {
       // The report IS on the clipboard already (reportIssue copies before
@@ -361,6 +364,7 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
         ...(report.createdWithGh
           ? { createdWithGh: true, url: report.url }
           : {}),
+        ...(report.ghUncertain ? { ghUncertain: true } : {}),
         error: errorMessage(err),
       };
     }

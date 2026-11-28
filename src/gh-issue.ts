@@ -7,7 +7,10 @@ import path from 'node:path';
  * here falls back to the URL + clipboard flow.
  */
 
-/** Runs a program without a shell; resolves its stdout, rejects on failure. */
+/**
+ * Runs a program without a shell; resolves its stdout, rejects on failure —
+ * with `timedOut: true` on the error when it was killed for taking too long.
+ */
 export type RunFile = (
   file: string,
   args: readonly string[],
@@ -23,6 +26,9 @@ export interface GhDeps {
   /** Removes the dir and whatever is in it. */
   removeDir: (dir: string) => void;
 }
+
+/** Where to check whether an uncertain gh run created the issue. */
+export const GH_ISSUES_URL = 'https://github.com/juanjoGonDev/devbar/issues';
 
 /** Host-qualified: a GH_HOST in the environment cannot redirect it. */
 const GH_REPO = 'github.com/juanjoGonDev/devbar';
@@ -65,6 +71,13 @@ export function fitIssueBody(body: string): string {
 }
 
 /**
+ * gh may have created the issue without saying so (it timed out, or its
+ * answer carried no URL): neither a failure to fall back from, nor a
+ * success to retry.
+ */
+export class GhIssueUncertain extends Error {}
+
+/**
  * `gh issue create` with the body in a file of a fresh private temp dir (a
  * command line could not hold it), removed afterwards whatever happens.
  * Resolves the issue URL.
@@ -73,12 +86,18 @@ export async function createGhIssue(
   deps: GhDeps,
   { title, body }: { title: string; body: string },
 ): Promise<string> {
+  const runCreate: RunFile = (file, args, timeoutMs) =>
+    deps.run(file, args, timeoutMs).catch((err: unknown) => {
+      if ((err as { timedOut?: boolean }).timedOut)
+        throw new GhIssueUncertain('gh tardó demasiado en responder');
+      throw err;
+    });
   const dir = deps.makeTempDir();
   try {
     // Inside the try: a write that fails half-way leaves nothing behind.
     const bodyFile = path.join(dir, 'issue.md');
     deps.writeFile(bodyFile, fitIssueBody(body));
-    const out = await deps.run(
+    const out = await runCreate(
       'gh',
       [
         'issue',
@@ -93,7 +112,7 @@ export async function createGhIssue(
       CREATE_TIMEOUT_MS,
     );
     const url = /https:\/\/\S+\/issues\/\d+/u.exec(out)?.[0];
-    if (!url) throw new Error('gh no devolvió la URL del issue');
+    if (!url) throw new GhIssueUncertain('gh no devolvió la URL del issue');
     return url;
   } finally {
     try {

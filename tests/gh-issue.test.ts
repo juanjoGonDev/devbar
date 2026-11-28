@@ -4,6 +4,7 @@ import {
   createGhIssue,
   fitIssueBody,
   GH_BODY_LIMIT,
+  GhIssueUncertain,
   ghReady,
   type GhDeps,
 } from '../src/gh-issue.js';
@@ -113,11 +114,30 @@ describe('src/gh-issue.ts', () => {
       expect(gh.runs).toEqual([]);
     });
 
-    it('fails when gh answers no issue URL', async () => {
+    it('cannot tell whether the issue exists when gh answers no URL', async () => {
       const gh = fakeGh(() => 'something unexpected');
       await expect(
         createGhIssue(gh.deps, { title: 't', body: 'b' }),
-      ).rejects.toThrow('gh no devolvió la URL del issue');
+      ).rejects.toBeInstanceOf(GhIssueUncertain);
+    });
+
+    it('cannot tell either when gh timed out', async () => {
+      const gh = fakeGh(() =>
+        Object.assign(new Error('gh timed out'), { timedOut: true }),
+      );
+      await expect(
+        createGhIssue(gh.deps, { title: 't', body: 'b' }),
+      ).rejects.toBeInstanceOf(GhIssueUncertain);
+    });
+
+    it('knows no issue exists when gh refused outright', async () => {
+      const gh = fakeGh(() => new Error('HTTP 401'));
+      const error = await createGhIssue(gh.deps, {
+        title: 't',
+        body: 'b',
+      }).catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(GhIssueUncertain);
     });
   });
 

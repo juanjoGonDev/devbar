@@ -40,7 +40,13 @@ import { linuxWorkAreaNote, safeLinuxWorkArea } from './window-geometry.js';
 import { appHome } from '../app-paths.js';
 import { resolvedThemeIsDark, themeWindowBackground } from './theme.js';
 import { issueTitle, prepareIssueReport } from '../report-issue.js';
-import { createGhIssue, ghReady, type RunFile } from '../gh-issue.js';
+import {
+  createGhIssue,
+  GH_ISSUES_URL,
+  GhIssueUncertain,
+  ghReady,
+  type RunFile,
+} from '../gh-issue.js';
 import { countProblems } from '../report-problems.js';
 import {
   currentSession,
@@ -162,7 +168,13 @@ export function createElectronHost(options: ElectronHostOptions) {
         [...args],
         { timeout: timeoutMs, windowsHide: true, encoding: 'utf8' },
         (error, stdout) => {
-          if (error) reject(new Error(error.message));
+          // `killed`: the timeout ended it, so whatever it did may be done.
+          if (error)
+            reject(
+              Object.assign(new Error(error.message), {
+                timedOut: error.killed === true,
+              }),
+            );
           else resolve(stdout);
         },
       );
@@ -375,6 +387,7 @@ export function createElectronHost(options: ElectronHostOptions) {
       bodyIncluded: boolean;
       createdWithGh?: boolean;
       ghFailed?: boolean;
+      ghUncertain?: boolean;
     }> => {
       const report = buildReport();
       // Awaited: the caller promises the report is on the clipboard before
@@ -403,6 +416,9 @@ export function createElectronHost(options: ElectronHostOptions) {
         console.warn(
           `[report] gh no pudo crear el issue: ${err instanceof Error ? err.message : String(err)}`,
         );
+        // It may exist: show the issue list rather than a second form.
+        if (err instanceof GhIssueUncertain)
+          return { url: GH_ISSUES_URL, bodyIncluded: true, ghUncertain: true };
         return { ...prefilled, ghFailed: true };
       }
     },

@@ -419,6 +419,9 @@ export interface DevBarApi
     url?: string;
     /** `viaGh` failed: the pre-filled form opened instead. */
     ghFailed?: boolean;
+    /** gh may have created the issue (it timed out, or gave no URL): the
+     *  issue list opened, to check, instead of a second form. */
+    ghUncertain?: boolean;
     /** True when the failure happened AFTER the copy: the report is on
      *  the clipboard and manual pasting remains an option. */
     copied?: boolean;

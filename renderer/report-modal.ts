@@ -151,8 +151,15 @@ function githubOutcomeMessage(res: {
   copied?: boolean;
   createdWithGh?: boolean;
   ghFailed?: boolean;
+  ghUncertain?: boolean;
   url?: string;
 }): Outcome {
+  if (res.ghUncertain)
+    return {
+      ok: false,
+      message:
+        'Puede que el issue se haya creado; revisa los issues de DevBar en GitHub antes de enviarlo otra vez',
+    };
   if (res.createdWithGh)
     return {
       ok: true,
@@ -187,6 +194,7 @@ async function runAction(
     copied?: boolean;
     createdWithGh?: boolean;
     ghFailed?: boolean;
+    ghUncertain?: boolean;
     url?: string;
     error?: string;
   }>,
@@ -196,6 +204,7 @@ async function runAction(
     copied?: boolean;
     createdWithGh?: boolean;
     ghFailed?: boolean;
+    ghUncertain?: boolean;
     url?: string;
   }) => Outcome,
   failure: string,
@@ -208,7 +217,9 @@ async function runAction(
   const current = (): boolean => generation === openGeneration;
   try {
     const res = await action();
-    if (current() && res.createdWithGh) issueCreated = true;
+    // Created, or maybe created: either way gh does not send it again.
+    if (current() && (res.createdWithGh || res.ghUncertain))
+      issueCreated = true;
     setStatus(dlg, current() ? success(res) : null);
   } catch {
     setStatus(dlg, current() ? { ok: false, message: failure } : null);

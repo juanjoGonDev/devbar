@@ -332,6 +332,23 @@ describe('src/main/ipc/app-ipc.ts', () => {
       expect(runs).toBe(2);
     });
 
+    it('says when gh may have created the issue, opening the issue list', async () => {
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues',
+            bodyIncluded: true,
+            ghUncertain: true,
+          }),
+      });
+      expect(await h.ipc.invoke('app:reportIssue', { viaGh: true })).toEqual({
+        ok: true,
+        bodyIncluded: true,
+        ghUncertain: true,
+      });
+      expect(h.calls).toContain('external:https://github.test/issues');
+    });
+
     it('says when gh failed and the URL flow took over', async () => {
       const h = harness({
         reportIssue: () =>

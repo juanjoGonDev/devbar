@@ -210,6 +210,23 @@ describe('renderer/report-modal.ts', () => {
     ).not.toContain('Issue creado');
   });
 
+  it('says the issue may exist when gh could not tell, and sends no second one', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    github?.click();
+    await win.settle('reportIssue', {
+      ok: true,
+      bodyIncluded: true,
+      ghUncertain: true,
+    });
+    expect(
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+    ).toContain('Puede que el issue se haya creado');
+    expect(github?.disabled).toBe(true);
+  });
+
   it('says gh failed when the browser flow took over', async () => {
     const opened = await openReport();
     win = opened.win;
