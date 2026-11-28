@@ -374,6 +374,19 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    * (config import) or log what is still alive (shutdown) — the entry also
    * survives for a later stop() to retry/escalate.
    */
+  /**
+   * Forces every running service's tree down NOW, no grace: the last resort
+   * when the process is about to be terminated (Windows ending the session)
+   * and a graceful stop could not finish. Dispatched synchronously.
+   */
+  forceKillAll(): void {
+    for (const state of this.states.values()) {
+      if (state.status !== 'running' || !state.child) continue;
+      if (isWin && state.child.pid != null)
+        this.killRequested.add(state.child.pid);
+      killGroup(state.child, 'SIGKILL');
+    }
+  }
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
     const running = [...this.states]
       .filter(([, state]) => state.status === 'running' && state.child)

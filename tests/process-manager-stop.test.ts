@@ -144,5 +144,20 @@ describe.skipIf(process.platform === 'win32')(
       // vitest's 5 s default: without an explicit timeout a failing stop could
       // only ever surface as a timeout, never as the assertions above.
     }, 15_000);
+
+    it('forces every running service down at once, with no grace', async () => {
+      pm = new ProcessManager(store);
+      pid = makeCommandId('g1', 'c1');
+      pm.start(pid);
+      await waitGroupReady(pm, pid);
+      const exited = new Promise<void>((resolve) =>
+        pm?.getState(pid ?? '').child?.once('exit', () => resolve()),
+      );
+      pm.forceKillAll();
+      await exited;
+      expect(pm.getLogs(pid).map((entry) => entry.line)).toContain(
+        '■ stopped (SIGKILL)',
+      );
+    }, 15_000);
   },
 );

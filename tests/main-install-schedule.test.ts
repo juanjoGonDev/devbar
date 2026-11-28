@@ -143,6 +143,21 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.stored()).toBeNull();
     });
 
+    it('asks even when it woke only minutes after the time', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.fire(at(28, 22, 2));
+      expect(h.calls).not.toContain('install');
+      expect(h.calls).toContain('ask');
+    });
+
+    it('installs on a timer that fires a few seconds late', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.fire(new Date(at(28, 22).getTime() + 5_000));
+      expect(h.calls).toContain('install');
+    });
+
     it('recomputes the timer from the wall clock on resume', () => {
       const h = harness();
       h.schedule.schedule('1.3.0', at(28, 22).getTime());
@@ -177,6 +192,16 @@ describe('src/main/install-schedule.ts', () => {
       expect(h.schedule.holds('1.3.0')).toBe(false);
       expect(h.stored()).toBeNull();
     });
+  });
+
+  it('stops for the quit: no timer, no rearm on wake, record kept', () => {
+    const h = harness();
+    h.schedule.schedule('1.3.0', at(28, 22).getTime());
+    h.schedule.stop();
+    expect(h.armed()).toEqual([]);
+    h.schedule.arm();
+    expect(h.armed()).toEqual([]);
+    expect(h.stored()?.version).toBe('1.3.0');
   });
 
   it('cancels a schedule and its timer', () => {

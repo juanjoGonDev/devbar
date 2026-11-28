@@ -248,14 +248,20 @@ function clearStagingDir(destDir: string): string {
   }
 }
 
-/** True when both files exist with the same size and SHA-256. */
+/**
+ * True when both files exist with the same size and SHA-256. Any read
+ * failure (a copy still held open, say) is a «no»: staging then clears the
+ * dir, or falls back to a sibling, instead of failing the update.
+ */
 function sameBytes(a: string, b: string): boolean {
   try {
-    if (fs.statSync(a).size !== fs.statSync(b).size) return false;
+    return (
+      fs.statSync(a).size === fs.statSync(b).size &&
+      sha256File(a) === sha256File(b)
+    );
   } catch {
     return false;
   }
-  return sha256File(a) === sha256File(b);
 }
 
 function sha256File(filePath: string): string {

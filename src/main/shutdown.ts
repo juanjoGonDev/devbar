@@ -52,7 +52,11 @@ export interface ShutdownDeps {
   /** «Control remoto»: stop listening on the LAN before anything else goes. */
   remoteServer: { close(): void };
   workflowRunner: { anyRunning(): boolean; cancelAll(): unknown };
-  processManager: { stopAll(): Promise<{ ok: boolean; failed: string[] }> };
+  processManager: {
+    stopAll(): Promise<{ ok: boolean; failed: string[] }>;
+    /** Last resort, no grace: the process is about to be terminated. */
+    forceKillAll(): void;
+  };
   /** Read late: the tracker only exists once the app-data dir is known. */
   sessionResume: () => ResumeTrackerLike | null;
   runningCommandIds: () => string[];
@@ -74,8 +78,12 @@ export interface ShutdownController {
   cleanup: () => Promise<void>;
   onBeforeQuit: (event: { preventDefault(): void }) => void;
   onTerminalSignal: () => void;
-  /** The OS is shutting down or logging off: stop the services, then quit. */
-  onSessionEnd: () => void;
+  /**
+   * The OS is shutting down or logging off: stop the services, then quit.
+   * `final` is Windows' 'session-end', after which Electron terminates the
+   * process: the graceful stop cannot be awaited there.
+   */
+  onSessionEnd: (final?: boolean) => void;
 }
 
 export function createShutdownController(
@@ -200,14 +208,22 @@ export function createShutdownController(
       scheduleQuitAfterCleanup();
     },
 
-    onSessionEnd(): void {
+    onSessionEnd(final = false): void {
       // Sent to every window, and macOS also quits the app on its own: the
       // shared follow-up makes all of them one cleanup and one quit.
       if (!deps.isPrimary) {
         deps.appQuit();
         return;
       }
+      // Starting the cleanup runs its synchronous part right here: the
+      // resume snapshot is written and every service gets its soft stop.
       scheduleQuitAfterCleanup();
+      // Windows ends the process once 'session-end' returns, so nothing
+      // awaited is guaranteed to run: force the trees down now (taskkill is
+      // launched before we return) rather than leave orphans holding ports.
+      // Best effort: a service gets only what the 'query-session-end' notice
+      // gave it of a graceful stop.
+      if (final && phase !== 'done') deps.processManager.forceKillAll();
     },
 
     onTerminalSignal(): void {
@@ -288,7 +304,7 @@ export function routeExits(
   process.on('SIGTERM', () => controller.onTerminalSignal());
   app.on('browser-window-created', (_event, win) => {
     win.on('query-session-end', () => controller.onSessionEnd());
-    win.on('session-end', () => controller.onSessionEnd());
+    win.on('session-end', () => controller.onSessionEnd(true));
   });
   void app.whenReady().then(() =>
     powerMonitor.on('shutdown', (event) => {

@@ -81,6 +81,40 @@ describe('src/main/updater.ts — install modal', () => {
     log.mockRestore();
   });
 
+  it('installs nothing on schedule once stopped for the quit, and keeps it', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    vi.useFakeTimers({
+      toFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'Date',
+      ],
+    });
+    try {
+      const h = harness();
+      const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      h.setScheduled({ version: '1.3.0', at });
+      let wake = (): void => undefined;
+      h.updater.startCheckLoop((listener) => {
+        wake = listener;
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() =>
+        expect(h.updater.status().phase.state).toBe('ready-to-install'),
+      );
+      h.updater.stop();
+      wake(); // a resume after the quit began must not rearm it
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+      expect(h.calls).not.toContain('spawnSwap');
+      expect(h.scheduled()).toEqual({ version: '1.3.0', at });
+    } finally {
+      vi.useRealTimers();
+      log.mockRestore();
+    }
+  });
+
   it('asks about a newer version, dropping the schedule of the older one', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();

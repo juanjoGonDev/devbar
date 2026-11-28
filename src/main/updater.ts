@@ -483,7 +483,10 @@ export function createUpdater(injected: UpdaterDeps): Updater {
       onWake(() => schedule.arm()); // a timer slept with the machine
     },
     cancelScheduledInstall: () => schedule.cancel(),
-    stop: () => stopper.stop(),
+    stop: () => {
+      stopper.stop();
+      schedule.stop(); // its record stays for the next launch
+    },
 
     setSimulatedUpdate(update): void {
       if (asking || stagingVersion !== null) throw new Error(MODAL_OWNS_UPDATE);

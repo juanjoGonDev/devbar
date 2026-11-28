@@ -462,6 +462,29 @@ describe('platform updaters — staging and swap launch', () => {
       rm.mockRestore();
     });
 
+    it('stages afresh when the staged copy cannot be read to compare', () => {
+      const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
+      const destDir = path.join(tempDir(), 'stage', '1.2.3');
+      fs.mkdirSync(destDir, { recursive: true });
+      const existing = path.join(destDir, 'DevBar-setup.exe');
+      fs.copyFileSync(source, existing);
+      const realOpen = fs.openSync.bind(fs);
+      const open = vi
+        .spyOn(fs, 'openSync')
+        .mockImplementation((target, ...rest) => {
+          if (target === existing)
+            throw Object.assign(new Error('EBUSY, locked'), { code: 'EBUSY' });
+          return realOpen(target, ...rest);
+        });
+      const staged = stageWindowsArtifact({
+        filePath: source,
+        destDir,
+        fileName: 'DevBar-setup.exe',
+      });
+      open.mockRestore();
+      expect(fs.readFileSync(staged)).toEqual(fs.readFileSync(source));
+    });
+
     it('replaces a staged copy whose bytes differ from the download', () => {
       const source = writeWindowsExe(path.join(tempDir(), 'download.bin'));
       const destDir = path.join(tempDir(), 'stage', '1.2.3');

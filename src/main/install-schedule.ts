@@ -5,7 +5,8 @@ import type { ConfirmAnswer } from './confirm-queue.js';
  * postpones a staged update to a time the user picks there. The schedule
  * is persisted (it survives a restart) and installs headlessly when its time
  * comes — unless that time went by while the machine slept or DevBar was
- * closed: then the normal modal asks, never a restart out of the blue.
+ * closed, however briefly: then the normal modal asks, never a restart out
+ * of the blue. Only a timer's own few seconds of lateness count as on time.
  */
 
 export interface ScheduledInstall {
@@ -38,8 +39,8 @@ export interface InstallScheduleDeps {
   clearTimer?: (handle: unknown) => void;
 }
 
-/** A due time this far behind the clock was missed (asleep, or closed). */
-const MISSED_AFTER_MS = 5 * 60 * 1000;
+/** A timer's own lateness; any later than this, the time was missed. */
+const TIMER_JITTER_MS = 30 * 1000;
 /** How long a due install waits for an update step in flight to end. */
 const BUSY_RETRY_MS = 60 * 1000;
 /** setTimeout's ceiling; a later deadline is re-armed when it fires. */
@@ -63,6 +64,10 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     deps.clearTimer ??
     ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
   let timer: unknown = null;
+  /** The due time was met: waiting out a busy step does not miss it. */
+  let metOnTime = false;
+  /** The app is quitting: nothing arms again. */
+  let stopped = false;
 
   const disarm = (): void => {
     if (timer !== null) clearTimer(timer);
@@ -74,14 +79,16 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   };
   const save = (next: ScheduledInstall | null): void => {
     deps.store.saveScheduledInstall(next);
+    metOnTime = false;
     if (!next) disarm();
     deps.changed();
   };
   const missed = (scheduled: ScheduledInstall): boolean =>
-    now().getTime() - Date.parse(scheduled.at) > MISSED_AFTER_MS;
+    !metOnTime && now().getTime() - Date.parse(scheduled.at) > TIMER_JITTER_MS;
 
   /** (Re)arm from the wall clock: after a resume, the old timer is stale. */
   function arm(): void {
+    if (stopped) return;
     const scheduled = deps.store.getScheduledInstall();
     if (scheduled) wait(Date.parse(scheduled.at) - now().getTime());
     else disarm();
@@ -102,7 +109,10 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       deps.ask();
       return;
     }
-    if (deps.busy()) return wait(BUSY_RETRY_MS);
+    if (deps.busy()) {
+      metOnTime = true;
+      return wait(BUSY_RETRY_MS);
+    }
     save(null);
     deps.install();
   }
@@ -119,6 +129,11 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     arm,
     current: (): ScheduledInstall | null => deps.store.getScheduledInstall(),
     cancel: (): void => save(null),
+    /** The app quits: drop the timer, keep the record for the next launch. */
+    stop: (): void => {
+      stopped = true;
+      disarm();
+    },
 
     /** The modal's answer as «install now?»; a «later» schedules it. */
     async confirm(version: string): Promise<boolean> {

@@ -31,6 +31,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
         if (stopAllDelay) await stopAllDelay;
         return stopAllResult;
       },
+      forceKillAll: () => calls.push('forceKillAll'),
     },
     sessionResume: () => ({
       flush: (exit, ids) => {
@@ -170,6 +171,7 @@ describe('src/main/shutdown.ts', () => {
     it('still finishes when stopAll blows up', async () => {
       const h = harness({
         processManager: {
+          forceKillAll: () => undefined,
           stopAll: () => Promise.reject(new Error('wedged')),
         },
       });
@@ -212,6 +214,7 @@ describe('src/main/shutdown.ts', () => {
       const h = harness({
         stopUpdates: () => order.push('stopUpdates'),
         processManager: {
+          forceKillAll: () => undefined,
           stopAll: () => {
             order.push('stopAll');
             return Promise.resolve({ ok: true, failed: [] });
@@ -230,6 +233,7 @@ describe('src/main/shutdown.ts', () => {
           throw new Error('timer gone');
         },
         processManager: {
+          forceKillAll: () => undefined,
           stopAll: () => {
             stopped.push('stopAll');
             return Promise.resolve({ ok: true, failed: [] });
@@ -259,6 +263,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          forceKillAll: () => undefined,
           stopAll: () => {
             stops += 1;
             return Promise.resolve({ ok: true, failed: [] });
@@ -272,6 +277,24 @@ describe('src/main/shutdown.ts', () => {
       await Promise.resolve();
       expect(stops).toBe(1);
       expect(h.calls.filter((call) => call === 'quit')).toHaveLength(1);
+    });
+
+    it('saves the resume snapshot and forces the services down synchronously when the session ends for good', () => {
+      // Windows terminates the process right after 'session-end': nothing
+      // after the first await is guaranteed to run.
+      const h = harness();
+      h.blockStopAll(new Promise(() => undefined));
+      h.controller.onSessionEnd(true);
+      expect(h.flushes).toHaveLength(1);
+      expect(h.calls).toContain('forceKillAll');
+    });
+
+    it('stops gracefully, forcing nothing, on the advance notice', () => {
+      const h = harness();
+      h.blockStopAll(new Promise(() => undefined));
+      h.controller.onSessionEnd();
+      expect(h.flushes).toHaveLength(1);
+      expect(h.calls).not.toContain('forceKillAll');
     });
 
     it('quits a second instance straight away', () => {
@@ -396,7 +419,8 @@ describe('src/main/shutdown.ts', () => {
         ...harness().controller,
         onBeforeQuit: () => seen.push('before-quit'),
         onTerminalSignal: () => seen.push('signal'),
-        onSessionEnd: () => seen.push('session-end'),
+        onSessionEnd: (final?: boolean) =>
+          seen.push(final ? 'session-end:final' : 'session-end'),
       };
       const e = emitters();
       routeExits(controller, e.emitters);
@@ -417,7 +441,7 @@ describe('src/main/shutdown.ts', () => {
         'signal',
         'signal',
         'session-end',
-        'session-end',
+        'session-end:final',
         'session-end',
       ]);
     });
