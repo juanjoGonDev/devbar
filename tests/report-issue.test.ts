@@ -451,6 +451,45 @@ describe('secret redaction at the export boundary', () => {
       expect(redactSecrets(line), line).not.toContain(tail);
   });
 
+  it('stays fast on lines built to make the URL rule backtrack', () => {
+    const json = JSON.stringify(
+      Array.from({ length: 4_000 }, (_, i) => ({ k: `v${String(i)}`, n: i })),
+    ).slice(0, 64 * 1024);
+    for (const line of [
+      json,
+      `x://${':'.repeat(200_000)}`,
+      ':'.repeat(200_000),
+    ]) {
+      const started = performance.now();
+      redactSecrets(line);
+      expect(performance.now() - started, line.slice(0, 20)).toBeLessThan(100);
+    }
+    // …and still catches the connection strings it is for.
+    const text = redactSecrets(
+      [
+        'redis://:redispw@cache:6379',
+        'postgres://u:ab/cd@db/x',
+        'mongodb+srv://app:m0ng0pw@cluster0.example.net/db',
+      ].join('\n'),
+    );
+    for (const secret of ['redispw', 'ab/cd', 'm0ng0pw'])
+      expect(text).not.toContain(secret);
+  });
+
+  it('takes an apostrophe in a user name as part of it', () => {
+    const text = redactSecrets(
+      `at /home/o'brien/app and C:\\Users\\O'Brien\\x and "/home/ana" ok`,
+    );
+    expect(text).not.toMatch(/brien/i);
+    expect(text).toContain('"~" ok');
+  });
+
+  it('redacts a quoted value whose escaped quote is never closed', () => {
+    const text = redactSecrets('password="abc\\" next');
+    expect(text).not.toContain('abc');
+    expect(text).toContain(' next');
+  });
+
   it('leaves ordinary log lines untouched', () => {
     const log = '12:00 start pnpm -v\nexit 0\nreintentando servicio web';
     const report = prepareIssueReport(ctx, log);

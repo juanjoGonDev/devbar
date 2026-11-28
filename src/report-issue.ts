@@ -259,9 +259,12 @@ const HOME_BOUNDARY = `[\\s"'(=\\[,:/\`<|;?\\\\]`;
 /**
  * A user-name segment: a few space-separated words right before the next
  * separator (a name like «Juan Pérez» or «Juan (Work)»; an 8.3 short name
- * like JUANPE~1 too), or else up to a space, quote or paren.
+ * like JUANPE~1 too), or else up to a space, quote or paren. An apostrophe
+ * inside a word (o'brien) is part of it; one around the path is not.
  */
-const HOME_USER = `(?:[^\\s\\\\/"']+(?: [^\\s\\\\/"']+){0,3}(?=[\\\\/])|[^\\s\\\\/"'()]+)`;
+const WORD = `[^\\s\\\\/"']+(?:'[^\\s\\\\/"']+)*`;
+const BARE_WORD = `[^\\s\\\\/"'()]+(?:'[^\\s\\\\/"'()]+)*`;
+const HOME_USER = `(?:${WORD}(?: ${WORD}){0,3}(?=[\\\\/])|${BARE_WORD})`;
 
 const REDACTIONS: [RegExp, string][] = [
   // GitHub tokens: classic ghp_/gho_/ghu_/ghs_/ghr_ and fine-grained.
@@ -310,7 +313,7 @@ const REDACTIONS: [RegExp, string][] = [
   // may be empty (`redis://:pw@`) and the password hold an `@` or a `/`
   // (`u:ab/cd@db`). A port followed by a path with an `@` (`host:8080/x@y`)
   // is over-redacted: safer than leaving a password behind.
-  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*:[^\s@]*@/gi, '$1[redacted]@'],
+  [/([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]*:[^\s@]*@/gi, '$1[redacted]@'],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query
   // parameters (?token=x, &api_key=x — the ';' delimiter also covers
@@ -323,7 +326,7 @@ const REDACTIONS: [RegExp, string][] = [
   // `pwd` and `pass` count only as whole words (MYSQL_PWD, pass:), never
   // inside passenger or bypass; a quoted value may hold escaped quotes.
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s'"]+)/gi,
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|[^\s'"]+)/gi,
     '$1[redacted]',
   ],
   // CLI style: --api-key VALUE — flag and value as separate words.
