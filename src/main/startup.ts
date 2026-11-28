@@ -70,6 +70,8 @@ export interface Startup {
   onWorkflowBlockComplete: (event: {
     workflowId: string;
     blockId: string;
+    /** The run it belongs to: early completions keep only the latest's. */
+    runId?: number;
   }) => void;
   /** Whether the runner's generic failure toast would say anything new. */
   shouldShowGenericFailureToast: () => boolean;
@@ -94,7 +96,10 @@ export function createStartup(deps: StartupDeps): Startup {
   } | null = null;
 
   /** Block completions seen before the boot auto-start, per workflow. */
-  const earlyCompleted = new Map<string, Set<string>>();
+  const earlyCompleted = new Map<
+    string,
+    { runId: number | undefined; blocks: Set<string> }
+  >();
   /** The boot auto-start began: later completions are no longer early. */
   let bootStarted = false;
 
@@ -208,14 +213,18 @@ export function createStartup(deps: StartupDeps): Startup {
 
     startGroupAutoStartCommands,
 
-    onWorkflowBlockComplete({ workflowId, blockId }): void {
+    onWorkflowBlockComplete({ workflowId, blockId, runId }): void {
       const active = activeAutoStartRelease;
       if (!active) {
         // A run already going before the boot release exists (one resumed
         // after an update): kept, in case the boot run adopts that run.
         if (bootStarted) return;
-        const blocks = earlyCompleted.get(workflowId) ?? new Set<string>();
-        earlyCompleted.set(workflowId, blocks.add(blockId));
+        const known = earlyCompleted.get(workflowId);
+        // A newer run's blocks replace an older run's: only the run still
+        // going at boot can be the one adopted.
+        const blocks =
+          known && known.runId === runId ? known.blocks : new Set<string>();
+        earlyCompleted.set(workflowId, { runId, blocks: blocks.add(blockId) });
         return;
       }
       if (active.workflowId !== workflowId) return;
@@ -296,21 +305,22 @@ export function createStartup(deps: StartupDeps): Startup {
       };
       activeAutoStartRelease = release;
       try {
-        // Capture the in-flight run BEFORE awaiting. `run()` returns its
-        // promise synchronously, so nothing can settle between these two
-        // statements; reading `current()` after the await instead loses a
-        // manual run that finished in that window, leaving the synthetic
-        // `already_running` result — which reports a cancellation as a failure
-        // and loses the real run's `aggregatorId`.
-        const attempt = workflowRunner.run(workflow.id, 'startup');
+        // Capture the run already in flight BEFORE starting one: after
+        // `run()`, `current()` answers the fresh run instead, and a run that
+        // was going (resumed, or a manual ▶▶) is the one to adopt. Not after
+        // the await either, which loses a manual run that finished in that
+        // window, leaving the synthetic `already_running` result — which
+        // reports a cancellation as a failure and loses the real run's
+        // `aggregatorId`.
         const inFlight = workflowRunner.current(workflow.id);
+        const attempt = workflowRunner.run(workflow.id, 'startup');
         // Adopting a run that was already going: the blocks it finished
         // before this release existed count too. Otherwise they belonged to
         // a run that is over, and count for nothing.
         const early = earlyCompleted.get(workflow.id);
         earlyCompleted.clear();
         if (inFlight && early) {
-          for (const blockId of early) release.completed.add(blockId);
+          for (const blockId of early.blocks) release.completed.add(blockId);
           releaseCompleted(release);
         }
         let res = await attempt;

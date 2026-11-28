@@ -455,6 +455,7 @@ describe('src/main/startup.ts', () => {
       h.startup.onWorkflowBlockComplete({
         workflowId: 'w-start',
         blockId: 's1',
+        runId: 1,
       });
       const boot = h.startup.autoStartAllMarkedCommands();
       await Promise.resolve();
@@ -465,7 +466,18 @@ describe('src/main/startup.ts', () => {
     });
 
     it('ignores early completions when no run is left to adopt', async () => {
-      const h = harness();
+      // The resumed run finished before boot: `current()` only knows the
+      // fresh run that `run()` starts.
+      let fresh: Promise<RunResult> | null = null;
+      const h = harness({
+        workflowRunner: {
+          run: () => {
+            fresh = Promise.resolve({ ok: true, runId: 2 });
+            return fresh;
+          },
+          current: () => fresh,
+        },
+      });
       h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
       h.setSteps([step('s1', 'g1', 'vpn')]);
       h.startup.onWorkflowBlockComplete({
