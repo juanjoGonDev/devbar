@@ -298,6 +298,51 @@ function stillTheSame(
  */
 const treeSnapshots = new Map<number, Promise<Map<number, number>>>();
 
+function snapshotTree(root: number): Promise<Map<number, number>> {
+  const snapshot = readTable().then((table) => descendantsSince(root, table));
+  treeSnapshots.set(root, snapshot);
+  return snapshot;
+}
+
+/** How long a stop waits for its snapshot before the soft stop starts. */
+const SNAPSHOT_WAIT_MS = 1_500;
+
+/**
+ * The graceful stop (SIGTERM, or Windows' Ctrl+C). Windows first records
+ * the tree while its root still leads it — once Ctrl+C ends the root, its
+ * children hang below nothing in the table — waiting `SNAPSHOT_WAIT_MS` at
+ * most (the read then goes on, and the reap still waits for it). Skipped
+ * when the stop is `done()` by then; `failed` gets the error that made it
+ * impossible.
+ */
+export function softStop(
+  child: ChildProcessWithoutNullStreams,
+  done: () => boolean,
+  failed: (error: Error) => void,
+): Promise<void> {
+  const send = (): void => {
+    if (done()) return;
+    const error = killGroup(child, 'SIGTERM');
+    if (error) failed(error);
+  };
+  if (!isWin || !child.pid) {
+    send();
+    return Promise.resolve();
+  }
+  return within(snapshotTree(child.pid), SNAPSHOT_WAIT_MS).then(send);
+}
+
+/** `work` settled, or `ms` went by: whichever comes first. */
+function within(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    work.then(() => undefined),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /** One read of Windows' process table; empty when it fails. */
 function readTable(): Promise<Map<number, ProcessEntry>> {
   return new Promise((resolve) => {
@@ -366,10 +411,7 @@ function forceKillTree(pid: number): Error | null {
  * forced kill after the grace period is what guarantees the stop.
  */
 function softKillTree(pid: number): Error | null {
-  treeSnapshots.set(
-    pid,
-    readTable().then((table) => descendantsSince(pid, table)),
-  );
+  if (!treeSnapshots.has(pid)) void snapshotTree(pid);
   try {
     // Ctrl+C only for a service with a console of its own (a GUI-launched
     // DevBar hides each one's): one started from a terminal shares DevBar's,
@@ -414,17 +456,12 @@ const REAP_BUDGET_MS = 1_500;
  * a descendant that outlived the root (see `reapTree`). Resolves once the
  * reap is dispatched, or after `REAP_BUDGET_MS` at most.
  */
-export function releaseSoftKill(pid: number): Promise<void> {
+export function releaseSoftKill(pid: number | undefined): Promise<void> {
+  if (pid === undefined) return Promise.resolve();
   softKillHelpers.get(pid)?.kill();
   softKillHelpers.delete(pid);
   // Descendants that ignored the Ctrl+C would keep the service's port.
-  let timer: NodeJS.Timeout | undefined;
-  return Promise.race([
-    reapTree(pid),
-    new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, REAP_BUDGET_MS);
-    }),
-  ]).finally(() => clearTimeout(timer));
+  return within(reapTree(pid), REAP_BUDGET_MS);
 }
 
 /**

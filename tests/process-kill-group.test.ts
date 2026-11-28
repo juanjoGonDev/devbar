@@ -353,6 +353,46 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(mocks.execFileCalls).toEqual([]);
     });
 
+    it('records the tree before the soft stop, and the soft stop reuses it', async () => {
+      sharedConsole(true);
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      mocks.pidTable = ['4242 1 1000', '500 4242 2000'].join('\n');
+      const stopping = spawnModule.softStop(
+        fakeChild(4242),
+        () => false,
+        () => undefined,
+      );
+      expect(mocks.tableReads).toBe(1);
+      expect(mocks.execFileCalls).toEqual([]); // nothing signalled yet
+      await stopping;
+      expect(mocks.execFileCalls.map((c) => c.args)).toEqual([
+        ['/pid', '4242', '/T'],
+      ]);
+      expect(mocks.tableReads).toBe(1);
+      // The root is gone by now; what was recorded still finds 500.
+      mocks.pidTable = '500 4242 2000';
+      mocks.execFileCalls.length = 0;
+      await spawnModule.reapTree(4242);
+      expect(mocks.execFileCalls).toEqual([
+        { file: TASKKILL, args: ['/F', '/PID', '500'] },
+      ]);
+    });
+
+    it('skips the soft stop of a service that exited meanwhile', async () => {
+      sharedConsole(true);
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      await spawnModule.softStop(
+        fakeChild(4242),
+        () => true,
+        () => undefined,
+      );
+      expect(mocks.execFileCalls).toEqual([]);
+    });
+
     it('never sends Ctrl+C to a console the service shares with DevBar', async () => {
       // Started from a terminal, the service shares it: Ctrl+C there would
       // also hit DevBar itself and the terminal's own process.

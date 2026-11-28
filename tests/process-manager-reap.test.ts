@@ -31,9 +31,9 @@ vi.mock('node:child_process', () => ({
 
 vi.mock('../src/process/spawn.js', async (importActual) => ({
   ...(await importActual<typeof import('../src/process/spawn.js')>()),
-  killGroup: () => {
+  softStop: () => {
     queueMicrotask(() => mocks.child?.emit('exit', null, 'SIGTERM'));
-    return null;
+    return Promise.resolve();
   },
   // The reap's process-table read is slow: it answers when the test says.
   releaseSoftKill: () =>

@@ -14,6 +14,7 @@ import {
   releaseSoftKill,
   resolveSpawnEnv,
   serviceSpawnOptions,
+  softStop,
 } from './process/spawn.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
@@ -435,23 +436,16 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         // could then match a reused pid.
         // Its Ctrl+C helper is done; descendants that outlived it are not:
         // the stop settles once they are reaped too.
-        let reaped = Promise.resolve();
-        if (child.pid != null) {
-          this.killRequested.delete(child.pid);
-          reaped = releaseSoftKill(child.pid);
-        }
+        if (child.pid != null) this.killRequested.delete(child.pid);
+        const reaped = releaseSoftKill(child.pid);
         for (const timer of timers) clearTimeout(timer);
-        if (!ok) {
-          // Failed stop (kill error or the 6.5 s give-up): the child may
-          // still be alive. Keep it tracked as RUNNING with its handle so
-          // a later start() cannot launch a duplicate on the same port —
-          // the exit handler settles it to stopped when it actually dies.
-          if (error) this.setState(id, { lastError: error });
-          void reaped.then(() => resolve({ ok: false, error }));
-          return;
-        }
-        this.setState(id, { status: 'stopped', child: null });
-        void reaped.then(() => resolve({ ok: true }));
+        // Failed stop (kill error or the 6.5 s give-up): the child may
+        // still be alive. Keep it tracked as RUNNING with its handle so
+        // a later start() cannot launch a duplicate on the same port —
+        // the exit handler settles it to stopped when it actually dies.
+        if (!ok && error) this.setState(id, { lastError: error });
+        if (ok) this.setState(id, { status: 'stopped', child: null });
+        void reaped.then(() => resolve(ok ? { ok } : { ok, error }));
       };
       timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), 5000));
       timers.add(
@@ -464,8 +458,12 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         }, 6500),
       );
       child.once('exit', () => finish(true));
-      const error = killGroup(child, 'SIGTERM');
-      if (error) finish(false, error.message);
+      // Windows records the tree first, within the grace counted above.
+      void softStop(
+        child,
+        () => settled,
+        (e) => finish(false, e.message),
+      );
     });
   }
 }
