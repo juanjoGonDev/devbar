@@ -77,12 +77,16 @@ export function parseNetstat(stdout: string): ListenSocket[] {
   return sockets;
 }
 
-/** PowerShell arguments printing Windows' `pid ppid` table. */
+/**
+ * PowerShell arguments printing Windows' `pid ppid created` table, `created`
+ * as a FILETIME (0 when Windows does not say). `parsePidTable` reads only
+ * the first two columns.
+ */
 export const WINDOWS_PID_TABLE_ARGS = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
-  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+  'Get-CimInstance Win32_Process | ForEach-Object { $c = if ($_.CreationDate) { $_.CreationDate.ToFileTimeUtc() } else { 0 }; "$($_.ProcessId) $($_.ParentProcessId) $c" }',
 ];
 
 /** A `pid ppid` table (`ps -A -o pid=,ppid=`, or the Windows equivalent). */
@@ -95,6 +99,60 @@ export function parsePidTable(stdout: string): Map<number, number> {
     if (pid !== null && parent !== null) table.set(pid, parent);
   }
   return table;
+}
+
+/** A Windows process: its parent pid and when it was created. */
+export interface ProcessEntry {
+  parent: number;
+  created: number;
+}
+
+/** The `pid ppid created` table `WINDOWS_PID_TABLE_ARGS` prints. */
+export function parseProcessTable(stdout: string): Map<number, ProcessEntry> {
+  const table = new Map<number, ProcessEntry>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const [rawPid, rawParent, rawCreated] = line.trim().split(/\s+/);
+    const pid = toInt(rawPid);
+    const parent = toInt(rawParent);
+    const created = toInt(rawCreated);
+    if (pid !== null && parent !== null && created !== null)
+      table.set(pid, { parent, created });
+  }
+  return table;
+}
+
+/**
+ * Every process below `root` (root excluded), with its creation time.
+ * Windows keeps a dead parent's pid in its children's ppid, and reuses pids:
+ * a process that names a reused pid as parent (explorer.exe naming its long
+ * gone userinit) was created BEFORE that pid's current owner, so an edge is
+ * followed only to a child created no earlier than its parent.
+ */
+export function descendantsSince(
+  root: number,
+  table: ReadonlyMap<number, ProcessEntry>,
+): Map<number, number> {
+  const children = new Map<number, number[]>();
+  for (const [pid, { parent }] of table) {
+    const siblings = children.get(parent) ?? [];
+    siblings.push(pid);
+    children.set(parent, siblings);
+  }
+  const found = new Map<number, number>();
+  const rootCreated = table.get(root)?.created;
+  if (!rootCreated) return found;
+  const queue: Array<[number, number]> = [[root, rootCreated]];
+  for (let next = queue.pop(); next; next = queue.pop()) {
+    const [pid, created] = next;
+    for (const child of children.get(pid) ?? []) {
+      const childCreated = table.get(child)?.created ?? 0;
+      if (child === root || found.has(child) || childCreated < created)
+        continue;
+      found.set(child, childCreated);
+      queue.push([child, childCreated]);
+    }
+  }
+  return found;
 }
 
 /** `root` and every process whose ancestry reaches it. */

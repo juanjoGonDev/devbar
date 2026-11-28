@@ -31,11 +31,13 @@ const mocks = vi.hoisted(() => ({
   throwOnExecFile: false,
   /** Throws for one call shape only (`taskkill-soft`: taskkill without /F). */
   throwOnFile: null as string | null,
-  /** `pid ppid` lines the Windows process-table read answers. */
+  /** `pid ppid created` lines the Windows process-table read answers. */
   pidTable: '',
   tableReads: 0,
   /** What the synchronous process-table read answers. */
   pidTableSync: '',
+  /** What the next synchronous reads answer, in order (then `pidTableSync`). */
+  pidTableSyncNext: [] as string[],
   /** Every process `execFile` launched, to see what was killed. */
   helpers: [] as Array<{
     file: string;
@@ -56,7 +58,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('node:child_process', () => ({
   execFileSync: (_file: string, args: readonly string[] = []) =>
     args.some((arg) => arg.includes('Win32_Process'))
-      ? mocks.pidTableSync
+      ? (mocks.pidTableSyncNext.shift() ?? mocks.pidTableSync)
       : '/devbar-test/shell-bin',
   spawnSync: (
     file: string,
@@ -144,6 +146,7 @@ describe('src/process/spawn.ts — killGroup', () => {
     mocks.pidTable = '';
     mocks.tableReads = 0;
     mocks.pidTableSync = '';
+    mocks.pidTableSyncNext = [];
   });
 
   describe('nothing to signal', () => {
@@ -306,18 +309,47 @@ describe('src/process/spawn.ts — killGroup', () => {
       vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
       const spawnModule = await import('../src/process/spawn.js');
       // 4242 (cmd.exe) runs 500 (node), which started 501 (`start /b`).
-      mocks.pidTable = ['4242 1', '500 4242', '501 500', '900 1'].join('\n');
+      mocks.pidTable = [
+        '4242 1 1000',
+        '500 4242 2000',
+        '501 500 3000',
+        '900 1 4000',
+      ].join('\n');
       spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
       expect(mocks.tableReads).toBe(1);
       mocks.execFileCalls.length = 0;
       // The root exited; 501 ignored the Ctrl+C and still runs.
-      await spawnModule.reapTree(4242, (pid) => pid === 501);
+      await Promise.resolve();
+      mocks.pidTable = ['501 500 3000', '900 1 4000'].join('\n');
+      await spawnModule.reapTree(4242);
       expect(mocks.execFileCalls).toEqual([
         { file: TASKKILL, args: ['/F', '/PID', '501'] },
       ]);
       // Reaped once: nothing left to do a second time.
       mocks.execFileCalls.length = 0;
-      await spawnModule.reapTree(4242, () => true);
+      await spawnModule.reapTree(4242);
+      expect(mocks.execFileCalls).toEqual([]);
+    });
+
+    it('never reaps a process created before the root, nor a reused pid', async () => {
+      sharedConsole(true);
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      // 777 (explorer.exe) names 4242 as parent: its own parent died long
+      // ago and the pid now belongs to the service.
+      mocks.pidTable = [
+        '4242 1 1000',
+        '500 4242 2000',
+        '777 4242 500',
+        '778 777 600',
+      ].join('\n');
+      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
+      await Promise.resolve();
+      mocks.execFileCalls.length = 0;
+      // 500 exited and its pid went to an unrelated process.
+      mocks.pidTable = ['500 1 9000', '777 4242 500', '778 777 600'].join('\n');
+      await spawnModule.reapTree(4242);
       expect(mocks.execFileCalls).toEqual([]);
     });
 
@@ -451,11 +483,29 @@ describe('src/process/spawn.ts — killGroup', () => {
 
     it('also forces the descendants a gone root left behind', async () => {
       const forceKillTrees = await forceKillTreesFor('win32');
-      mocks.pidTableSync = ['11 1', '12 11', '13 12', '99 1'].join('\n');
+      mocks.pidTableSync = [
+        '11 1 100',
+        '12 11 200',
+        '13 12 300',
+        '99 1 50',
+      ].join('\n');
       forceKillTrees([fakeChild(11)], 3_000);
       expect(mocks.syncCalls.map((c) => c.args)).toEqual([
         ['/pid', '11', '/T', '/F'],
         ['/F', '/PID', '12', '/PID', '13'],
+      ]);
+    });
+
+    it('spares a descendant whose pid another process took meanwhile', async () => {
+      const forceKillTrees = await forceKillTreesFor('win32');
+      mocks.pidTableSyncNext = [
+        ['11 1 100', '12 11 200', '13 12 300'].join('\n'),
+        ['12 1 900', '13 12 300'].join('\n'),
+      ];
+      forceKillTrees([fakeChild(11)], 3_000);
+      expect(mocks.syncCalls.map((c) => c.args)).toEqual([
+        ['/pid', '11', '/T', '/F'],
+        ['/F', '/PID', '13'],
       ]);
     });
 

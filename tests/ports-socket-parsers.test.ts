@@ -4,6 +4,8 @@ import {
   parseLsof,
   parseNetstat,
   parsePidTable,
+  parseProcessTable,
+  descendantsSince,
   parseSs,
 } from '../src/ports/socket-parsers.js';
 
@@ -122,6 +124,42 @@ describe('src/ports/socket-parsers.ts', () => {
         [11, 10],
       ]);
       expect([...descendantsOf(10, cyclic)].sort()).toEqual([10, 11]);
+    });
+  });
+  describe('parseProcessTable / descendantsSince', () => {
+    // 4242 is the service root, created at 1000. 777 names 4242 as parent
+    // but was created before it: its real parent died and the pid was reused.
+    const table = parseProcessTable(
+      [
+        '4 0 0',
+        '4242 1 1000',
+        '500 4242 2000',
+        '501 500 3000',
+        '777 4242 500',
+        '778 777 600',
+        '900 1 4000',
+        'junk',
+      ].join('\n'),
+    );
+
+    it('reads a "pid ppid created" table', () => {
+      expect(table.get(501)).toEqual({ parent: 500, created: 3000 });
+      expect(table.size).toBe(7);
+    });
+
+    it('follows only children created after their parent', () => {
+      expect([...descendantsSince(4242, table)].sort()).toEqual([
+        [500, 2000],
+        [501, 3000],
+      ]);
+    });
+
+    it('finds nothing below a root the table does not know', () => {
+      expect(descendantsSince(9999, table).size).toBe(0);
+    });
+
+    it('keeps the two-column reader working on the three-column table', () => {
+      expect(parsePidTable('500 4242 2000').get(500)).toBe(4242);
     });
   });
 });
