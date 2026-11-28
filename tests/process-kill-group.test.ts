@@ -303,150 +303,125 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(end).toHaveBeenCalledTimes(1);
     });
 
-    it('forces down the descendants that outlived their root after a soft stop', async () => {
+    /** A Windows spawn module on fake timers, with 4242's tree in the table. */
+    async function windowsStop(table: string[]) {
       sharedConsole(true);
-      vi.resetModules();
-      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
-      // 4242 (cmd.exe) runs 500 (node), which started 501 (`start /b`).
-      mocks.pidTable = [
-        '4242 1 1000',
-        '500 4242 2000',
-        '501 500 3000',
-        '900 1 4000',
-      ].join('\n');
-      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
-      expect(mocks.tableReads).toBe(1);
-      mocks.execFileCalls.length = 0;
-      // The root exited; 501 ignored the Ctrl+C and still runs.
-      await Promise.resolve();
-      mocks.pidTable = ['501 500 3000', '900 1 4000'].join('\n');
-      const reaping = spawnModule.reapTree(4242);
-      await vi.waitFor(() =>
-        expect(mocks.execFileCalls).toEqual([
-          { file: TASKKILL, args: ['/F', '/PID', '501'] },
-        ]),
-      );
-      // A quit waits for the kill itself, not just its launch.
-      let settled = false;
-      const quitting = spawnModule.reapsSettled(5_000).then(() => {
-        settled = true;
-      });
-      await Promise.resolve();
-      expect(settled).toBe(false);
-      mocks.lastCallback?.(null);
-      await reaping;
-      await quitting;
-      expect(settled).toBe(true);
-      // Reaped once: nothing left to do a second time.
-      mocks.execFileCalls.length = 0;
-      await spawnModule.reapTree(4242);
-      expect(mocks.execFileCalls).toEqual([]);
-    });
-
-    it('never reaps a process created before the root, nor a reused pid', async () => {
-      sharedConsole(true);
-      vi.resetModules();
-      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
-      // 777 (explorer.exe) names 4242 as parent: its own parent died long
-      // ago and the pid now belongs to the service.
-      mocks.pidTable = [
-        '4242 1 1000',
-        '500 4242 2000',
-        '777 4242 500',
-        '778 777 600',
-      ].join('\n');
-      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
-      await Promise.resolve();
-      mocks.execFileCalls.length = 0;
-      // 500 exited and its pid went to an unrelated process.
-      mocks.pidTable = ['500 1 9000', '777 4242 500', '778 777 600'].join('\n');
-      await spawnModule.reapTree(4242);
-      expect(mocks.execFileCalls).toEqual([]);
-    });
-
-    it('records the tree before the soft stop, and the soft stop reuses it', async () => {
-      sharedConsole(true);
-      vi.resetModules();
-      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
-      mocks.pidTable = ['4242 1 1000', '500 4242 2000'].join('\n');
-      const stopping = spawnModule.softStop(
-        fakeChild(4242),
-        () => false,
-        () => undefined,
-      );
-      expect(mocks.tableReads).toBe(1);
-      expect(mocks.execFileCalls).toEqual([]); // nothing signalled yet
-      await stopping;
-      expect(mocks.execFileCalls.map((c) => c.args)).toEqual([
-        ['/pid', '4242', '/T'],
-      ]);
-      expect(mocks.tableReads).toBe(1);
-      // The root is gone by now; what was recorded still finds 500.
-      mocks.pidTable = '500 4242 2000';
-      mocks.execFileCalls.length = 0;
-      const reaping = spawnModule.reapTree(4242);
-      await vi.waitFor(() =>
-        expect(mocks.execFileCalls).toEqual([
-          { file: TASKKILL, args: ['/F', '/PID', '500'] },
-        ]),
-      );
-      mocks.lastCallback?.(null);
-      await reaping;
-    });
-
-    it('settles a stop one second after its reap, at most', async () => {
-      vi.resetModules();
-      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
-      mocks.pidTable = ['4242 1 1000', '500 4242 2000'].join('\n');
-      await spawnModule.softStop(
-        fakeChild(4242),
-        () => true,
-        () => undefined,
-      );
       vi.useFakeTimers();
-      try {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const spawnModule = await import('../src/process/spawn.js');
+      mocks.pidTable = table.join('\n');
+      spawnModule.killGroup(fakeChild(4242), 'SIGTERM');
+      await vi.advanceTimersByTimeAsync(0); // the tree is read
+      mocks.execFileCalls.length = 0;
+      return spawnModule;
+    }
+
+    const forced = (): string[][] =>
+      mocks.execFileCalls
+        .filter((c) => c.file === TASKKILL && c.args[0] === '/F')
+        .map((c) => [...c.args]);
+
+    describe('the reap of descendants that outlived their root', () => {
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('gives them the rest of the grace, then forces them down', async () => {
+        // 4242 (cmd.exe) runs 500 (node), which started 501 (`start /b`).
+        const spawnModule = await windowsStop([
+          '4242 1 1000',
+          '500 4242 2000',
+          '501 500 3000',
+          '900 1 4000',
+        ]);
+        await vi.advanceTimersByTimeAsync(1_000);
+        // The root exited a second in; 501 ignored the Ctrl+C.
+        mocks.pidTable = ['501 500 3000', '900 1 4000'].join('\n');
+        const reaping = spawnModule.reapTree(4242);
+        await vi.advanceTimersByTimeAsync(3_900);
+        expect(forced()).toEqual([]); // still finishing what it writes
+        await vi.advanceTimersByTimeAsync(200);
+        expect(forced()).toEqual([['/F', '/PID', '501']]);
+        // A quit waits for the kill itself, not just its launch.
+        let settled = false;
+        const quitting = spawnModule.reapsSettled(5_000).then(() => {
+          settled = true;
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).toBe(false);
+        mocks.lastCallback?.(null);
+        await reaping;
+        await quitting;
+        expect(settled).toBe(true);
+        // Reaped once: nothing left to do a second time.
+        mocks.execFileCalls.length = 0;
+        await spawnModule.reapTree(4242);
+        expect(mocks.execFileCalls).toEqual([]);
+      });
+
+      it('ends early, killing nothing, once they exit on their own', async () => {
+        const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
+        let done = false;
+        void spawnModule.reapTree(4242).then(() => {
+          done = true;
+        });
+        await vi.advanceTimersByTimeAsync(1_000);
+        mocks.pidTable = '900 1 4000'; // 500 finished its shutdown
+        await vi.advanceTimersByTimeAsync(600);
+        expect(done).toBe(true);
+        expect(forced()).toEqual([]);
+      });
+
+      it('never reaps a process created before the root, nor a reused pid', async () => {
+        // 777 (explorer.exe) names 4242 as parent: its own parent died long
+        // ago and the pid now belongs to the service.
+        const spawnModule = await windowsStop([
+          '4242 1 1000',
+          '500 4242 2000',
+          '777 4242 500',
+          '778 777 600',
+        ]);
+        // 500 exited and its pid went to an unrelated process.
+        mocks.pidTable = ['500 1 9000', '777 4242 500', '778 777 600'].join(
+          '\n',
+        );
+        const reaping = spawnModule.reapTree(4242);
+        await vi.advanceTimersByTimeAsync(6_000);
+        await reaping;
+        expect(forced()).toEqual([]);
+      });
+
+      it('shares one table read among the stops under way', async () => {
+        const spawnModule = await windowsStop(['4242 1 1000', '5353 1 1100']);
+        mocks.tableReads = 0;
+        spawnModule.killGroup(fakeChild(5353), 'SIGTERM');
+        spawnModule.killGroup(fakeChild(6464), 'SIGTERM');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(mocks.tableReads).toBe(1);
+      });
+
+      it('settles a stop at most a second after the grace', async () => {
+        const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
+        await vi.advanceTimersByTimeAsync(1_000);
         let released = false;
+        // 500 never exits, and its taskkill never answers.
         void spawnModule.releaseSoftKill(4242).then(() => {
           released = true;
         });
-        await vi.advanceTimersByTimeAsync(999);
+        await vi.advanceTimersByTimeAsync(4_999);
         expect(released).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
         expect(released).toBe(true);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+      });
 
-    it('lets a quit go on when a reap outlasts its budget', async () => {
-      vi.resetModules();
-      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
-      mocks.pidTable = ['4242 1 1000', '500 4242 2000'].join('\n');
-      await spawnModule.softStop(
-        fakeChild(4242),
-        () => true,
-        () => undefined,
-      );
-      void spawnModule.reapTree(4242); // its taskkill never answers
-      await expect(spawnModule.reapsSettled(10)).resolves.toBeUndefined();
-    });
-
-    it('skips the soft stop of a service that exited meanwhile', async () => {
-      sharedConsole(true);
-      vi.resetModules();
-      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
-      const spawnModule = await import('../src/process/spawn.js');
-      await spawnModule.softStop(
-        fakeChild(4242),
-        () => true,
-        () => undefined,
-      );
-      expect(mocks.execFileCalls).toEqual([]);
+      it('lets a quit go on when a reap outlasts its budget', async () => {
+        const spawnModule = await windowsStop(['4242 1 1000', '500 4242 2000']);
+        void spawnModule.reapTree(4242);
+        const quitting = spawnModule.reapsSettled(10);
+        await vi.advanceTimersByTimeAsync(10);
+        await expect(quitting).resolves.toBeUndefined();
+      });
     });
 
     it('never sends Ctrl+C to a console the service shares with DevBar', async () => {

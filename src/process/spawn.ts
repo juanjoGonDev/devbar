@@ -292,44 +292,56 @@ function stillTheSame(
 }
 
 /**
- * Each soft-stopped tree's descendants, read when the stop began: a child
- * that ignores Ctrl+C (`start /b`, a detached node) survives its root's
- * exit, and nothing else would know it belonged to the service.
+ * The Windows stop timeline, from the moment the soft stop is SENT:
+ *   0 s     Ctrl+C (and a soft taskkill /T); the tree is read meanwhile;
+ *   5 s     STOP_GRACE_MS: taskkill /T /F of a root still running, and the
+ *           reap's forced kill of descendants that outlived their root;
+ *   6.5 s   STOP_GIVE_UP_MS: stop() reports the failure;
+ *   ≤7.5 s  a stop settled after the grace waits REAP_KILL_MS more for its
+ *           reap — under the shutdown's 8 s `stopAllDeadlineMs`, which then
+ *           waits for any reap still under way with the time left.
  */
-const treeSnapshots = new Map<number, Promise<Map<number, number>>>();
-
-function snapshotTree(root: number): Promise<Map<number, number>> {
-  const snapshot = readTable().then((table) => descendantsSince(root, table));
-  treeSnapshots.set(root, snapshot);
-  return snapshot;
-}
-
-/** How long a stop waits for its snapshot before the soft stop starts. */
-const SNAPSHOT_WAIT_MS = 1_500;
+export const STOP_GRACE_MS = 5_000;
+export const STOP_GIVE_UP_MS = 6_500;
+const REAP_KILL_MS = 1_000;
+/** How often a reap checks whether the outlived descendants are gone. */
+const REAP_POLL_MS = 500;
 
 /**
- * The graceful stop (SIGTERM, or Windows' Ctrl+C). Windows first records
- * the tree while its root still leads it — once Ctrl+C ends the root, its
- * children hang below nothing in the table — waiting `SNAPSHOT_WAIT_MS` at
- * most (the read then goes on, and the reap still waits for it). Skipped
- * when the stop is `done()` by then; `failed` gets the error that made it
- * impossible.
+ * Each soft-stopped tree: its descendants, read as the stop was sent (a
+ * child that ignores Ctrl+C — `start /b`, a detached node — survives its
+ * root's exit, and nothing else would know it belonged to the service), and
+ * when it was sent. The read races the Ctrl+C helper, which compiles its
+ * console calls first, so the root normally still leads the tree.
  */
-export function softStop(
-  child: ChildProcessWithoutNullStreams,
-  done: () => boolean,
-  failed: (error: Error) => void,
-): Promise<void> {
-  const send = (): void => {
-    if (done()) return;
-    const error = killGroup(child, 'SIGTERM');
-    if (error) failed(error);
-  };
-  if (!isWin || !child.pid) {
-    send();
-    return Promise.resolve();
-  }
-  return within(snapshotTree(child.pid), SNAPSHOT_WAIT_MS).then(send);
+const stopping = new Map<
+  number,
+  { tree: Promise<Map<number, number>>; sentAt: number }
+>();
+
+/** The read in flight: every caller meanwhile shares it. */
+let tableRead: Promise<Map<number, ProcessEntry>> | null = null;
+
+/**
+ * One read of Windows' process table (empty when it fails), shared by every
+ * stop and reap that asks while it runs: a `stopAll` costs one PowerShell.
+ */
+function readTable(): Promise<Map<number, ProcessEntry>> {
+  if (tableRead) return tableRead;
+  const read = new Promise<Map<number, ProcessEntry>>((resolve) => {
+    execFile(
+      windowsTool('powershell.exe'),
+      WINDOWS_PID_TABLE_ARGS,
+      { windowsHide: true, timeout: 5_000 },
+      (error, stdout) =>
+        resolve(error ? new Map() : parseProcessTable(String(stdout))),
+    );
+  });
+  tableRead = read;
+  void read.then(() => {
+    tableRead = null;
+  });
+  return read;
 }
 
 /** `work` settled, or `ms` went by: whichever comes first. */
@@ -343,27 +355,18 @@ function within(work: Promise<unknown>, ms: number): Promise<void> {
   ]).finally(() => clearTimeout(timer));
 }
 
-/** One read of Windows' process table; empty when it fails. */
-function readTable(): Promise<Map<number, ProcessEntry>> {
-  return new Promise((resolve) => {
-    execFile(
-      windowsTool('powershell.exe'),
-      WINDOWS_PID_TABLE_ARGS,
-      { windowsHide: true, timeout: 5_000 },
-      (error, stdout) =>
-        resolve(error ? new Map() : parseProcessTable(String(stdout))),
-    );
-  });
-}
+const sleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Reaps still under way: a quit waits for them (`reapsSettled`). */
 const reaps = new Set<Promise<void>>();
 
 /**
  * The stop of the tree rooted at `root` settled (its root exited, or the
- * stop gave up): force down every descendant recorded when it began that
- * still runs — it would otherwise keep the service's port. Windows only.
- * Resolves once the kill finished.
+ * stop gave up). Descendants recorded when it began get the rest of the
+ * grace to finish what they write; those still running then are forced
+ * down — they would keep the service's port. Windows only. Resolves once
+ * they are gone or killed.
  */
 export function reapTree(root: number): Promise<void> {
   const run = reap(root);
@@ -378,13 +381,18 @@ export function reapsSettled(ms: number): Promise<void> {
 }
 
 async function reap(root: number): Promise<void> {
-  const snapshot = treeSnapshots.get(root);
-  treeSnapshots.delete(root);
-  if (!snapshot) return;
-  const recorded = await snapshot;
+  const entry = stopping.get(root);
+  stopping.delete(root);
+  if (!entry) return;
+  const recorded = await entry.tree;
   if (recorded.size === 0) return;
+  const graceEnd = entry.sentAt + STOP_GRACE_MS;
   // Gone ones, and pids reused since by another process, are left alone.
-  const survivors = stillTheSame(recorded, await readTable());
+  let survivors = stillTheSame(recorded, await readTable());
+  while (survivors.length > 0 && Date.now() < graceEnd) {
+    await sleep(Math.min(REAP_POLL_MS, graceEnd - Date.now()));
+    survivors = stillTheSame(recorded, await readTable());
+  }
   if (survivors.length === 0) return;
   await new Promise<void>((resolve) => {
     execFile(
@@ -430,7 +438,10 @@ function forceKillTree(pid: number): Error | null {
  * forced kill after the grace period is what guarantees the stop.
  */
 function softKillTree(pid: number): Error | null {
-  if (!treeSnapshots.has(pid)) void snapshotTree(pid);
+  stopping.set(pid, {
+    tree: readTable().then((table) => descendantsSince(pid, table)),
+    sentAt: Date.now(),
+  });
   try {
     // Ctrl+C only for a service with a console of its own (a GUI-launched
     // DevBar hides each one's): one started from a terminal shares DevBar's,
@@ -439,7 +450,7 @@ function softKillTree(pid: number): Error | null {
       const helper = execFile(
         windowsTool('powershell.exe'),
         ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
-        // Under stop()'s 5 s escalation: never alive past the forced kill.
+        // Under the 5 s grace: never alive past the forced kill.
         { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
         () => softKillHelpers.delete(pid),
       );
@@ -464,25 +475,19 @@ const CTRL_C_HELPER_TIMEOUT_MS = 4_000;
 const softKillHelpers = new Map<number, { kill: () => boolean }>();
 
 /**
- * How long a stop waits for its reap: stop()'s 6.5 s give-up (which already
- * counts the snapshot's wait) plus this is 7.5 s, clearly under the
- * shutdown's 8 s `stopAllDeadlineMs`. A reap still running then is waited
- * for by the shutdown itself, with whatever time is left.
- */
-const REAP_BUDGET_MS = 1_000;
-
-/**
  * The stop of `pid` settled: a Ctrl+C helper still running (PowerShell is
  * slow to start) has nothing left to do, and must not outlive it; nor must
  * a descendant that outlived the root (see `reapTree`). Resolves once the
- * reap finished, or after `REAP_BUDGET_MS` at most.
+ * reap finished, or `REAP_KILL_MS` after the grace at most.
  */
 export function releaseSoftKill(pid: number | undefined): Promise<void> {
   if (pid === undefined) return Promise.resolve();
   softKillHelpers.get(pid)?.kill();
   softKillHelpers.delete(pid);
+  const sentAt = stopping.get(pid)?.sentAt ?? 0;
+  const graceLeft = Math.max(0, sentAt + STOP_GRACE_MS - Date.now());
   // Descendants that ignored the Ctrl+C would keep the service's port.
-  return within(reapTree(pid), REAP_BUDGET_MS);
+  return within(reapTree(pid), graceLeft + REAP_KILL_MS);
 }
 
 /**

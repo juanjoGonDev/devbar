@@ -14,7 +14,8 @@ import {
   releaseSoftKill,
   resolveSpawnEnv,
   serviceSpawnOptions,
-  softStop,
+  STOP_GIVE_UP_MS,
+  STOP_GRACE_MS,
 } from './process/spawn.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
@@ -447,7 +448,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         if (ok) this.setState(id, { status: 'stopped', child: null });
         void reaped.then(() => resolve(ok ? { ok } : { ok, error }));
       };
-      timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), 5000));
+      timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), STOP_GRACE_MS));
       timers.add(
         setTimeout(() => {
           // Both kill attempts (initial + the 5 s SIGKILL / taskkill
@@ -455,15 +456,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
           // hanging until the shutdown deadline — the caller can see
           // the failure and the log line from killGroup says why.
           finish(false, 'child still alive after forced kill');
-        }, 6500),
+        }, STOP_GIVE_UP_MS),
       );
       child.once('exit', () => finish(true));
-      // Windows records the tree first, within the grace counted above.
-      void softStop(
-        child,
-        () => settled,
-        (e) => finish(false, e.message),
-      );
+      const error = killGroup(child, 'SIGTERM');
+      if (error) finish(false, error.message);
     });
   }
 }
