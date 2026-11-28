@@ -20,8 +20,10 @@ import { errorMessage } from './ipc-validators.js';
  *   * OS shutdown / logoff — `powerMonitor` 'shutdown' (macOS, Linux) and a
  *     window's 'query-session-end' / 'session-end' (Windows).
  *
- * A hard kill (SIGKILL, `taskkill` without /T) runs none of this; that remains
- * the only way a service can outlive DevBar.
+ * A hard kill (SIGKILL, `taskkill` without /T) runs none of this, so its
+ * services can outlive DevBar. A Windows session end is best effort too: the
+ * forced stop is synchronous only within its budget, and Windows may end the
+ * process before every service tree is gone.
  */
 
 type ShutdownPhase = 'idle' | 'cleaning' | 'done';
