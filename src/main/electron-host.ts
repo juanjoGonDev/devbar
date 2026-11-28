@@ -38,14 +38,15 @@ import {
 } from './linux-display-backend.js';
 import { linuxWorkAreaNote, safeLinuxWorkArea } from './window-geometry.js';
 import { appHome } from '../app-paths.js';
+import { enhancedEnv } from '../path-helper.js';
 import { resolvedThemeIsDark, themeWindowBackground } from './theme.js';
 import { issueTitle, prepareIssueReport } from '../report-issue.js';
 import {
   createGhIssue,
   GH_ISSUES_URL,
   GhIssueUncertain,
+  execFileRunner,
   ghReady,
-  type RunFile,
 } from '../gh-issue.js';
 import { countProblems } from '../report-problems.js';
 import {
@@ -160,25 +161,8 @@ export function createElectronHost(options: ElectronHostOptions) {
     return { ...report, title: issueTitle(ctx), ...countProblems(problems) };
   };
 
-  /** gh, run straight (no shell), hidden, bounded by its timeout. */
-  const runFile: RunFile = (file, args, timeoutMs) =>
-    new Promise((resolve, reject) => {
-      execFile(
-        file,
-        [...args],
-        { timeout: timeoutMs, windowsHide: true, encoding: 'utf8' },
-        (error, stdout) => {
-          // `killed`: the timeout ended it, so whatever it did may be done.
-          if (error)
-            reject(
-              Object.assign(new Error(error.message), {
-                timedOut: error.killed === true,
-              }),
-            );
-          else resolve(stdout);
-        },
-      );
-    });
+  /** gh, run straight (no shell), hidden, bounded, with the shell's PATH. */
+  const runFile = execFileRunner(execFile, () => enhancedEnv());
 
   return {
     rendererFile,

@@ -27,6 +27,48 @@ export interface GhDeps {
   removeDir: (dir: string) => void;
 }
 
+/** `child_process.execFile`'s callback form, as `execFileRunner` uses it. */
+type ExecFile = (
+  file: string,
+  args: string[],
+  options: {
+    timeout: number;
+    windowsHide: boolean;
+    encoding: 'utf8';
+    env: NodeJS.ProcessEnv;
+  },
+  done: (error: (Error & { killed?: boolean }) | null, stdout: string) => void,
+) => unknown;
+
+/**
+ * The real `RunFile`: no shell, hidden, bounded, and with `env()` — the
+ * login shell's PATH, or a DevBar opened from the Finder or a desktop
+ * launcher would never find a Homebrew or ~/.local gh.
+ */
+export function execFileRunner(
+  exec: ExecFile,
+  env: () => NodeJS.ProcessEnv,
+): RunFile {
+  return (file, args, timeoutMs) =>
+    new Promise((resolve, reject) => {
+      exec(
+        file,
+        [...args],
+        { timeout: timeoutMs, windowsHide: true, encoding: 'utf8', env: env() },
+        (error, stdout) => {
+          // `killed`: the timeout ended it, so whatever it did may be done.
+          if (error)
+            reject(
+              Object.assign(new Error(error.message), {
+                timedOut: error.killed === true,
+              }),
+            );
+          else resolve(stdout);
+        },
+      );
+    });
+}
+
 /** Where to check whether an uncertain gh run created the issue. */
 export const GH_ISSUES_URL = 'https://github.com/juanjoGonDev/devbar/issues';
 

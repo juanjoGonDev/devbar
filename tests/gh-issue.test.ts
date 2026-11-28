@@ -5,6 +5,7 @@ import {
   fitIssueBody,
   GH_BODY_LIMIT,
   GhIssueUncertain,
+  execFileRunner,
   ghReady,
   type GhDeps,
 } from '../src/gh-issue.js';
@@ -156,6 +157,41 @@ describe('src/gh-issue.ts', () => {
       const body = '😀'.repeat(GH_BODY_LIMIT);
       const fitted = fitIssueBody(body);
       expect(() => encodeURIComponent(fitted)).not.toThrow();
+    });
+  });
+
+  describe('execFileRunner', () => {
+    it('runs gh with the login shell PATH, hidden and bounded', async () => {
+      const seen: { file: string; args: string[]; options: unknown }[] = [];
+      const run = execFileRunner(
+        (file, args, options, done) => {
+          seen.push({ file, args, options });
+          done(null, 'ok');
+        },
+        () => ({ PATH: '/opt/homebrew/bin:/usr/bin' }),
+      );
+      await expect(run('gh', ['auth', 'status'], 5_000)).resolves.toBe('ok');
+      expect(seen).toEqual([
+        {
+          file: 'gh',
+          args: ['auth', 'status'],
+          options: {
+            timeout: 5_000,
+            windowsHide: true,
+            encoding: 'utf8',
+            env: { PATH: '/opt/homebrew/bin:/usr/bin' },
+          },
+        },
+      ]);
+    });
+
+    it('marks a run its timeout killed', async () => {
+      const run = execFileRunner(
+        (_file, _args, _options, done) =>
+          done(Object.assign(new Error('killed'), { killed: true }), ''),
+        () => ({}),
+      );
+      await expect(run('gh', [], 1)).rejects.toMatchObject({ timedOut: true });
     });
   });
 });
