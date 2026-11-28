@@ -1,46 +1,54 @@
-# ──────────────────────────────────────────────────────────────────────
-# pnpm security & reproducibility config
-#
-# NOTE: we deliberately do NOT set `ignore-scripts=true`. In pnpm 10 the
-# build scripts (preinstall/install/postinstall) of *dependencies* are
-# already blocked by default and only run for packages explicitly listed
-# in `package.json > pnpm.onlyBuiltDependencies`. Setting `ignore-scripts`
-# would ALSO block those allow-listed builds (e.g. electron downloading
-# its binary), which we need. The allow-list is the correct lever here.
-# ──────────────────────────────────────────────────────────────────────
+# pnpm settings. Since pnpm 11, pnpm reads no settings from package.json's
+# `pnpm` field, and from .npmrc only auth, registry, TLS and proxy ones:
+# everything below lives here or is silently ignored. No `packages` field:
+# this is a single-package repo, so the workspace is just the root.
 
 # ── Version pinning ───────────────────────────────────────────────────
 # Installs write exact versions to package.json (no ^ / ~ drift).
-save-exact=true
-save-prefix=
+saveExact: true
+savePrefix: ''
 
 # ── Supply-chain cooldown ─────────────────────────────────────────────
 # Refuse to install a version published less than 3 days (4320 min) ago.
 # Most compromised-package incidents are caught and yanked within hours
 # to a couple of days, so this window dodges freshly-poisoned releases.
 # Raise it for more caution, lower it if you need a same-day patch.
-minimum-release-age=4320
+minimumReleaseAge: 4320
+
+# ── Dependency build scripts ──────────────────────────────────────────
+# pnpm runs no dependency install script unless it is allowed here, and an
+# install fails while any such script is left undecided. Only lefthook's
+# runs (it installs the git hooks). esbuild works from its platform package
+# without its postinstall, and electron-winstaller's 7-Zip pick is for
+# Squirrel installers this repo does not build (Windows ships NSIS). The
+# Electron binary for `pnpm start` comes from `pnpm fetch-electron`.
+allowBuilds:
+  lefthook: true
+  esbuild: false
+  electron-winstaller: false
 
 # ── Lockfile reproducibility / store integrity ────────────────────────
 # Use the committed lockfile as-is when it's in sync; only re-resolve when
 # package.json genuinely changed. CI additionally passes --frozen-lockfile.
-prefer-frozen-lockfile=true
+preferFrozenLockfile: true
 # Re-hash every file pulled from the content-addressable store before
 # linking, so a tampered store can't silently inject code.
-verify-store-integrity=true
+verifyStoreIntegrity: true
 # Warn (don't silently run) if installed deps drift from the lockfile
 # before executing a `pnpm run` script.
-verify-deps-before-run=warn
+verifyDepsBeforeRun: warn
 
 # ── Engine + dependency strictness ────────────────────────────────────
-# Enforce the node/pnpm versions declared in package.json > engines.
-engine-strict=true
-auto-install-peers=true
-strict-peer-dependencies=false
+# Enforce the node version declared in package.json > engines (pnpm
+# enforces engines.pnpm on its own).
+engineStrict: true
+autoInstallPeers: true
+strictPeerDependencies: false
 
 # ── Audit ─────────────────────────────────────────────────────────────
 # `pnpm audit` fails on moderate+ advisories.
-audit-level=moderate
+audit:
+  level: moderate
 
 # ── node_modules layout ───────────────────────────────────────────────
 # electron-packager walks a flat (npm-style) node_modules to bundle the
@@ -50,4 +58,22 @@ audit-level=moderate
 # so packaging works. This only changes the on-disk layout — it does NOT
 # weaken the supply-chain protections above (cooldown, blocked build
 # scripts, store integrity, exact pinning all still apply).
-node-linker=hoisted
+nodeLinker: hoisted
+
+# ── Overrides ─────────────────────────────────────────────────────────
+# Transitive security fixes a parent's range does not reach yet, scoped to
+# the vulnerable range so they stop applying once upstream moves on. The
+# electron-positioner one keeps its types on the Electron this app uses.
+overrides:
+  '@xmldom/xmldom': 0.9.12
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  'js-yaml@<5': 4.3.2
+  'brace-expansion@>=4.0.0 <5.0.9': ^5.0.9
+  'minimatch@>=7.0.0 <11.0.1': 11.0.8
+  'undici@>=7.0.0 <7.30.1': 7.30.2
+  'undici@>=6.0.0 <6.29.1': 6.29.1
+  'hono@<4.13.16': 4.13.18
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
+  'vite@>=8.0.0 <8.1.6': 8.3.8
+  '@electron/asar@>=4.0.0 <4.3.2': 4.3.2
+  '@types/electron-positioner>electron': 45.5.0

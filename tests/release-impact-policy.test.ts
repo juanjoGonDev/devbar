@@ -134,6 +134,8 @@ describe('scripts/release-impact-policy.ts', () => {
       'renderer/index.ts',
       'assets/icon.icns',
       '.npmrc',
+      // pnpm's overrides and node-linker live here since pnpm 11.
+      'pnpm-workspace.yaml',
       'tsconfig.node.json',
       'tsconfig.renderer.json',
       'scripts/build.ts',
