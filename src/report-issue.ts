@@ -323,7 +323,7 @@ const REDACTIONS: [RegExp, string][] = [
   // `pwd` and `pass` count only as whole words (MYSQL_PWD, pass:), never
   // inside passenger or bypass; a quoted value may hold escaped quotes.
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s'"\\,}]+)/gi,
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s'"]+)/gi,
     '$1[redacted]',
   ],
   // CLI style: --api-key VALUE — flag and value as separate words.

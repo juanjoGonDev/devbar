@@ -438,6 +438,19 @@ describe('secret redaction at the export boundary', () => {
     expect(text).not.toContain('john');
   });
 
+  it('redacts an unquoted value whole, commas, braces and backslashes included', () => {
+    const cases: Array<[string, string]> = [
+      ['password=hunter2,more', 'more'],
+      ['DB_PASSWORD=p,ss}word', 'ss}word'],
+      ['x-api-key: abc,def', 'def'],
+      ['export API_KEY=abc\\def', 'def'],
+      ['token=abc,def123456', 'def123456'],
+      ['Server=db;Password=p@ss,w0rd;', 'w0rd'],
+    ];
+    for (const [line, tail] of cases)
+      expect(redactSecrets(line), line).not.toContain(tail);
+  });
+
   it('leaves ordinary log lines untouched', () => {
     const log = '12:00 start pnpm -v\nexit 0\nreintentando servicio web';
     const report = prepareIssueReport(ctx, log);
