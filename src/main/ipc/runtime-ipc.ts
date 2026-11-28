@@ -1,6 +1,7 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import {
   ipcConfirmDecision,
+  ipcLaterAt,
   ipcRecord,
   ipcString,
   ipcStringField,
@@ -23,7 +24,11 @@ import {
 export interface RuntimeIpcDeps extends RuntimeActionsDeps {
   confirms: RuntimeActionsDeps['confirms'] & {
     getContext: (token: string) => PrescriptConfirmContext | null;
-    resolveConfirm: (token: string, decision: ConfirmDecision) => void;
+    resolveConfirm: (
+      token: string,
+      decision: ConfirmDecision,
+      at?: number,
+    ) => void;
   };
 }
 
@@ -49,10 +54,11 @@ export function registerRuntimeIpc(
     'prescriptConfirm:resolve',
     (_e: IpcMainInvokeEvent, payload: unknown) => {
       const raw = ipcRecord(payload);
-      deps.confirms.resolveConfirm(
-        ipcString(raw.token, 'token'),
-        ipcConfirmDecision(raw.decision),
-      );
+      const token = ipcString(raw.token, 'token');
+      const decision = ipcConfirmDecision(raw.decision);
+      if (decision === 'later')
+        deps.confirms.resolveConfirm(token, decision, ipcLaterAt(raw.at));
+      else deps.confirms.resolveConfirm(token, decision);
       return { ok: true };
     },
   );

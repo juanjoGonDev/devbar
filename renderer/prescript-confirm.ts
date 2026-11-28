@@ -2,6 +2,12 @@ import './report-uncaught.js';
 import { byId } from './dom.js';
 import { installTooltips } from './tooltip.js';
 import { initTheme } from './theme.js';
+import { hydrateIcons } from './icon.js';
+import {
+  clockLabel,
+  postponeAt,
+  type PostponeChoice,
+} from './postpone-choices.js';
 initTheme();
 const token = new URLSearchParams(window.location.search).get('token');
 let countdownInterval: ReturnType<typeof setInterval> | null = null;
@@ -13,11 +19,15 @@ let keyboardConfirms = false;
 // No yes at all, not even a click, before the question is on screen: the
 // window may show while its context is still loading. A no is always fine.
 let asked = false;
-function decide(decision: 'confirm' | 'cancel' | 'later'): void {
+function decide(decision: 'confirm' | 'cancel'): void;
+function decide(decision: 'later', at: number): void;
+function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
   if (decided || !token) return;
   decided = true;
   if (countdownInterval) clearInterval(countdownInterval);
-  void window.api.resolvePrescriptConfirm(token, decision);
+  if (decision === 'later')
+    void window.api.resolvePrescriptConfirm(token, decision, at);
+  else void window.api.resolvePrescriptConfirm(token, decision);
 }
 async function init(): Promise<void> {
   if (!token) {
@@ -53,10 +63,13 @@ async function init(): Promise<void> {
       context.confirmLabel;
   if (context.cancelLabel)
     byId('pc-btn-cancel', HTMLButtonElement).textContent = context.cancelLabel;
-  // A third answer (installing an update later): shown only when offered.
-  const later = byId('pc-btn-later', HTMLButtonElement);
-  later.textContent = context.laterLabel ?? '';
-  later.hidden = !context.laterLabel;
+  // A third answer (installing an update later): shown only when offered,
+  // with «Ahora no» stepping back to a quiet button beside it.
+  byId('pc-btn-later', HTMLButtonElement).hidden = context.postpone !== true;
+  byId('pc-btn-cancel', HTMLButtonElement).classList.toggle(
+    'pc-quiet',
+    context.postpone === true,
+  );
   if (context.secs != null) {
     const button = byId(
       context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',
@@ -87,13 +100,69 @@ byId('pc-btn-confirm', HTMLButtonElement).addEventListener('click', (event) => {
 byId('pc-btn-cancel', HTMLButtonElement).addEventListener('click', () =>
   decide('cancel'),
 );
+// «Posponer…»: the same window switches to a view that picks when.
+let postponeChoice: PostponeChoice | null = null;
+const otherTime = byId('pc-other-time', HTMLInputElement);
+const postponeError = byId('pc-postpone-error', HTMLElement);
+const choices = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-postpone]'),
+);
+
+function showPostpone(open: boolean): void {
+  byId('pc-ask', HTMLElement).hidden = open;
+  byId('pc-postpone', HTMLElement).hidden = !open;
+  if (!open) return;
+  const now = new Date();
+  for (const button of choices) {
+    const time = button.querySelector('[data-postpone-time]');
+    const at = postponeAt(button.dataset.postpone as PostponeChoice, now);
+    if (time && at) time.textContent = clockLabel(at);
+  }
+}
+
+function pick(choice: PostponeChoice): void {
+  postponeChoice = choice;
+  for (const button of choices) {
+    const on = button.dataset.postpone === choice;
+    button.classList.toggle('is-on', on);
+    button.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  otherTime.hidden = choice !== 'other';
+  if (choice === 'other') otherTime.focus();
+  postponeError.hidden = true;
+}
+
 byId('pc-btn-later', HTMLButtonElement).addEventListener('click', () => {
-  if (asked) decide('later');
+  if (asked) showPostpone(true);
+});
+for (const button of choices)
+  button.addEventListener('click', () =>
+    pick(button.dataset.postpone as PostponeChoice),
+  );
+byId('pc-btn-back', HTMLButtonElement).addEventListener('click', () =>
+  showPostpone(false),
+);
+byId('pc-btn-schedule', HTMLButtonElement).addEventListener('click', () => {
+  // Computed now, not when the view opened: «En 1 hora» means from the click.
+  const at = postponeChoice
+    ? postponeAt(postponeChoice, new Date(), otherTime.value)
+    : null;
+  if (!at) {
+    postponeError.textContent = 'Elige una hora primero';
+    postponeError.hidden = false;
+    return;
+  }
+  decide('later', at.getTime());
 });
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && keyboardConfirms) decide('confirm');
+  // In the «Posponer…» view, Escape goes back instead of answering.
+  const postponing = !byId('pc-postpone', HTMLElement).hidden;
+  if (event.key === 'Escape' && postponing) showPostpone(false);
+  else if (event.key === 'Enter' && keyboardConfirms && !postponing)
+    decide('confirm');
   else if (event.key === 'Escape') decide('cancel');
 });
+hydrateIcons(document.body);
 void init();
 
 installTooltips();

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import type { ConfirmDecision } from '../src/main/ipc-validators.js';
+import type { ConfirmAnswer } from '../src/main/confirm-queue.js';
 import { harness, update, updatesDir } from './helpers/updater-harness.js';
 
 /**
@@ -11,12 +11,12 @@ import { harness, update, updatesDir } from './helpers/updater-harness.js';
 describe('src/main/updater.ts — install modal', () => {
   it('asks with the install modal once the download is ready, and installs nothing until answered', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    let answer: (decision: ConfirmDecision) => void = () => undefined;
+    let answer: (decision: 'confirm' | 'cancel') => void = () => undefined;
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>((resolve) => {
-          answer = resolve;
+        return new Promise<ConfirmAnswer>((resolve) => {
+          answer = (decision) => resolve({ decision });
         });
       },
     });
@@ -52,7 +52,7 @@ describe('src/main/updater.ts — install modal', () => {
     log.mockRestore();
   });
 
-  it('postpones the install to the set time on «Instalar a las HH:MM»', async () => {
+  it('postpones the install to the time chosen with «Posponer…»', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
     const h = harness();
     h.confirm.answer = 'later';
@@ -99,7 +99,7 @@ describe('src/main/updater.ts — install modal', () => {
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>(() => undefined);
+        return new Promise<ConfirmAnswer>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -114,12 +114,12 @@ describe('src/main/updater.ts — install modal', () => {
 
   it('starts a single swap when the phone installs while the modal waits', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    let answer: (decision: ConfirmDecision) => void = () => undefined;
+    let answer: (decision: 'confirm' | 'cancel') => void = () => undefined;
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>((resolve) => {
-          answer = resolve;
+        return new Promise<ConfirmAnswer>((resolve) => {
+          answer = (decision) => resolve({ decision });
         });
       },
     });
@@ -137,14 +137,14 @@ describe('src/main/updater.ts — install modal', () => {
 
   it('keeps the download the open modal asks about when a newer release turns up', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    let answer: (decision: ConfirmDecision) => void = () => undefined;
+    let answer: (decision: 'confirm' | 'cancel') => void = () => undefined;
     let latest = update;
     const h = harness({
       checkForUpdate: () => Promise.resolve(latest),
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>((resolve) => {
-          answer = resolve;
+        return new Promise<ConfirmAnswer>((resolve) => {
+          answer = (decision) => resolve({ decision });
         });
       },
     });
@@ -166,7 +166,7 @@ describe('src/main/updater.ts — install modal', () => {
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>(() => undefined);
+        return new Promise<ConfirmAnswer>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -187,7 +187,7 @@ describe('src/main/updater.ts — install modal', () => {
     const h = harness({
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>(() => undefined);
+        return new Promise<ConfirmAnswer>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();
@@ -212,7 +212,7 @@ describe('src/main/updater.ts — install modal', () => {
       checkForUpdate: () => Promise.resolve(latest),
       confirmInstall: (version) => {
         h.asked.push(version);
-        return new Promise<ConfirmDecision>(() => undefined);
+        return new Promise<ConfirmAnswer>(() => undefined);
       },
     });
     await h.updater.runUpdateCheck();

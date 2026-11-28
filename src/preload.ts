@@ -219,8 +219,8 @@ const api: DevBarApi = {
     ipcRenderer.invoke('preScripts:reorder', { groupId, orderedIds }),
   getPrescriptConfirmContext: (token) =>
     ipcRenderer.invoke('prescriptConfirm:getContext', token),
-  resolvePrescriptConfirm: (token, decision) =>
-    ipcRenderer.invoke('prescriptConfirm:resolve', { token, decision }),
+  resolvePrescriptConfirm: (token, decision, at) =>
+    ipcRenderer.invoke('prescriptConfirm:resolve', { token, decision, at }),
   quit: () => ipcRenderer.invoke('app:quit'),
   // Static platform value (not IPC) so renderers can adapt their text to the
   // OS synchronously at load time.

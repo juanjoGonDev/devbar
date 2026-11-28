@@ -7,11 +7,12 @@ Todas las novedades relevantes de DevBar. El formato sigue
 
 ### Añadido
 
-- **Instalar una actualización más tarde.** Al aviso de nueva versión se suma
-  «Instalar a las HH:MM» (por defecto 22:00, configurable en Ajustes ›
-  Actualizaciones). DevBar la instala sola a esa hora; si el equipo estaba
-  apagado o en reposo, pregunta al volver. Desde la bandeja y Actualizaciones
-  puedes instalarla ya o cancelar la programación.
+- **Instalar una actualización más tarde.** El aviso de nueva versión ofrece
+  «Posponer…» para elegir cuándo instalarla: en 1 hora, esta noche, mañana u
+  otra hora. DevBar para tus servicios de forma ordenada y la instala sola a
+  esa hora; si el equipo estaba apagado o en reposo, pregunta al volver. Desde
+  la bandeja y Actualizaciones puedes instalarla ya o cancelar la
+  programación.
 - **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
   GitHub instalada y con sesión iniciada, «Reportar un fallo» crea la
   incidencia directamente con todo el informe (DevBar avisa antes, porque se

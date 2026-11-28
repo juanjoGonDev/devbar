@@ -34,7 +34,7 @@ export interface Updater {
    * timer is recomputed from the wall clock.
    */
   startCheckLoop: (onWake: (listener: () => void) => void) => void;
-  /** Forget «Instalar a las HH:MM»: the update waits to be installed again. */
+  /** Forget «Posponer…»: the update waits to be installed again. */
   cancelScheduledInstall: () => void;
   /** The app is quitting: no more checks, and every download is aborted. */
   stop: () => void;

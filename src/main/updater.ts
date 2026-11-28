@@ -12,7 +12,7 @@ import {
   createInstallSchedule,
   type InstallScheduleStore,
 } from './install-schedule.js';
-import type { ConfirmDecision } from './ipc-validators.js';
+import type { ConfirmAnswer } from './confirm-queue.js';
 import { pruneStagedVersions } from './update-prune.js';
 import { downloadVerified } from './update-download.js';
 import { installStagedUpdate } from './install-staged-update.js';
@@ -103,8 +103,8 @@ export interface UpdaterDeps extends AssistedUpdateDeps, LinuxUpdateDeps {
   configFocused: () => boolean;
   /** The «Actualizar automáticamente» switch, read on every automatic check. */
   autoUpdate: () => boolean;
-  /** The install modal, «Instalar a las `time`» its third answer. */
-  confirmInstall: (version: string, time: string) => Promise<ConfirmDecision>;
+  /** The install modal; «Posponer…» answers `later` with its chosen time. */
+  confirmInstall: (version: string) => Promise<ConfirmAnswer>;
   /** Where an install postponed to a time is kept (the config store). */
   installSchedule: InstallScheduleStore;
   copyText: (text: string) => Promise<void>;

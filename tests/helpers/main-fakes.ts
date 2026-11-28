@@ -254,7 +254,6 @@ export function makeSettings(
     showHiddenGroupsFold: true,
     showHiddenWorkflowsFold: false,
     autoUpdate: true,
-    updateInstallTime: '22:00',
     mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
     ...overrides,
   };

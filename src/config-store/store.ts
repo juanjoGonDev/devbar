@@ -26,8 +26,6 @@ import {
 } from '../main/pinned-popover-geometry.js';
 import type { RemoteControlState } from '../main/remote/device-store.js';
 import {
-  DEFAULT_UPDATE_INSTALL_TIME,
-  isClockTime,
   normalizeScheduledInstall,
   type ScheduledInstall,
 } from '../main/install-schedule.js';
@@ -59,7 +57,6 @@ const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   showHiddenGroupsFold: true,
   showHiddenWorkflowsFold: false,
   autoUpdate: true,
-  updateInstallTime: DEFAULT_UPDATE_INSTALL_TIME,
   mcp: {
     enabled: false,
     transport: 'stdio',
@@ -101,7 +98,7 @@ type StoreState = {
   customIcons: CustomIcon[];
   /** Where the user pinned the tray popover; absent while it is anchored. */
   trayPopover?: PinnedPopover;
-  /** «Instalar a las HH:MM»: absent while no update install is postponed. */
+  /** «Posponer…»: absent while no update install is postponed. */
   scheduledInstall?: ScheduledInstall;
   /** «Control remoto»: switches and linked devices (token hashes only). */
   remoteControl?: RemoteControlState;
@@ -114,10 +111,6 @@ type StoreState = {
    *  Absent until a conversion actually happens. */
   _icons_pre_lucide_backup?: Record<string, string>;
 };
-
-/** A hand-edited or missing install time reads as the default. */
-const installTime = (value: unknown): string =>
-  isClockTime(value) ? value : DEFAULT_UPDATE_INSTALL_TIME;
 
 function clampMaxLogLines(value: unknown): number {
   const numberValue = Number(value);
@@ -355,7 +348,6 @@ export function getGlobalSettings(): GlobalSettings {
   return {
     ...DEFAULT_GLOBAL_SETTINGS,
     ...stored,
-    updateInstallTime: installTime(stored.updateInstallTime),
     mcp: normalizeMcpSettings(stored.mcp),
   };
 }
@@ -373,7 +365,6 @@ export function saveGlobalSettings(
   next.showHiddenGroupsFold = Boolean(next.showHiddenGroupsFold);
   next.showHiddenWorkflowsFold = Boolean(next.showHiddenWorkflowsFold);
   next.autoUpdate = Boolean(next.autoUpdate);
-  next.updateInstallTime = installTime(next.updateInstallTime);
   // Only saveMcpSettings (Settings › MCP's switch) moves the MCP server: not
   // the general settings save, nor an imported backup, nor an assistant.
   next.mcp = getGlobalSettings().mcp;

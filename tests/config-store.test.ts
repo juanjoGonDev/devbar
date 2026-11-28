@@ -329,7 +329,6 @@ describe('src/config-store/store.ts', () => {
         showHiddenGroupsFold: true,
         showHiddenWorkflowsFold: false,
         autoUpdate: true,
-        updateInstallTime: '22:00',
         mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
       });
     });

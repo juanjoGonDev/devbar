@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   createInstallSchedule,
-  isClockTime,
-  nextInstallAt,
   type ScheduledInstall,
 } from '../src/main/install-schedule.js';
+import type { ConfirmAnswer } from '../src/main/confirm-queue.js';
 
 /** Local wall-clock dates, as the user's «HH:MM» means them. */
 const at = (day: number, hour: number, minute = 0): Date =>
@@ -15,14 +14,13 @@ function harness(
     stored?: ScheduledInstall | null;
     staged?: string | null;
     busy?: boolean;
-    time?: string;
-    answer?: 'confirm' | 'later' | 'cancel';
+    answer?: ConfirmAnswer;
   } = {},
 ) {
   let clock = at(28, 12);
   let stored = options.stored ?? null;
   const calls: string[] = [];
-  const asked: { version: string; time: string }[] = [];
+  const asked: string[] = [];
   const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
   const state = {
     staged: options.staged === undefined ? '1.3.0' : options.staged,
@@ -34,11 +32,10 @@ function harness(
       saveScheduledInstall: (next) => {
         stored = next;
       },
-      getGlobalSettings: () => ({ updateInstallTime: options.time ?? '22:00' }),
     },
-    confirmInstall: (version, time) => {
-      asked.push({ version, time });
-      return Promise.resolve(options.answer ?? 'cancel');
+    confirmInstall: (version) => {
+      asked.push(version);
+      return Promise.resolve(options.answer ?? { decision: 'cancel' });
     },
     stagedVersion: () => state.staged,
     busy: () => state.busy,
@@ -77,39 +74,18 @@ function harness(
 }
 
 describe('src/main/install-schedule.ts', () => {
-  describe('isClockTime', () => {
-    it('accepts a 24-hour HH:MM and nothing else', () => {
-      expect(isClockTime('22:00')).toBe(true);
-      expect(isClockTime('00:05')).toBe(true);
-      for (const bad of ['24:00', '9:00', '12:60', '22:00:00', 2200, null])
-        expect(isClockTime(bad)).toBe(false);
-    });
-  });
-
-  describe('nextInstallAt', () => {
-    it('is later today when the time has not come yet', () => {
-      expect(nextInstallAt('22:00', at(28, 12))).toEqual(at(28, 22));
-    });
-
-    it('is tomorrow when the time already passed today', () => {
-      expect(nextInstallAt('09:30', at(28, 12))).toEqual(at(29, 9, 30));
-    });
-
-    it('is tomorrow when it is exactly that time now', () => {
-      expect(nextInstallAt('12:00', at(28, 12))).toEqual(at(29, 12));
-    });
-  });
-
   describe('the install modal', () => {
-    it('offers the configured time and installs on «Reiniciar e instalar»', async () => {
-      const h = harness({ answer: 'confirm', time: '21:15' });
+    it('installs on «Reiniciar e instalar»', async () => {
+      const h = harness({ answer: { decision: 'confirm' } });
       await expect(h.schedule.confirm('1.3.0')).resolves.toBe(true);
-      expect(h.asked).toEqual([{ version: '1.3.0', time: '21:15' }]);
+      expect(h.asked).toEqual(['1.3.0']);
       expect(h.stored()).toBeNull();
     });
 
-    it('persists the schedule and arms it on «Instalar a las HH:MM»', async () => {
-      const h = harness({ answer: 'later' });
+    it('persists the chosen time and arms it on «Posponer…»', async () => {
+      const h = harness({
+        answer: { decision: 'later', at: at(28, 22).getTime() },
+      });
       await expect(h.schedule.confirm('1.3.0')).resolves.toBe(false);
       expect(h.stored()).toEqual({
         version: '1.3.0',
@@ -121,7 +97,7 @@ describe('src/main/install-schedule.ts', () => {
     });
 
     it('leaves nothing scheduled on «Ahora no»', async () => {
-      const h = harness({ answer: 'cancel' });
+      const h = harness({ answer: { decision: 'cancel' } });
       await expect(h.schedule.confirm('1.3.0')).resolves.toBe(false);
       expect(h.stored()).toBeNull();
       expect(h.armed()).toEqual([]);
@@ -131,7 +107,7 @@ describe('src/main/install-schedule.ts', () => {
   describe('when the time comes', () => {
     it('installs the staged version, once, and forgets the schedule', () => {
       const h = harness();
-      h.schedule.schedule('1.3.0');
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.fire();
       expect(h.calls.filter((c) => c === 'install')).toHaveLength(1);
       expect(h.stored()).toBeNull();
@@ -139,7 +115,7 @@ describe('src/main/install-schedule.ts', () => {
 
     it('waits a minute while an update is mid-flight', () => {
       const h = harness();
-      h.schedule.schedule('1.3.0');
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.state.busy = true;
       h.fire();
       expect(h.calls).not.toContain('install');
@@ -151,7 +127,7 @@ describe('src/main/install-schedule.ts', () => {
 
     it('drops the schedule when a newer version is staged instead', () => {
       const h = harness();
-      h.schedule.schedule('1.3.0');
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.state.staged = '1.4.0';
       h.fire();
       expect(h.calls).not.toContain('install');
@@ -160,7 +136,7 @@ describe('src/main/install-schedule.ts', () => {
 
     it('asks instead of restarting when the time passed while asleep', () => {
       const h = harness();
-      h.schedule.schedule('1.3.0');
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.fire(at(29, 8)); // woke up the next morning
       expect(h.calls).not.toContain('install');
       expect(h.calls).toContain('ask');
@@ -169,7 +145,7 @@ describe('src/main/install-schedule.ts', () => {
 
     it('recomputes the timer from the wall clock on resume', () => {
       const h = harness();
-      h.schedule.schedule('1.3.0');
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
       h.setClock(at(28, 21, 30)); // slept through most of the wait
       h.schedule.arm();
       expect(h.armed()).toHaveLength(1);
@@ -205,7 +181,7 @@ describe('src/main/install-schedule.ts', () => {
 
   it('cancels a schedule and its timer', () => {
     const h = harness();
-    h.schedule.schedule('1.3.0');
+    h.schedule.schedule('1.3.0', at(28, 22).getTime());
     h.schedule.cancel();
     expect(h.stored()).toBeNull();
     expect(h.armed()).toEqual([]);

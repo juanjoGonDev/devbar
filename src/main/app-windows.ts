@@ -204,7 +204,9 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
     ensurePrescriptConfirmWindow(token): BrowserWindow {
       const win = deps.createWindow({
         width: 380,
-        height: 300, // fixed for v1; CSS ellipsis/wrap handles long commands
+        // Fixed; CSS ellipsis/wrap handles long commands. Tall enough for
+        // an update install's «Posponer…» view without a scroll.
+        height: 360,
         frame: false,
         resizable: false,
         alwaysOnTop: true,

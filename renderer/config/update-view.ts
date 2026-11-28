@@ -20,7 +20,7 @@ export interface UpdateView {
   /** Percent 0–100, null for an unknown size, undefined for no bar. */
   progress?: number | null;
   help: { text: string; command: string | null; folder: boolean } | null;
-  /** «Instalar a las HH:MM» was chosen: `apply` installs now, and the
+  /** «Posponer…» was chosen: `apply` installs now, and the
    *  schedule can be cancelled. */
   scheduled?: true;
 }

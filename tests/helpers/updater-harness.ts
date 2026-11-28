@@ -8,6 +8,7 @@ import { createUpdater, type UpdaterDeps } from '../../src/main/updater.js';
 import type { AvailableUpdate } from '../../src/domain-types.js';
 import type { UpdatePhase } from '../../src/ipc-contract.js';
 import type { ConfirmDecision } from '../../src/main/ipc-validators.js';
+import type { ConfirmAnswer } from '../../src/main/confirm-queue.js';
 import type { ScheduledInstall } from '../../src/main/install-schedule.js';
 
 export const updatesDir = path.join(path.sep, 'home', 'updates');
@@ -132,14 +133,18 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
     autoUpdate: () => true,
     confirmInstall: (version) => {
       asked.push(version);
-      return Promise.resolve(confirm.answer);
+      // «Posponer…» to an hour from now.
+      return Promise.resolve<ConfirmAnswer>(
+        confirm.answer === 'later'
+          ? { decision: 'later', at: Date.now() + 60 * 60 * 1000 }
+          : { decision: confirm.answer },
+      );
     },
     installSchedule: {
       getScheduledInstall: () => scheduled,
       saveScheduledInstall: (next) => {
         scheduled = next;
       },
-      getGlobalSettings: () => ({ updateInstallTime: '22:00' }),
     },
     ...overrides,
   };

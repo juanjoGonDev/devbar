@@ -4,15 +4,12 @@ import type {
   ThemePreference,
 } from '../../src/domain-types.js';
 import { wireNumberStepper } from './number-stepper.js';
-import { createTimeField } from '../schedule/time-field.js';
 import { errorMessage, type ShowToast } from './toast.js';
 
 export interface SettingsPaneElements {
   autostart: HTMLInputElement;
   autostartHint: HTMLElement;
   autoUpdate: HTMLInputElement;
-  /** Where the «Instalar a las…» time field goes. */
-  updateInstallTime: HTMLElement;
   silenceWarnings: HTMLInputElement;
   silenceErrors: HTMLInputElement;
   maxLogLines: HTMLInputElement;
@@ -43,12 +40,6 @@ export function createSettingsPane(
   // Wired before the save listeners below, so a typed value is clamped
   // before persistSettings reads it.
   const logLinesStepper = wireNumberStepper(els.maxLogLines);
-  const installTime = createTimeField({
-    value: '22:00',
-    label: 'Hora de «Instalar a las…»',
-    onChange: () => void persistSettings(),
-  });
-  els.updateInstallTime.replaceChildren(installTime.element);
   // Theme picker: segmented control, persists on click (same as the other
   // instant-save controls). Main pushes the saved theme on `settings:theme`, so
   // the change propagates to all open windows (and to this one).
@@ -108,7 +99,6 @@ export function createSettingsPane(
   function showStoredFlags(s: Partial<GlobalSettings>): void {
     els.autostart.checked = !!s.autostart;
     els.autoUpdate.checked = s.autoUpdate !== false;
-    if (s.updateInstallTime) installTime.set(s.updateInstallTime);
     els.silenceWarnings.checked = !!s.silenceWarnings;
     els.silenceErrors.checked = !!s.silenceErrors;
     els.notifySuccess.checked = s.notifySuccess !== false;
@@ -166,7 +156,6 @@ export function createSettingsPane(
     const save = window.api.saveSettings({
       autostart: els.autostart.checked,
       autoUpdate: els.autoUpdate.checked,
-      updateInstallTime: installTime.value(),
       // The theme saves on its own (its handler can roll a failure back).
       silenceWarnings: els.silenceWarnings.checked,
       silenceErrors: els.silenceErrors.checked,

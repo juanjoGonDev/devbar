@@ -59,7 +59,7 @@ let dismissedKey: string | null = null;
 let currentStatus: UpdateStatus | null = null;
 let currentPhase: UpdatePhase = { state: 'idle' };
 
-/** «Instalar a las HH:MM» was chosen: when, install now, or cancel. */
+/** «Posponer…» was chosen: when, install now, or cancel. */
 function scheduledContent(): { children: Node[]; title: string } | null {
   const time = scheduledInstallTime(currentStatus);
   if (!time) return null;

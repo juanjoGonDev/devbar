@@ -5255,14 +5255,75 @@ body.prescript-confirm {
   background: var(--error);
   color: #fff;
 }
-/* «Instalar a las HH:MM»: a quieter third answer, on its own row. */
-.prescript-confirm .pc-later {
+/* An update install: «Reiniciar e instalar» on its own row, then
+   «Posponer…» (secondary) beside a quiet «Ahora no». */
+#pc-ask .pc-buttons:has(.pc-later:not([hidden])) .pc-confirm {
   flex-basis: 100%;
+}
+.prescript-confirm .pc-later {
   background: var(--btn-bg);
   color: inherit;
   box-shadow: var(--btn-shadow);
 }
-.prescript-confirm .pc-later[hidden] {
+.prescript-confirm .pc-quiet {
+  background: transparent;
+  color: var(--muted);
+}
+.prescript-confirm .pc-btn[hidden],
+.prescript-confirm .pc-card[hidden] {
+  display: none;
+}
+/* «¿Cuándo la instalo?», the «Posponer…» view of the same window. */
+.prescript-confirm .pc-postpone-note,
+.prescript-confirm #pc-postpone-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.prescript-confirm #pc-postpone-error {
+  color: var(--error);
+}
+.prescript-confirm .pc-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm .pc-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.prescript-confirm .pc-choice small {
+  min-height: 1em;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.prescript-confirm .pc-choice.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.prescript-confirm #pc-other-time {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm #pc-other-time[hidden] {
   display: none;
 }
 

@@ -163,6 +163,24 @@ describe('src/main/ipc/runtime-ipc.ts', () => {
       ).toEqual({ ok: true });
       expect(h.confirms.resolveConfirm).toHaveBeenCalledWith('t1', 'confirm');
     });
+
+    it('passes a postponed install on with its validated time', () => {
+      const h = harness();
+      const at = Date.now() + 60 * 60 * 1000;
+      h.ipc.invoke('prescriptConfirm:resolve', {
+        token: 't1',
+        decision: 'later',
+        at,
+      });
+      expect(h.confirms.resolveConfirm).toHaveBeenCalledWith('t1', 'later', at);
+      expect(() =>
+        h.ipc.invoke('prescriptConfirm:resolve', {
+          token: 't1',
+          decision: 'later',
+          at: Date.now() - 1,
+        }),
+      ).toThrow(/postponed install time/);
+    });
   });
 
   describe('process:start', () => {

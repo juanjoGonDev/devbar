@@ -1,6 +1,5 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type { GlobalSettings } from '../domain-types.js';
-import { isClockTime } from './install-schedule.js';
 import type {
   ConfigSection,
   ImportPreview,
@@ -92,6 +91,20 @@ export function ipcConfirmDecision(value: unknown): ConfirmDecision {
     throw new TypeError('Invalid IPC confirmation decision');
   return value;
 }
+/** How far ahead a postponed install may be set. */
+const MAX_POSTPONE_MS = 48 * 60 * 60 * 1000;
+
+/** The time a postponed install was set to: in the future, within ~2 days. */
+export function ipcLaterAt(value: unknown, now = Date.now()): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value <= now ||
+    value > now + MAX_POSTPONE_MS
+  )
+    throw new TypeError('Invalid IPC postponed install time');
+  return value;
+}
 export function ipcImportPreview(value: unknown): ImportPreview {
   const preview = ipcRecord(value, 'import preview');
   const numberField = (
@@ -144,11 +157,6 @@ export function ipcGlobalSettingsPatch(
     )
       throw new TypeError('Invalid IPC theme');
     patch['theme'] = raw['theme'];
-  }
-  if (raw['updateInstallTime'] !== undefined) {
-    if (!isClockTime(raw['updateInstallTime']))
-      throw new TypeError('Invalid IPC updateInstallTime');
-    patch['updateInstallTime'] = raw['updateInstallTime'];
   }
   for (const field of ['maxLogLines'] as const) {
     if (raw[field] !== undefined) patch[field] = ipcNumber(raw[field], field);

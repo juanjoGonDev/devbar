@@ -4,6 +4,12 @@ import type { PrescriptConfirmContext } from '../ipc-contract.js';
 import type { RemoteConfirmView } from '../ipc-contract/remote-wire.js';
 import type { ConfirmDecision } from './ipc-validators.js';
 
+/** The modal's answer; «Posponer…» carries the time chosen there (epoch ms). */
+export type ConfirmAnswer =
+  { decision: 'confirm' | 'cancel' } | { decision: 'later'; at: number };
+
+const CANCEL: ConfirmAnswer = { decision: 'cancel' };
+
 /**
  * The confirmation gate's whole state machine: the token → pending map, the
  * AUTHORITATIVE auto-resolve timer (ADR-1) and the global serial modal queue
@@ -48,7 +54,7 @@ type ConfirmableScript = Pick<
 >;
 
 interface PendingConfirm {
-  resolve: (decision: ConfirmDecision) => void;
+  resolve: (answer: ConfirmAnswer) => void;
   reject: (error: Error) => void;
   timer: NodeJS.Timeout | null;
   win: ConfirmWindowLike | null;
@@ -88,9 +94,9 @@ export interface ConfirmQueue {
   ) => Promise<boolean>;
   /**
    * «Reiniciar e instalar» for a downloaded update; waits for an answer.
-   * `later` is the third one: «Instalar a las `time`».
+   * `later` is the third one: «Posponer…» to the time chosen there.
    */
-  confirmInstall: (version: string, time: string) => Promise<ConfirmDecision>;
+  confirmInstall: (version: string) => Promise<ConfirmAnswer>;
   /** The same modal for the dev panel, which anything real pushes aside. */
   previewInstall: (version: string) => Promise<boolean>;
   /** A script's confirmation outside any pipeline (a workflow run, the dev
@@ -101,7 +107,12 @@ export interface ConfirmQueue {
     groupName: string | null,
   ) => Promise<boolean>;
   cancelConfirm: () => void;
-  resolveConfirm: (token: string, decision: ConfirmDecision) => void;
+  /** `at` goes with `later` only: the time a postponed install was set to. */
+  resolveConfirm: (
+    token: string,
+    decision: ConfirmDecision,
+    at?: number,
+  ) => void;
   hasPending: (token: string) => boolean;
   /**
    * The modal's window went away. Closed, it is a cancel. Never loaded
@@ -146,21 +157,27 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     preview: 0,
   };
 
-  function resolveConfirm(token: string, decision: ConfirmDecision): void {
+  function resolveConfirm(
+    token: string,
+    decision: ConfirmDecision,
+    at?: number,
+  ): void {
     const entry = pendingConfirms.get(token);
     if (!entry) return; // no-op guard => double-resolve safe
     pendingConfirms.delete(token); // delete FIRST so a re-entrant close is a no-op
     if (entry.timer) clearTimer(entry.timer);
     if (entry.win && !entry.win.isDestroyed()) entry.win.close();
-    entry.resolve(decision);
+    // A «later» with no time to install at is no answer to act on.
+    if (decision !== 'later') entry.resolve({ decision });
+    else entry.resolve(at === undefined ? CANCEL : { decision, at });
     changed();
   }
 
   function openModal(
     context: PrescriptConfirmContext,
     origin: ConfirmOrigin,
-  ): Promise<ConfirmDecision> {
-    return new Promise<ConfirmDecision>((resolve, reject) => {
+  ): Promise<ConfirmAnswer> {
+    return new Promise<ConfirmAnswer>((resolve, reject) => {
       const token = newToken();
       const { secs, onTimeout } = context;
       const entry: PendingConfirm = {
@@ -205,7 +222,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
         groupName,
       },
       origin,
-    ).then((decision) => decision === 'confirm');
+    ).then((answer) => answer.decision === 'confirm');
   }
 
   /**
@@ -253,9 +270,8 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
 
   function askToInstall(
     version: string,
-    time: string | null,
     origin: YieldingOrigin,
-  ): Promise<ConfirmDecision> {
+  ): Promise<ConfirmAnswer> {
     const context: PrescriptConfirmContext = {
       name: `DevBar v${version}`,
       command: '',
@@ -268,16 +284,16 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
         'Ya está descargada. DevBar se cerrará, se sustituirá por la nueva versión y volverá a abrirse sola.',
       confirmLabel: 'Reiniciar e instalar',
       cancelLabel: 'Ahora no',
-      ...(time ? { laterLabel: `Instalar a las ${time}` } : {}),
+      postpone: true,
       clickToConfirm: true,
     };
     // Never over another confirmation (a workflow's opens outside the queue):
     // it steps aside instead, like it does for one that arrives later.
-    const show = (): Promise<ConfirmDecision> =>
+    const show = (): Promise<ConfirmAnswer> =>
       [...pendingConfirms.values()].some((entry) => !isYielding(entry.origin))
-        ? Promise.resolve('cancel')
+        ? Promise.resolve(CANCEL)
         : openModal(context, origin);
-    return enqueue(show, origin, 'cancel');
+    return enqueue(show, origin, CANCEL);
   }
 
   function windowClosed(token: string, failure?: string): void {
@@ -344,9 +360,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       );
     },
 
-    confirmInstall: (version, time) => askToInstall(version, time, 'update'),
+    confirmInstall: (version) => askToInstall(version, 'update'),
     previewInstall: (version) =>
-      askToInstall(version, null, 'preview').then((d) => d === 'confirm'),
+      askToInstall(version, 'preview').then((a) => a.decision === 'confirm'),
     // At once, outside the serial queue, as before: a workflow prompt with no
     // countdown must not hold a scheduled confirmation (and its timeout)
     // back. A waiting install prompt still steps aside for it.

@@ -1,7 +1,7 @@
 import type { UpdateStatus } from '../src/ipc-contract.js';
 
 /**
- * «HH:MM» of the install the user postponed with «Instalar a las…», while
+ * «HH:MM» of the install the user postponed with «Posponer…», while
  * the version it is about is the one staged; null otherwise.
  */
 export function scheduledInstallTime(

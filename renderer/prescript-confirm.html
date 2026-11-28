@@ -12,7 +12,7 @@
     <title>Confirmar pre-script</title>
   </head>
   <body class="prescript-confirm">
-    <div class="pc-card">
+    <div class="pc-card" id="pc-ask">
       <img id="pc-logo" alt="" />
       <p id="pc-group"></p>
       <h1 id="pc-title"></h1>
@@ -22,15 +22,43 @@
         <button id="pc-btn-confirm" class="pc-btn pc-confirm" type="button">
           Ejecutar
         </button>
+        <button id="pc-btn-later" class="pc-btn pc-later" type="button" hidden>
+          <span class="icon" data-icon="clock"></span> Posponer…
+        </button>
         <button id="pc-btn-cancel" class="pc-btn pc-cancel" type="button">
           Cancelar
         </button>
-        <button
-          id="pc-btn-later"
-          class="pc-btn pc-later"
-          type="button"
-          hidden
-        ></button>
+      </div>
+    </div>
+    <div class="pc-card" id="pc-postpone" hidden>
+      <h1 id="pc-postpone-title">¿Cuándo la instalo?</h1>
+      <p class="pc-postpone-note">
+        DevBar parará tus servicios de forma ordenada y se reiniciará a esa
+        hora.
+      </p>
+      <div class="pc-choices" role="radiogroup" aria-label="Cuándo instalar">
+        <button type="button" class="pc-choice" data-postpone="hour">
+          En 1 hora <small data-postpone-time></small>
+        </button>
+        <button type="button" class="pc-choice" data-postpone="tonight">
+          Esta noche <small data-postpone-time></small>
+        </button>
+        <button type="button" class="pc-choice" data-postpone="tomorrow">
+          Mañana <small data-postpone-time></small>
+        </button>
+        <button type="button" class="pc-choice" data-postpone="other">
+          Otra hora <small></small>
+        </button>
+      </div>
+      <input type="time" id="pc-other-time" aria-label="Otra hora" hidden />
+      <p id="pc-postpone-error" role="alert" hidden></p>
+      <div class="pc-buttons">
+        <button id="pc-btn-schedule" class="pc-btn pc-confirm" type="button">
+          Programar
+        </button>
+        <button id="pc-btn-back" class="pc-btn pc-quiet" type="button">
+          Volver
+        </button>
       </div>
     </div>
     <script type="module" src="prescript-confirm.js"></script>

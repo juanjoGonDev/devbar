@@ -9,7 +9,7 @@ export interface UpdateStatus {
   lastCheckAt: string | null;
   currentVersion: string;
   phase: UpdatePhase;
-  /** «Instalar a las HH:MM»: the version and the ISO instant it installs. */
+  /** «Posponer…»: the version and the ISO instant it installs. */
   scheduledInstall: { version: string; at: string } | null;
 }
 
@@ -20,7 +20,7 @@ export interface UpdatesApi {
   applyUpdate(): Promise<Record<string, unknown>>;
   /** Installs the staged update right away, forgetting its scheduled time. */
   installUpdateNow(): Promise<Record<string, unknown>>;
-  /** Forgets «Instalar a las HH:MM»; the update waits to be installed. */
+  /** Forgets «Posponer…»; the update waits to be installed. */
   cancelScheduledInstall(): Promise<SimpleResult>;
   onUpdateStatus(callback: (payload: UpdateStatus) => void): () => void;
   /** Live phase pushes, download progress included. */

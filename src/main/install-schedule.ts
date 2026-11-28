@@ -1,8 +1,8 @@
-import type { ConfirmDecision } from './ipc-validators.js';
+import type { ConfirmAnswer } from './confirm-queue.js';
 
 /**
- * «Instalar a las HH:MM», like Windows Update: the install modal's third
- * answer postpones a staged update to the time set in Ajustes. The schedule
+ * «Posponer…», like Windows Update: the install modal's third answer
+ * postpones a staged update to a time the user picks there. The schedule
  * is persisted (it survives a restart) and installs headlessly when its time
  * comes — unless that time went by while the machine slept or DevBar was
  * closed: then the normal modal asks, never a restart out of the blue.
@@ -17,13 +17,12 @@ export interface ScheduledInstall {
 export interface InstallScheduleStore {
   getScheduledInstall: () => ScheduledInstall | null;
   saveScheduledInstall: (next: ScheduledInstall | null) => void;
-  getGlobalSettings: () => { updateInstallTime: string };
 }
 
 export interface InstallScheduleDeps {
   store: InstallScheduleStore;
-  /** The install modal, offering «Instalar a las `time`» as its third answer. */
-  confirmInstall: (version: string, time: string) => Promise<ConfirmDecision>;
+  /** The install modal; «Posponer…» answers `later` with the chosen time. */
+  confirmInstall: (version: string) => Promise<ConfirmAnswer>;
   /** The version staged on disk, or null while none is. */
   stagedVersion: () => string | null;
   /** The modal is open or an update step is running. */
@@ -39,21 +38,12 @@ export interface InstallScheduleDeps {
   clearTimer?: (handle: unknown) => void;
 }
 
-export const DEFAULT_UPDATE_INSTALL_TIME = '22:00';
-
 /** A due time this far behind the clock was missed (asleep, or closed). */
 const MISSED_AFTER_MS = 5 * 60 * 1000;
 /** How long a due install waits for an update step in flight to end. */
 const BUSY_RETRY_MS = 60 * 1000;
 /** setTimeout's ceiling; a later deadline is re-armed when it fires. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
-
-/** A 24-hour «HH:MM». */
-export function isClockTime(value: unknown): value is string {
-  return (
-    typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/u.test(value)
-  );
-}
 
 /** A stored schedule as read back, or null for anything else on disk. */
 export function normalizeScheduledInstall(
@@ -64,15 +54,6 @@ export function normalizeScheduledInstall(
   if (typeof version !== 'string' || version === '') return null;
   if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return null;
   return { version, at };
-}
-
-/** The next local `time` strictly after `now`: today, or else tomorrow. */
-export function nextInstallAt(time: string, now: Date): Date {
-  const [hour = 0, minute = 0] = time.split(':').map(Number);
-  const next = new Date(now);
-  next.setHours(hour, minute, 0, 0);
-  if (next.getTime() <= now.getTime()) next.setDate(next.getDate() + 1);
-  return next;
 }
 
 export function createInstallSchedule(deps: InstallScheduleDeps) {
@@ -126,9 +107,8 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     deps.install();
   }
 
-  function schedule(version: string): ScheduledInstall {
-    const time = deps.store.getGlobalSettings().updateInstallTime;
-    const next = { version, at: nextInstallAt(time, now()).toISOString() };
+  function schedule(version: string, at: number): ScheduledInstall {
+    const next = { version, at: new Date(at).toISOString() };
     save(next);
     arm();
     return next;
@@ -142,10 +122,9 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
 
     /** The modal's answer as «install now?»; a «later» schedules it. */
     async confirm(version: string): Promise<boolean> {
-      const time = deps.store.getGlobalSettings().updateInstallTime;
-      const decision = await deps.confirmInstall(version, time);
-      if (decision === 'later') schedule(version);
-      return decision === 'confirm';
+      const answer = await deps.confirmInstall(version);
+      if (answer.decision === 'later') schedule(version, answer.at);
+      return answer.decision === 'confirm';
     },
 
     /**
