@@ -45,7 +45,9 @@ function winStandardPathDirs(): string[] {
  * PATH or the working directory, where a planted `taskkill.exe` could run
  * in its place.
  */
-export function windowsTool(name: 'taskkill.exe' | 'powershell.exe'): string {
+export function windowsTool(
+  name: 'taskkill.exe' | 'powershell.exe' | 'netstat.exe',
+): string {
   const systemRoot = (process.env.SystemRoot || 'C:\\Windows').replace(
     /[/\\]+$/u,
     '',

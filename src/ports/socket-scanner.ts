@@ -8,6 +8,7 @@
  * no real process is ever spawned under test.
  */
 import { execFile } from 'node:child_process';
+import { windowsTool } from '../path-helper.js';
 import {
   descendantsOf,
   WINDOWS_PID_TABLE_ARGS,
@@ -52,7 +53,7 @@ const execRunner: CommandRunner = (file, args) =>
 async function pidTable(deps: SocketScanDeps): Promise<Map<number, number>> {
   const stdout =
     deps.platform === 'win32'
-      ? await deps.run('powershell.exe', WINDOWS_PID_TABLE_ARGS)
+      ? await deps.run(windowsTool('powershell.exe'), WINDOWS_PID_TABLE_ARGS)
       : await deps.run('ps', ['-A', '-o', 'pid=,ppid=']);
   return parsePidTable(stdout ?? '');
 }
@@ -63,7 +64,7 @@ async function listSockets(
 ): Promise<ListenSocket[]> {
   if (deps.platform === 'win32')
     return parseNetstat(
-      (await deps.run('netstat', ['-ano', '-p', 'tcp'])) ?? '',
+      (await deps.run(windowsTool('netstat.exe'), ['-ano', '-p', 'tcp'])) ?? '',
     );
   const lsof = await deps.run('lsof', [
     '-nP',
