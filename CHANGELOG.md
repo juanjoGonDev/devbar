@@ -31,6 +31,7 @@ Todas las novedades relevantes de DevBar. El formato sigue
 - **Apagar o cerrar sesión pasa por el mismo cierre ordenado** que salir de
   DevBar o actualizar, y al salir se cancelan las descargas de actualización
   en curso.
+
 ## [0.16.1] - 2026-11-28
 
 ### Seguridad
