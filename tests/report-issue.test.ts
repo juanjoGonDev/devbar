@@ -262,6 +262,38 @@ describe('secret redaction at the export boundary', () => {
     expect(report.clipboardText).toContain('https://example.com/home/public');
   });
 
+  it('also finds home paths quoted, parenthesized, assigned, with / or with spaces', () => {
+    const log = [
+      'spawn cwd="/Users/juan/proj"',
+      "open 'C:\\Users\\Juan Pérez\\AppData\\x'",
+      'failed (C:\\Users\\juan\\a)',
+      'path C:/Users/juan/a',
+    ].join('\n');
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    expect(text).toContain('cwd="~/proj"');
+    expect(text).toContain("open '~\\AppData\\x'");
+    expect(text).toContain('failed (~\\a)');
+    expect(text).toContain('path ~/a');
+    expect(text).not.toMatch(/juan/i);
+  });
+
+  it('replaces the literal home dir anywhere, either separator, any case on Windows', () => {
+    const log = [
+      'at D:\\Datos\\Ana Gómez\\repo',
+      'at d:/datos/ana gómez/repo',
+      'at /srv/people/ana/repo',
+    ].join('\n');
+    const win = prepareIssueReport(ctx, log, {
+      homeDir: 'D:\\Datos\\Ana Gómez',
+    }).clipboardText;
+    expect(win).toContain('at ~\\repo');
+    expect(win).toContain('at ~/repo');
+    const posix = prepareIssueReport(ctx, log, {
+      homeDir: '/srv/people/ana',
+    }).clipboardText;
+    expect(posix).toContain('at ~/repo');
+  });
+
   it('redacts query-string and CLI-assignment secrets', () => {
     const log = [
       'https://example.test/path?token=query-secret',

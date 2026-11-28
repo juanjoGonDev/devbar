@@ -157,6 +157,7 @@ export function createElectronHost(options: ElectronHostOptions) {
       problems,
       session: currentSession(),
       previousLog: readTail(previousLogPath(file), REPORT_TAIL_BYTES),
+      homeDir: os.homedir(),
     });
     return { ...report, title: issueTitle(ctx), ...countProblems(problems) };
   };

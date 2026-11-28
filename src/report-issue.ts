@@ -67,6 +67,8 @@ interface ReportExtras {
   session?: string;
   /** app.previous.log, when there is one. */
   previousLog?: string | null;
+  /** This machine's home dir: replaced by `~` wherever it appears. */
+  homeDir?: string;
 }
 
 /** Pre-rendered sections handed to `buildIssueBody`. */
@@ -252,6 +254,15 @@ interface PreparedIssue {
  * the user's own debugging record — but nothing secret rides to the
  * clipboard or into a public GitHub URL unnoticed.
  */
+/** What may sit right before a home path in a log line. */
+const HOME_BOUNDARY = `[\\s"'(=\\[,]`;
+/**
+ * A user-name segment: a few space-separated words right before the next
+ * separator (a name like «Juan Pérez»), or else up to a space, quote or
+ * paren.
+ */
+const HOME_USER = `(?:[^\\s\\\\/"'()]+(?: [^\\s\\\\/"'()]+){0,3}(?=[\\\\/])|[^\\s\\\\/"'()]+)`;
+
 const REDACTIONS: [RegExp, string][] = [
   // GitHub tokens: classic ghp_/gho_/ghu_/ghs_/ghr_ and fine-grained.
   [
@@ -313,14 +324,37 @@ const REDACTIONS: [RegExp, string][] = [
   // Any long hex run: hashes, digests, raw key material.
   [/\b[a-f0-9]{32,}\b/gi, '[redacted]'],
   // Absolute home paths (the logger opens with one): the username and the
-  // filesystem layout need not travel with the report. The whitespace
-  // boundary keeps URL PATHS like example.com/home/public intact.
-  [/(^|\s)(\/(?:home|Users)\/[^\s/]+)/g, '$1~'],
-  [/(^|\s)([A-Za-z]:\\Users\\[^\s\\]+)/g, '$1~'],
+  // filesystem layout need not travel with the report. The boundary (start,
+  // space, quote, paren, `=`, `[`, `,`) keeps URL PATHS like
+  // example.com/home/public intact; the user name may hold spaces when a
+  // separator follows it, and Windows paths may use either separator.
+  [new RegExp(`(^|${HOME_BOUNDARY})/(?:home|Users)/${HOME_USER}`, 'g'), '$1~'],
+  [
+    new RegExp(
+      `(^|${HOME_BOUNDARY})[A-Za-z]:[\\\\/]Users[\\\\/]${HOME_USER}`,
+      'g',
+    ),
+    '$1~',
+  ],
 ];
 
-function redactSecrets(text: string): string {
-  let out = text;
+/**
+ * `home` (the machine's own home dir) wherever it appears, as written or
+ * with the other separator — case-insensitively for a Windows drive path.
+ */
+function redactHome(text: string, home: string | undefined): string {
+  if (!home || home.length < 3) return text;
+  const pattern = home
+    .replace(/[\\/]+$/u, '')
+    .split(/[\\/]/u)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'))
+    .join('[\\\\/]');
+  const flags = /^[A-Za-z]:/u.test(home) ? 'giu' : 'gu';
+  return text.replace(new RegExp(pattern, flags), '~');
+}
+
+function redactSecrets(text: string, home?: string): string {
+  let out = redactHome(text, home);
   for (const [pattern, replacement] of REDACTIONS)
     out = out.replace(pattern, replacement);
   return out;
@@ -330,8 +364,8 @@ function redactSecrets(text: string): string {
 function safeProblems(extras: ReportExtras): ProblemEntry[] {
   return [...(extras.problems ?? [])].reverse().map((entry) => ({
     ...entry,
-    source: redactSecrets(entry.source),
-    message: redactSecrets(entry.message),
+    source: redactSecrets(entry.source, extras.homeDir),
+    message: redactSecrets(entry.message, extras.homeDir),
   }));
 }
 
@@ -367,7 +401,7 @@ export function prepareIssueReport(
   // Both export sinks derive from the SAME redacted log — redaction runs
   // BEFORE any truncation, so no cut can split a secret open — and what
   // rides in the URL is an END of exactly what the clipboard carries.
-  const safeLog = log ? redactSecrets(log) : log;
+  const safeLog = log ? redactSecrets(log, extras?.homeDir) : log;
   const clipboardTail = keepTail(
     safeLog,
     CLIPBOARD_TAIL_LINES,
@@ -377,7 +411,7 @@ export function prepareIssueReport(
   const session = extras?.session ?? '';
   const previousLog = extras?.previousLog
     ? keepTail(
-        redactSecrets(extras.previousLog),
+        redactSecrets(extras.previousLog, extras.homeDir),
         PREVIOUS_TAIL_LINES,
         PREVIOUS_TAIL_CHARS,
       )
