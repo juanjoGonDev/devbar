@@ -532,6 +532,7 @@ describe('platform updaters — staging and swap launch', () => {
       spawnSwapBat({
         scriptPath,
         pid: 11,
+        version: '0.8.0',
         target: 'D:\\Tools\\DevBar.exe',
         staged: 'D:\\stage\\DevBar.exe',
       });
@@ -552,6 +553,7 @@ describe('platform updaters — staging and swap launch', () => {
       spawnInstallerBat({
         scriptPath,
         pid: 12,
+        version: '0.8.0',
         installer: 'D:\\stage\\DevBar-setup.exe',
         target: 'C:\\Users\\u\\AppData\\DevBar.exe',
       });
@@ -568,6 +570,7 @@ describe('platform updaters — staging and swap launch', () => {
       spawnSwapBat({
         scriptPath: path.join(tempDir(), 'swap.bat'),
         pid: 13,
+        version: '0.8.0',
         target: 'D:\\Tools\\DevBar.exe',
         staged: 'D:\\stage\\DevBar.exe',
       });

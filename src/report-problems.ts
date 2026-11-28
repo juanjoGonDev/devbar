@@ -49,7 +49,8 @@ export function formatProblem(
 ): string {
   const where = entry.session === session ? 'esta sesión' : 'sesión anterior';
   const repeats = entry.count > 1 ? ` ×${String(entry.count)}` : '';
-  return `[${entry.ts}] [${entry.level}] [${entry.source}] (${where})${repeats}\n${shorten(entry.message, maxChars)}`;
+  const version = entry.version ? ` [v${entry.version}]` : '';
+  return `[${entry.ts}]${version} [${entry.level}] [${entry.source}] (${where})${repeats}\n${shorten(entry.message, maxChars)}`;
 }
 
 /**

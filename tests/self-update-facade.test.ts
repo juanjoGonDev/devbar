@@ -579,6 +579,7 @@ describe('src/self-update.ts', () => {
         {
           scriptPath: path.join(scriptDir, 'install.bat'),
           pid: 11,
+          version: STAGED.version,
           installer: '/staged/DevBar',
           target: 'C:\\Users\\u\\AppData\\DevBar.exe',
           relaunchArgs: null,
@@ -601,6 +602,7 @@ describe('src/self-update.ts', () => {
         {
           scriptPath: path.join(scriptDir, 'swap.bat'),
           pid: 12,
+          version: STAGED.version,
           target: 'D:\\Tools\\DevBar.exe',
           staged: '/staged/DevBar',
           relaunchArgs: undefined,

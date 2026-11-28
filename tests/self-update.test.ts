@@ -393,6 +393,7 @@ describe('buildLinuxSwapScript', () => {
 describe('buildSwapBat', () => {
   const bat = buildSwapBat({
     pid: 4242,
+    version: '0.8.0',
     target: 'C:\\Users\\dev\\DevBar.exe',
     staged:
       'C:\\Users\\dev\\AppData\\Roaming\\devbar\\updates\\0.8.0\\DevBar-0.8.0-win-x64-portable.exe',
@@ -433,6 +434,7 @@ describe('buildSwapBat', () => {
     // for a directory with a space.
     const spaced = buildSwapBat({
       pid: 1,
+      version: '0.8.0',
       target: 'C:\\Program Files (x86)\\DevBar\\DevBar.exe',
       staged: 'C:\\Program Files (x86)\\DevBar\\staged\\DevBar.exe',
     });
@@ -679,10 +681,41 @@ describe('looksLikeAppImage', () => {
   });
 });
 
+describe('bat logs carry the version being installed', () => {
+  it('stamps every swap.log line with it', () => {
+    const bat = buildSwapBat({
+      pid: 1,
+      version: '0.17.0',
+      target: 'C:\\a\\DevBar.exe',
+      staged: 'C:\\a\\new.exe',
+    });
+    expect(bat).toContain('set "ver=v0.17.0"');
+    const logLines = bat.split('\r\n').filter((l) => l.includes('echo ['));
+    expect(logLines.length).toBeGreaterThan(0);
+    for (const line of logLines)
+      expect(line).toContain('echo [%date% %time%] [%ver%] ');
+  });
+
+  it('stamps every install.log line with it', () => {
+    const bat = buildInstallerBat({
+      pid: 1,
+      version: '0.17.0',
+      installer: 'C:\\a\\setup.exe',
+      target: 'C:\\a\\DevBar.exe',
+    });
+    expect(bat).toContain('set "ver=v0.17.0"');
+    const logLines = bat.split('\r\n').filter((l) => l.includes('echo ['));
+    expect(logLines.length).toBeGreaterThan(0);
+    for (const line of logLines)
+      expect(line).toContain('echo [%date% %time%] [%ver%] ');
+  });
+});
+
 describe('bat percent escaping (cmd.exe expands %x% on every batch line)', () => {
   it('doubles a literal % in the stored target/staged values', () => {
     const bat = buildSwapBat({
       pid: 1,
+      version: '0.8.0',
       target: 'C:\\Users\\99%dev\\DevBar\\DevBar.exe',
       staged: 'C:\\Users\\99%dev\\updates\\DevBar.exe',
     });
@@ -701,6 +734,7 @@ describe('bat percent escaping (cmd.exe expands %x% on every batch line)', () =>
   it('doubles % in relaunch args, the installer path and the marker path', () => {
     const swap = buildSwapBat({
       pid: 1,
+      version: '0.8.0',
       target: 'C:\\a\\DevBar.exe',
       staged: 'C:\\a\\new.exe',
       relaunchArgs: ['--smoke-100%done'],
@@ -711,6 +745,7 @@ describe('bat percent escaping (cmd.exe expands %x% on every batch line)', () =>
 
     const install = buildInstallerBat({
       pid: 1,
+      version: '0.8.0',
       installer: 'C:\\Users\\99%dev\\DevBar-Setup.exe',
       target: 'C:\\Users\\99%dev\\DevBar\\DevBar.exe',
     });
@@ -723,6 +758,7 @@ describe('bat percent escaping (cmd.exe expands %x% on every batch line)', () =>
   it('leaves ordinary paths (no %) byte-identical', () => {
     const bat = buildSwapBat({
       pid: 1,
+      version: '0.8.0',
       target: 'C:\\Users\\dev\\DevBar.exe',
       staged: 'C:\\Users\\dev\\new.exe',
     });
@@ -772,6 +808,7 @@ describe('swap scripts: CI relaunch args + success marker', () => {
 
   const bat = buildSwapBat({
     pid: 7,
+    version: '0.8.0',
     target: 'C:\\folder with space\\DevBar.exe',
     staged: 'C:\\staged\\DevBar.exe',
     relaunchArgs: ['--devbar-smoke'],
@@ -786,6 +823,7 @@ describe('swap scripts: CI relaunch args + success marker', () => {
 describe('buildInstallerBat', () => {
   const bat = buildInstallerBat({
     pid: 4321,
+    version: '0.8.0',
     installer: 'C:\\u\\setup.exe',
     target: 'C:\\Users\\dev\\AppData\\Local\\Programs\\DevBar\\DevBar.exe',
   });
@@ -827,6 +865,7 @@ describe('buildInstallerBat', () => {
   it('passes the relaunch args through the start line', () => {
     const withArgs = buildInstallerBat({
       pid: 1,
+      version: '0.8.0',
       installer: 'C:\\u\\setup.exe',
       target: 'C:\\p\\DevBar.exe',
       relaunchArgs: ['--devbar-smoke'],
@@ -838,6 +877,7 @@ describe('buildInstallerBat', () => {
     expect(bat).not.toContain('echo ok>');
     const withMarker = buildInstallerBat({
       pid: 1,
+      version: '0.8.0',
       installer: 'C:\\u\\setup.exe',
       target: 'C:\\p\\DevBar.exe',
       markerPath: 'C:\\work\\install-ok',

@@ -312,6 +312,7 @@ export function spawnSwap({
     spawnInstallerBat({
       scriptPath: path.join(scriptDir, 'install.bat'),
       pid,
+      version: staged.version,
       installer: staged.appPath,
       target,
       relaunchArgs,
@@ -322,6 +323,7 @@ export function spawnSwap({
     spawnSwapBat({
       scriptPath: path.join(scriptDir, 'swap.bat'),
       pid,
+      version: staged.version,
       target,
       staged: staged.appPath,
       relaunchArgs,

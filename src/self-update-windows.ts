@@ -316,7 +316,7 @@ const PID_WAIT_LINES = (pid: number): string[] => [
   'if errorlevel 1 goto :pidgone',
   'set /a tries+=1',
   'if %tries% geq 150 (',
-  '  echo [%date% %time%] giving up: old pid still present >> "%log%"',
+  '  echo [%date% %time%] [%ver%] giving up: old pid still present >> "%log%"',
   '  del /q "%~dp0devbar-pid.tmp" 2>nul',
   '  exit /b 1',
   ')',
@@ -339,12 +339,15 @@ const PID_WAIT_LINES = (pid: number): string[] => [
  */
 export function buildSwapBat({
   pid,
+  version,
   target,
   staged,
   relaunchArgs,
   markerPath,
 }: {
   pid: number;
+  /** The version being installed: every swap.log line names it. */
+  version: string;
   target: string;
   staged: string;
   relaunchArgs?: string[] | null | undefined;
@@ -365,11 +368,12 @@ export function buildSwapBat({
     `set "staged=${batPct(staged)}"`,
     // (batPct: a literal % in a path would be expanded by cmd.exe on the SET line itself)
     'set "backup=%target%.devbar-old"',
+    `set "ver=v${batPct(version)}"`,
     'set "log=%~dp0swap.log"',
-    'echo [%date% %time%] swap bat started >> "%log%"',
+    'echo [%date% %time%] [%ver%] swap bat started >> "%log%"',
     ...BAT_ENV_CLEAR_LINES,
     ...PID_WAIT_LINES(pid),
-    'echo [%date% %time%] pid gone, swapping >> "%log%"',
+    'echo [%date% %time%] [%ver%] pid gone, swapping >> "%log%"',
     'rem let the GPU/render helper processes wind down before we move the file',
     'ping -n 3 127.0.0.1 >nul',
     ':swap',
@@ -380,11 +384,11 @@ export function buildSwapBat({
     'copy /y "%staged%" "%target%" >> "%log%" 2>&1 || goto :fail',
     'del /f /q "%backup%" 2>nul',
     ...(markerLine ? [markerLine] : []),
-    'echo [%date% %time%] swap done, relaunching >> "%log%"',
+    'echo [%date% %time%] [%ver%] swap done, relaunching >> "%log%"',
     relaunch,
     'exit /b 0',
     ':fail',
-    'echo [%date% %time%] swap failed, rolling back >> "%log%"',
+    'echo [%date% %time%] [%ver%] swap failed, rolling back >> "%log%"',
     'if exist "%backup%" (',
     '  del /f /q "%target%" 2>nul',
     '  move /y "%backup%" "%target%"',
@@ -426,6 +430,7 @@ function spawnBat(scriptPath: string): void {
 export function spawnSwapBat({
   scriptPath,
   pid,
+  version,
   target,
   staged,
   relaunchArgs,
@@ -433,6 +438,7 @@ export function spawnSwapBat({
 }: {
   scriptPath: string;
   pid: number;
+  version: string;
   target: string;
   staged: string;
   relaunchArgs?: string[] | null | undefined;
@@ -441,7 +447,7 @@ export function spawnSwapBat({
   fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
   fs.writeFileSync(
     scriptPath,
-    buildSwapBat({ pid, target, staged, relaunchArgs, markerPath }),
+    buildSwapBat({ pid, version, target, staged, relaunchArgs, markerPath }),
   );
   spawnBat(scriptPath);
 }
@@ -461,12 +467,15 @@ export function spawnSwapBat({
  */
 export function buildInstallerBat({
   pid,
+  version,
   installer,
   target,
   relaunchArgs,
   markerPath,
 }: {
   pid: number;
+  /** The version being installed: every install.log line names it. */
+  version: string;
   installer: string;
   target: string;
   relaunchArgs?: string[] | null | undefined;
@@ -484,11 +493,12 @@ export function buildInstallerBat({
     // `set "name=value"` keeps everything to the final quote as the
     // value, and the later `start "" "%target%"` adds its own pair.
     `set "target=${batPct(target)}"`,
+    `set "ver=v${batPct(version)}"`,
     'set "log=%~dp0install.log"',
-    'echo [%date% %time%] installer bat started (waiting for old pid) >> "%log%"',
+    'echo [%date% %time%] [%ver%] installer bat started (waiting for old pid) >> "%log%"',
     ...BAT_ENV_CLEAR_LINES,
     ...PID_WAIT_LINES(pid),
-    'echo [%date% %time%] pid gone, launching installer >> "%log%"',
+    'echo [%date% %time%] [%ver%] pid gone, launching installer >> "%log%"',
     'rem let the GPU/render helper processes release their file locks',
     'ping -n 3 127.0.0.1 >nul',
     // Run the installer directly: a plain PE launch that also yields the
@@ -499,10 +509,10 @@ export function buildInstallerBat({
     'ping -n 5 127.0.0.1 >nul',
     `${batQuote(installer)} /S`,
     'if not errorlevel 1 goto :relaunch',
-    'echo [%date% %time%] installer FAILED with code %errorlevel%, not relaunching >> "%log%"',
+    'echo [%date% %time%] [%ver%] installer FAILED with code %errorlevel%, not relaunching >> "%log%"',
     'exit /b 1',
     ':relaunch',
-    'echo [%date% %time%] installer done, relaunching app >> "%log%"',
+    'echo [%date% %time%] [%ver%] installer done, relaunching app >> "%log%"',
     relaunch,
     ...(markerLine ? [markerLine] : []),
     'exit /b 0',
@@ -514,6 +524,7 @@ export function buildInstallerBat({
 export function spawnInstallerBat({
   scriptPath,
   pid,
+  version,
   installer,
   target,
   relaunchArgs,
@@ -521,6 +532,7 @@ export function spawnInstallerBat({
 }: {
   scriptPath: string;
   pid: number;
+  version: string;
   installer: string;
   target: string;
   relaunchArgs?: string[] | null | undefined;
@@ -529,7 +541,14 @@ export function spawnInstallerBat({
   fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
   fs.writeFileSync(
     scriptPath,
-    buildInstallerBat({ pid, installer, target, relaunchArgs, markerPath }),
+    buildInstallerBat({
+      pid,
+      version,
+      installer,
+      target,
+      relaunchArgs,
+      markerPath,
+    }),
   );
   spawnBat(scriptPath);
 }
