@@ -576,6 +576,15 @@ describe('src/main/shutdown.ts', () => {
       };
     }
 
+    it('says a notice is pending for a minute, the time trackers must hold', () => {
+      const { h, later } = noticed();
+      expect(h.controller.noticePending()).toBe(true);
+      later(60_000);
+      expect(h.controller.noticePending()).toBe(true);
+      later(1);
+      expect(h.controller.noticePending()).toBe(false);
+    });
+
     it('forgets a notice older than a minute: that logoff was cancelled', () => {
       const { h, setRunning, later } = noticed();
       setRunning(['cmd:g1:web']); // the user stopped api meanwhile

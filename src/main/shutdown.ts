@@ -95,6 +95,11 @@ export interface ShutdownDeps {
 export interface ShutdownController {
   phase: () => ShutdownPhase;
   /**
+   * Windows announced a logoff within the last minute: what its notice
+   * saved must stand — services Windows stops meanwhile do not shrink it.
+   */
+  noticePending: () => boolean;
+  /**
    * Record this exit as an UPDATE. `resume`: whether the relaunch brings
    * back what was running (the install dialog's checkbox; headless installs
    * pass true).
@@ -148,6 +153,9 @@ export function createShutdownController(
    * 'session-end' arrives still come back. Only that end reads it.
    */
   let noticed: { services: readonly string[]; at: number } | null = null;
+  /** A logoff was announced moments ago, and may still go ahead. */
+  const noticePending = (): boolean =>
+    noticed !== null && now() - noticed.at <= NOTICE_TTL_MS;
 
   /**
    * What the next launch gets back: nothing after an update that said no,
@@ -162,9 +170,7 @@ export function createShutdownController(
     const services = deps.runningSet().services;
     // A notice long gone was a logoff the user cancelled: not this end's.
     const recent =
-      sessionEnded && noticed && now() - noticed.at <= NOTICE_TTL_MS
-        ? noticed.services
-        : [];
+      sessionEnded && noticePending() ? (noticed?.services ?? []) : [];
     return {
       services: [...new Set([...recent, ...services])],
       actions: [],
@@ -267,6 +273,7 @@ export function createShutdownController(
 
   return {
     phase: () => phase,
+    noticePending,
     markUpdateExit: (resume) => {
       pendingExitReason = 'update';
       resumeAfterUpdate = resume;
