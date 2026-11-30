@@ -295,10 +295,10 @@ function softKillTree(
   }
 }
 
-/** Launch the Ctrl+C helper; one that cannot even start is logged. */
 /**
- * Launch the Ctrl+C helper; `onSent` says whether it reported the event
- * raised — it prints `sent` then — or failed, timed out or never said so.
+ * Launch the Ctrl+C helper; `onSent` says, once, whether it reported the
+ * event raised — read as its `sent` line arrives, so a helper killed or
+ * timed out after printing it still counts — or exited without saying so.
  * One that cannot even start is logged.
  */
 function sendCtrlC(pid: number, onSent: (sent: boolean) => void): void {
@@ -307,27 +307,36 @@ function sendCtrlC(pid: number, onSent: (sent: boolean) => void): void {
   // Held until the helper settles: the service's pid cannot go to another
   // process the helper would then attach to and Ctrl+C.
   const release = holdProcess(pid);
+  let reported = false;
+  const report = (sent: boolean): void => {
+    if (reported) return;
+    reported = true;
+    onSent(sent);
+  };
   try {
     const helper = execFile(
       windowsTool('powershell.exe'),
       ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
       // Under the 5 s grace: never alive past the forced kill.
       { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
-      (error, stdout) => {
+      (error) => {
         release?.();
         softKillHelpers.delete(pid);
         // A string code (ENOENT…) is a launch failure; an exit code is the
         // helper's own answer, refused when the console is already gone.
         if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string')
           launchFailed(error as Error);
-        onSent(!error && String(stdout).includes('sent'));
+        report(false); // a no-op once `sent` arrived
       },
     );
+    helper.stdout?.on('data', (chunk: Buffer | string) => {
+      if (String(chunk).includes('sent')) report(true);
+    });
     softKillHelpers.set(pid, helper);
   } catch (error: unknown) {
     release?.();
     launchFailed(error instanceof Error ? error : new Error(String(error)));
-    onSent(false);
+    report(false);
   }
 }
 

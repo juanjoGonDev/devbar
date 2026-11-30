@@ -39,6 +39,9 @@ const mocks = vi.hoisted(() => ({
     killed: boolean;
     exitCode: number | null;
     kill: () => boolean;
+    /** What the helper prints, as it prints it. */
+    stdout: { on: (event: string, listener: (chunk: string) => void) => void };
+    print: (chunk: string) => void;
   }>,
   /** Each Ctrl+C helper's callback, to settle it. */
   helperCallbacks: [] as Array<(error: Error | null, stdout?: string) => void>,
@@ -89,6 +92,7 @@ vi.mock('node:child_process', () => ({
     mocks.execFileCalls.push({ file, args });
     mocks.lastCallback = callback;
     if (file.endsWith('powershell.exe')) mocks.helperCallbacks.push(callback);
+    const listeners: Array<(chunk: string) => void> = [];
     const helper = {
       file,
       timeout: options.timeout,
@@ -97,6 +101,14 @@ vi.mock('node:child_process', () => ({
       kill: () => {
         helper.killed = true;
         return true;
+      },
+      stdout: {
+        on: (_event: string, listener: (chunk: string) => void) => {
+          listeners.push(listener);
+        },
+      },
+      print: (chunk: string) => {
+        for (const listener of listeners) listener(chunk);
       },
     };
     mocks.helpers.push(helper);
@@ -322,10 +334,27 @@ describe('src/process/spawn.ts — killGroup', () => {
         mocks.helpers.find((h) => h.file === POWERSHELL) &&
         mocks.execFileCalls.find((c) => c.file === POWERSHELL)?.args.at(-1);
       expect(script).toContain("Write-Output 'sent'");
-      mocks.helperCallbacks.at(0)?.(null, 'sent\r\n');
+      mocks.helpers.find((h) => h.file === POWERSHELL)?.print('sent\r\n');
+      mocks.helperCallbacks.at(0)?.(null);
       killGroup(fakeChild(5353), 'SIGTERM', (sent) => answers.push(sent));
-      mocks.helperCallbacks.at(1)?.(new Error('exit code 1'), '');
+      mocks.helperCallbacks.at(1)?.(new Error('exit code 1'));
       expect(answers).toEqual([true, false]);
+    });
+
+    it('counts Ctrl+C as sent as soon as the line arrives, even if the helper then times out', async () => {
+      sharedConsole(false);
+      mocks.helperCallbacks.length = 0;
+      const killGroup = await killGroupFor('win32');
+      const answers: boolean[] = [];
+      killGroup(fakeChild(4242), 'SIGTERM', (sent) => answers.push(sent));
+      const helper = mocks.helpers.find((h) => h.file === POWERSHELL);
+      helper?.print('se');
+      expect(answers).toEqual([]);
+      helper?.print('sent\r\n');
+      expect(answers).toEqual([true]);
+      // PowerShell hung after printing: its timeout kill reports once more.
+      mocks.helperCallbacks.at(0)?.(new Error('killed by timeout'));
+      expect(answers).toEqual([true]);
     });
 
     it('sends nothing but the soft taskkill to a shared console, at once', async () => {
