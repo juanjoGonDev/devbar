@@ -130,13 +130,12 @@ describe('src/process/windows-job.ts', () => {
       expect(k.calls).toEqual(['terminate:1', 'close:job']);
     });
 
-    it('holds a pid only once kernel32 is loaded, and lets it go', async () => {
+    it('loads kernel32 to hold a pid, even before any service started, and lets it go', async () => {
       const { holdProcess, kernel32Jobs } = await load('win32');
-      expect(holdProcess(4242)).toBeNull(); // nothing loaded yet
       const k = kernel32();
-      kernel32Jobs(fakeKoffi(k));
-      k.calls.length = 0;
-      const release = holdProcess(4242);
+      const release = holdProcess(4242, () => kernel32Jobs(fakeKoffi(k)));
+      expect(k.calls[0]).toBe('load:kernel32.dll');
+      k.calls = k.calls.filter((c) => !/^(load|struct):/.test(c));
       // SYNCHRONIZE only: enough to keep the pid from being reused.
       expect(k.calls).toEqual(['open:1048576:0:4242']);
       release?.();
@@ -169,9 +168,10 @@ describe('src/process/windows-job.ts', () => {
   });
 
   it('offers no jobs off Windows, loading nothing', async () => {
-    const { windowsJobs } = await load('darwin');
+    const { holdProcess, windowsJobs } = await load('darwin');
     const loader = vi.fn(() => () => null);
     expect(windowsJobs(loader)).toBeNull();
+    expect(holdProcess(4242, loader)).toBeNull();
     expect(loader).not.toHaveBeenCalled();
   });
 

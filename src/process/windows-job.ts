@@ -122,9 +122,14 @@ let holder: ((pid: number) => (() => void) | null) | null = null;
  * Keeps `pid` from being handed to another process until the returned
  * release runs: Windows does not reuse the pid of a process someone still
  * holds a handle to. Null when job objects are unavailable (or `pid` is
- * already gone).
+ * already gone). Loads kernel32 itself: an action stopped before any
+ * service started still gets its pid held. `load` as in `windowsJobs`.
  */
-export function holdProcess(pid: number): (() => void) | null {
+export function holdProcess(
+  pid: number,
+  load?: () => JobFactory,
+): (() => void) | null {
+  windowsJobs(load);
   return holder?.(pid) ?? null;
 }
 
