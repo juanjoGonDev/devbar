@@ -173,6 +173,20 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     });
   });
 
+  it('says nothing is stuck when the job drained just as the stop gave up', async () => {
+    const pm = manager();
+    pm.start(CMD);
+    const stopped = pm.stop(CMD);
+    await vi.advanceTimersByTimeAsync(6_400); // the last poll saw it busy
+    if (mocks.job) mocks.job.empty = true;
+    await vi.advanceTimersByTimeAsync(100); // the give-up, before the next poll
+    await expect(stopped).resolves.toMatchObject({ ok: false });
+    expect(pm.getState(CMD).status).toBe('stopped');
+    expect(pm.getLogs(CMD).map((entry) => entry.line)).not.toContain(
+      '■ No se pudo detener del todo: queda algún proceso. Pulsa «Forzar la detención» para terminarlo.',
+    );
+  });
+
   it('settles a service as its exit said when a second stop ends what the first could not', async () => {
     const pm = manager();
     pm.start(CMD);

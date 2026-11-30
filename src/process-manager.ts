@@ -466,21 +466,25 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
           this.setState(id, { status: 'stopped', child: null });
       });
     const ours = this.owns(id, child);
-    // Said in the service's own log too: the control alone does not say why.
-    if (!result.ok && ours)
-      this.pushLog(id, sysLine(rootExited(child) ? STOP_STUCK : STOP_FAILED));
-    // A stop succeeds only once its root's exit was told (stopTree).
+    // A stop succeeds only once its root's exit was told (stopTree). A
+    // failed one is said in the service's own log too: the control alone
+    // does not say why.
     if (result.ok) end();
     else if (!result.ok && ours && rootExited(child)) {
       // Its root is gone but something of it is not: never `running` again
       // (a later stop reaches the job only); stopped once the job drains.
       this.setState(id, { lastError: result.error ?? null });
       this.jobs.holdUntilDrained(child, end, () => this.owns(id, child));
-    } else if (!result.ok && ours)
+      // Unless the job drained right then: nothing is left to force.
+      if (this.owns(id, child) && this.getState(id).status === 'stopping')
+        this.pushLog(id, sysLine(STOP_STUCK));
+    } else if (!result.ok && ours) {
       // Failed stop (kill error or the give-up) with the root alive: keep
       // it RUNNING with its handle so a later start() cannot launch a
       // duplicate on the same port — its exit settles it when it dies.
       this.setState(id, { status: 'running', lastError: result.error ?? null });
+      this.pushLog(id, sysLine(STOP_FAILED));
+    }
     return result;
   }
 }
