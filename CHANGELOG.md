@@ -59,10 +59,10 @@ Todas las novedades relevantes de DevBar. El formato sigue
   que abre el navegador (por ejemplo con `--open`) cuando el navegador está
   cerrado lo cerrará al pararse o al cerrar DevBar; con el navegador ya
   abierto no pasa.
-- **Apagar o cerrar sesión para los servicios y guarda lo que estaba en
-  marcha** para recuperarlo al volver (en Windows se fuerzan, porque el
-  sistema no da tiempo a esperar), y al salir se cancelan las descargas de
-  actualización en curso.
+- **En Windows y Linux, apagar o cerrar sesión para los servicios y guarda lo
+  que estaba en marcha** para recuperarlo al volver (en Windows se fuerzan,
+  porque el sistema no da tiempo a esperar). En macOS se trata como salir de
+  DevBar. Al salir se cancelan las descargas de actualización en curso.
 
 ## [0.16.1] - 2026-11-28
 

@@ -17,8 +17,10 @@ import { errorMessage } from './ipc-validators.js';
  *     ready" pattern.
  *   * SIGINT / SIGTERM — Ctrl+C in the `pnpm start` terminal, or `kill <pid>`.
  *     Node's default is to exit instantly, leaving every service tree alive.
- *   * OS shutdown / logoff — `powerMonitor` 'shutdown' (macOS, Linux) and a
- *     window's 'query-session-end' / 'session-end' (Windows).
+ *   * OS shutdown / logoff — `powerMonitor` 'shutdown' (Linux) and a
+ *     window's 'query-session-end' / 'session-end' (Windows). macOS has no
+ *     such event of its own: a logout or shutdown quits DevBar like «Salir»
+ *     (a deliberate stop, nothing resumes).
  *
  * A hard kill (SIGKILL, `taskkill` without /T) runs none of this, so its
  * services can outlive DevBar. A Windows session end force-stops the
@@ -428,7 +430,10 @@ export interface ExitEmitters {
     ): unknown;
     whenReady(): Promise<unknown>;
   };
-  process: { on(event: NodeJS.Signals, listener: () => void): unknown };
+  process: {
+    on(event: NodeJS.Signals, listener: () => void): unknown;
+    platform: NodeJS.Platform;
+  };
   /** Usable only once the app is ready. */
   powerMonitor: {
     on(
@@ -439,11 +444,14 @@ export interface ExitEmitters {
 }
 
 /**
- * Route every way out into the controller. OS shutdown / logoff too: macOS
- * and Linux announce it through powerMonitor (preventDefault asks the system
- * to wait for the cleanup); Windows tells every window, with no way to hold
- * the session end (Electron has no ShutdownBlockReason), so the cleanup just
- * starts as early as it can.
+ * Route every way out into the controller. OS shutdown / logoff too: Linux
+ * announces it through powerMonitor (preventDefault asks the system to wait
+ * for the cleanup); Windows tells every window, with no way to hold the
+ * session end (Electron has no ShutdownBlockReason), so the cleanup just
+ * starts as early as it can. Not on macOS: there Electron emits powerMonitor
+ * 'shutdown' from every NSApp terminate — the tray's «Salir», Cmd+Q,
+ * Activity Monitor — so a deliberate quit would read as a session end and
+ * bring its services back.
  */
 export function routeExits(
   controller: ShutdownController,
@@ -456,6 +464,7 @@ export function routeExits(
     win.on('query-session-end', () => controller.onSessionEndNotice());
     win.on('session-end', () => controller.onSessionEnd(true));
   });
+  if (process.platform !== 'linux') return;
   void app.whenReady().then(() =>
     powerMonitor.on('shutdown', (event) => {
       event?.preventDefault?.();

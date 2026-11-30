@@ -752,7 +752,7 @@ describe('src/main/shutdown.ts', () => {
 
   describe('routeExits', () => {
     type Listener = (...args: never[]) => void;
-    function emitters() {
+    function emitters(platform: NodeJS.Platform = 'linux') {
       const on =
         (into: Map<string, Listener>) => (event: string, l: Listener) =>
           into.set(event, l);
@@ -767,7 +767,7 @@ describe('src/main/shutdown.ts', () => {
         win,
         emitters: {
           app: { on: on(app), whenReady: () => Promise.resolve() },
-          process: { on: on(proc) },
+          process: { on: on(proc), platform },
           powerMonitor: { on: on(power) },
         },
         createWindow: () =>
@@ -813,6 +813,17 @@ describe('src/main/shutdown.ts', () => {
         'session-end',
       ]);
     });
+
+    it.each(['darwin', 'win32'] as const)(
+      'listens to no powerMonitor shutdown on %s',
+      async (platform) => {
+        const e = emitters(platform);
+        routeExits(harness().controller, e.emitters);
+        await Promise.resolve();
+        // On macOS it fires for every quit, the tray's «Salir» included.
+        expect(e.power.has('shutdown')).toBe(false);
+      },
+    );
   });
 
   describe('defaults', () => {
