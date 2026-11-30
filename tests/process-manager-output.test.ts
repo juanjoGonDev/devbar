@@ -631,6 +631,11 @@ describe('src/process-manager.ts — service output and exit', () => {
       expect(pm.getState(CMD_ID).lastError).toBe(
         'No se pudo detener: EPERM on the child',
       );
+      // Its root still runs: a plain retry, not a forced one.
+      expect(pm.getLogs(CMD_ID).at(-1)).toMatchObject({
+        stream: 'sys',
+        line: '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.',
+      });
     });
 
     it('reports success for a fleet with nothing running', async () => {

@@ -161,7 +161,7 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job?.closed).toBeGreaterThan(0);
   });
 
-  it('says in the service log that its stop gave up, and how to force it', async () => {
+  it('says in the log of a service whose root exited that a retry forces what is left', async () => {
     const pm = manager();
     pm.start(CMD);
     const stopped = pm.stop(CMD);
@@ -169,7 +169,7 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     await expect(stopped).resolves.toMatchObject({ ok: false });
     expect(pm.getLogs(CMD).at(-1)).toMatchObject({
       stream: 'sys',
-      line: '■ No se pudo detener del todo: queda algún proceso. Pulsa Detener para forzarlo.',
+      line: '■ No se pudo detener del todo: queda algún proceso. Pulsa «Forzar la detención» para terminarlo.',
     });
   });
 

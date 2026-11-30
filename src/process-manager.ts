@@ -24,19 +24,19 @@ import {
   type ProcessEntry,
   type ProcessManagerEvents,
   type ResolvedTarget,
+  sysLine,
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 
-/** A line DevBar itself writes into a service's log. */
-function sysLine(line: string, level: LogLevel | null = null): LogEntry {
-  return { ts: Date.now(), stream: 'sys', level, line };
-}
-/** What a service's log says when its stop gave up. */
-const STOP_GAVE_UP =
-  '■ No se pudo detener del todo: queda algún proceso. Pulsa Detener para forzarlo.';
+/** What a service's log says when its stop gave up: its root exited
+ * (stuck «Deteniendo…», forced by a retry) or still runs. */
+const STOP_STUCK =
+  '■ No se pudo detener del todo: queda algún proceso. Pulsa «Forzar la detención» para terminarlo.';
+const STOP_FAILED =
+  '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.';
 /** Running, or still on its way out after a stop. */
 const live = (status: string): boolean =>
   status === 'running' || status === 'stopping';
@@ -475,7 +475,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       });
     const ours = this.owns(id, child);
     // Said in the service's own log too: the control alone does not say why.
-    if (!result.ok && ours) this.pushLog(id, sysLine(STOP_GAVE_UP));
+    if (!result.ok && ours)
+      this.pushLog(id, sysLine(rootExited(child) ? STOP_STUCK : STOP_FAILED));
     // A stop succeeds only once its root's exit was told (stopTree).
     if (result.ok) end();
     else if (!result.ok && ours && rootExited(child)) {

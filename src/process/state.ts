@@ -1,6 +1,6 @@
 /**
- * The bookkeeping shapes `ProcessManager` keeps per process id, plus the two
- * pure state helpers over them.
+ * The bookkeeping shapes `ProcessManager` keeps per process id, plus the
+ * pure helpers over them.
  */
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type {
@@ -9,11 +9,17 @@ import type {
   GlobalSettings,
   Group,
   LogEntry,
+  LogLevel,
   PreScript,
   ProcessState,
 } from '../domain-types.js';
 
 export const DEFAULT_LOG_BUFFER_LIMIT = 2000;
+
+/** A line DevBar itself writes into a service's log. */
+export function sysLine(line: string, level: LogLevel | null = null): LogEntry {
+  return { ts: Date.now(), stream: 'sys', level, line };
+}
 
 export interface ConfigStoreLike {
   getGroup(id: string): Group | null;
