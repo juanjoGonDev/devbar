@@ -1,8 +1,10 @@
 /**
- * The Windows job of each running service, and what to do once it drains.
- * A service is GONE when its root has exited AND its job holds no process
- * any more: a wrapper that `start /b`s its server and exits leaves the
- * server running, and the service with it.
+ * The Windows job of each running service (commands only), and what to do
+ * once it drains. A STOP is done when the root has exited AND the job holds
+ * no process any more. A root that exits on its own settles the service at
+ * once and the job is let go of, not ended: whatever it left running (a
+ * wrapper's `start /b` server, a turbo or Gradle daemon) stays — a known
+ * limitation, the user's to stop.
  */
 import { isWin } from '../platform.js';
 import {
