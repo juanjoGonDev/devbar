@@ -12,6 +12,7 @@ import {
   forceKillTrees,
   resolveSpawnEnv,
   serviceSpawnOptions,
+  stopLabel,
 } from './process/spawn.js';
 import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
 import { ServiceJobs } from './process/service-jobs.js';
@@ -357,13 +358,12 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         signal === 'SIGTERM' ||
         signal === 'SIGKILL' ||
         (child.pid != null && this.killRequested.delete(child.pid));
-      // On Windows the kill arrives via taskkill with a NULL signal (the
-      // killRequested set is win-only, so a signalless killed exit can
-      // only be a taskkill) — label it instead of logging "(null)".
+      // On Windows a stop ends it with no signal (the killRequested set is
+      // win-only): labelled by what ended it, never as "(null)".
       this.pushLog(
         processId,
         killed
-          ? sysLine(`■ stopped (${signal ?? 'taskkill'})`)
+          ? sysLine(stopLabel(child, signal))
           : sysLine(`■ exited with code ${code}`, code !== 0 ? 'error' : null),
       );
       const lastError =

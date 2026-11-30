@@ -100,7 +100,8 @@ describe('src/process-manager.ts — a Windows stop', () => {
     const id = makeCommandId('g1', 'c1');
     pm.start(id);
     await expect(pm.stop(id)).resolves.toEqual({ ok: true });
-    expect(pm.getLogs(id).at(-1)?.line).toBe('■ stopped (taskkill)');
+    // Its Ctrl+C ended it: no taskkill to name.
+    expect(pm.getLogs(id).at(-1)?.line).toBe('■ stopped');
     expect(pm.getState(id)).toMatchObject({
       status: 'stopped',
       lastError: null,

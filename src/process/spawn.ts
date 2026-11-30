@@ -152,7 +152,10 @@ export function killGroup(
 ): Error | null {
   if (!child?.pid) return null;
   if (isWin) {
-    if (signal === 'SIGKILL') return forceKillTree(child.pid);
+    if (signal === 'SIGKILL') {
+      taskkilled.add(child);
+      return forceKillTree(child.pid);
+    }
     // An npm/pnpm `.cmd` service makes cmd.exe ask «Terminate batch job
     // (Y/N)?» on stdin after Ctrl+C: an ended stdin answers it with EOF
     // instead of leaving it waiting for the forced stop. Only once the
@@ -175,6 +178,22 @@ export function killGroup(
       return error instanceof Error ? error : new Error(String(error));
     }
   }
+}
+
+/** The services a forced `taskkill /F` was run on. */
+const taskkilled = new WeakSet<object>();
+
+/**
+ * How a stopped service's exit reads in its log: by its signal (POSIX), by
+ * the forced taskkill that ended it, or plainly — on Windows a Ctrl+C or the
+ * service's job ends it with no signal, and no taskkill either.
+ */
+export function stopLabel(
+  child: object,
+  signal: NodeJS.Signals | null,
+): string {
+  if (signal) return `■ stopped (${signal})`;
+  return taskkilled.has(child) ? '■ stopped (taskkill)' : '■ stopped';
 }
 
 /**
@@ -227,6 +246,7 @@ export function forceKillTrees(
       killGroup(child, 'SIGKILL');
       continue;
     }
+    taskkilled.add(child);
     try {
       const result = spawnSync(
         windowsTool('taskkill.exe'),

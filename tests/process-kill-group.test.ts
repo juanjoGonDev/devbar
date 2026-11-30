@@ -458,6 +458,32 @@ describe('src/process/spawn.ts — killGroup', () => {
     });
   });
 
+  describe('stopLabel — how a stopped service exit reads', () => {
+    async function spawnFor(platform: 'win32' | 'linux') {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      return import('../src/process/spawn.js');
+    }
+
+    it('names the signal on POSIX', async () => {
+      const { stopLabel } = await spawnFor('linux');
+      expect(stopLabel(fakeChild(1), 'SIGTERM')).toBe('■ stopped (SIGTERM)');
+    });
+
+    it('names taskkill only when a forced one ran on that service', async () => {
+      const spawn = await spawnFor('win32');
+      const graceful = fakeChild(4242);
+      spawn.killGroup(graceful, 'SIGTERM');
+      expect(spawn.stopLabel(graceful, null)).toBe('■ stopped');
+      const forced = fakeChild(5353);
+      spawn.killGroup(forced, 'SIGKILL');
+      expect(spawn.stopLabel(forced, null)).toBe('■ stopped (taskkill)');
+      const atSessionEnd = fakeChild(6464);
+      spawn.forceKillTrees([atSessionEnd]);
+      expect(spawn.stopLabel(atSessionEnd, null)).toBe('■ stopped (taskkill)');
+    });
+  });
+
   describe('forceKillTrees — the last resort before the process ends', () => {
     async function forceKillTreesFor(platform: 'win32' | 'linux') {
       vi.resetModules();
