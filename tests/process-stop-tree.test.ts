@@ -157,7 +157,7 @@ describe('src/process/stop-tree.ts', () => {
     await vi.advanceTimersByTimeAsync(6_500);
     await expect(stopping).resolves.toEqual({
       ok: false,
-      error: 'child still alive after forced kill',
+      error: 'No se pudo detener: queda algún proceso',
     });
   });
 
@@ -222,7 +222,7 @@ describe('src/process/stop-tree.ts', () => {
     mocks.softError = new Error('spawn taskkill EMFILE');
     await expect(stopTree(fakeChild(), fakeJob())).resolves.toEqual({
       ok: false,
-      error: 'spawn taskkill EMFILE',
+      error: 'No se pudo detener: spawn taskkill EMFILE',
     });
   });
 });

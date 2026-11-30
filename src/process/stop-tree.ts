@@ -13,6 +13,9 @@ import {
 } from './spawn.js';
 import type { WindowsJob } from './windows-job.js';
 
+/** The stop's error once even the forced stop left something running. */
+const STOP_GAVE_UP_ERROR = 'No se pudo detener: queda algún proceso';
+
 export interface StopResult {
   ok: boolean;
   error?: string | undefined;
@@ -67,8 +70,7 @@ export function stopTree(
       // from killGroup says why.
       timers.push(
         setTimeout(
-          () =>
-            finish({ ok: false, error: 'child still alive after forced kill' }),
+          () => finish({ ok: false, error: STOP_GAVE_UP_ERROR }),
           after + STOP_GIVE_UP_MS - STOP_GRACE_MS,
         ),
       );
@@ -105,6 +107,7 @@ export function stopTree(
       console.warn(`Ctrl+C did not reach ${name}: forcing its stop`);
       escalate(0);
     });
-    if (error) finish({ ok: false, error: error.message });
+    if (error)
+      finish({ ok: false, error: `No se pudo detener: ${error.message}` });
   });
 }

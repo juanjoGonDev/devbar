@@ -180,7 +180,7 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     await vi.advanceTimersByTimeAsync(6_500); // gave up: dead root, live job
     await first;
     expect(pm.getState(CMD).lastError).toBe(
-      'child still alive after forced kill',
+      'No se pudo detener: queda algún proceso',
     );
     if (mocks.job) mocks.job.empty = true;
     const second = pm.stop(CMD); // the job is terminated, and drains

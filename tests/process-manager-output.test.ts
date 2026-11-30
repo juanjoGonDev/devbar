@@ -628,7 +628,9 @@ describe('src/process-manager.ts — service output and exit', () => {
       });
       expect(pm.getState(CMD_ID).status).toBe('running');
       expect(pm.getState(CMD_ID).child).not.toBeNull();
-      expect(pm.getState(CMD_ID).lastError).toBe('EPERM on the child');
+      expect(pm.getState(CMD_ID).lastError).toBe(
+        'No se pudo detener: EPERM on the child',
+      );
     });
 
     it('reports success for a fleet with nothing running', async () => {
