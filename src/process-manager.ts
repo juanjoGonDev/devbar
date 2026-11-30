@@ -249,7 +249,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     if (!resolved) return { ok: false, error: 'Process not found' };
     const { group, target, kind } = resolved,
       current = this.getState(processId);
-    if (live(current.status)) return { ok: true }; // stopping: not yet
+    if (current.status === 'running') return { ok: true };
+    // Its port is not free yet: a second copy would collide with it.
+    if (current.status === 'stopping')
+      return { ok: false, error: 'Todavía se está deteniendo' };
     if (!target.command) {
       this.setState(processId, {
         status: 'stopped',

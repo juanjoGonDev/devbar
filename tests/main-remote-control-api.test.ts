@@ -225,6 +225,24 @@ describe('src/main/remote/control-api.ts', () => {
       expect(h.calls).toEqual([]);
     });
 
+    it('relays a command still stopping as an error, not a start', async () => {
+      const base = harness();
+      const h = harness({
+        runtime: {
+          ...base.deps.runtime,
+          startProcess: () =>
+            Promise.resolve({ ok: false, error: 'Todavía se está deteniendo' }),
+        },
+      });
+
+      await expect(
+        h.post('/api/process/start', { processId: 'cmd:g1:api' }),
+      ).resolves.toEqual({
+        status: 200,
+        body: { ok: false, error: 'Todavía se está deteniendo' },
+      });
+    });
+
     it('reports a background start that blew up instead of losing it', async () => {
       const failure = new Error('spawn failed');
       const base = harness();

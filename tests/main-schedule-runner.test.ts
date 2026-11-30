@@ -367,6 +367,14 @@ describe('src/main/schedule-runner.ts', () => {
       expect(h.started).toEqual(['cmd:g1:web']);
     });
 
+    it('skips a run whose previous one is still stopping', async () => {
+      const h = harness([api()]);
+      h.lastRuns.set('cmd:g1:web', local(9, 0).toISOString());
+      h.states.set('cmd:g1:web', makeState({ status: 'stopping' }));
+      await h.runner.checkSchedules(local(9, 15));
+      expect(h.started).toEqual([]);
+    });
+
     it('logs nothing when a due rule-mode target simply starts', async () => {
       const group = makeGroup({
         commands: [makeCommand({ id: 'web', schedule: EVERY_DAY })],

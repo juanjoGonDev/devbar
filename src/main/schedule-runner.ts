@@ -135,7 +135,9 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
       pid,
       (last) => isDue(sched, last, at),
       at,
-      () => processManager.getState(pid).status === 'running',
+      // A stopping one is not started over: its previous run is still there.
+      () =>
+        ['running', 'stopping'].includes(processManager.getState(pid).status),
       startFn,
       () =>
         processManager.pushLog(pid, {

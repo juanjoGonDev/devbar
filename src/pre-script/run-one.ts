@@ -190,7 +190,9 @@ export async function runOne(
   }
   if (deps.shouldAbort?.() === true)
     return refuse('Cancelado', null, { error: 'aborted', cancelled: true });
-  if (processManager.getState?.(pid).status === 'running')
+  // Still stopping counts too: its earlier run has not let go yet.
+  const status = processManager.getState?.(pid).status;
+  if (status === 'running' || status === 'stopping')
     return refuse('Ya se está ejecutando (¿en otro workflow?)', 'error', {
       error: 'already_running',
     });

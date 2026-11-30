@@ -102,7 +102,10 @@ describe('src/process-manager.ts — a Windows stop', () => {
     const child = mocks.child;
     const stopped = pm.stop(id);
     expect(pm.getState(id).status).toBe('stopping');
-    expect(pm.start(id)).toEqual({ ok: true });
+    expect(pm.start(id)).toEqual({
+      ok: false,
+      error: 'Todavía se está deteniendo',
+    });
     expect(mocks.child).toBe(child); // no second copy on the same port
     await stopped;
     expect(pm.getState(id).status).toBe('stopped');
