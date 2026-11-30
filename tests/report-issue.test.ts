@@ -537,6 +537,21 @@ describe('secret redaction at the export boundary', () => {
     expect(text).toContain('next line stays');
   });
 
+  it('redacts inside a nested object instead of swallowing it', () => {
+    const cases: Array<[string, string]> = [
+      ['{"credentials":{"password":"pw"}}', '"pw"'],
+      ['{"session":{"token":"zz"}}', '"zz"'],
+      ['{"cookie":{"secret":"s3"}}', '"s3"'],
+      ['{"private_key":{"password":"pw"}}', '"pw"'],
+      ['{"credential":{"client_secret":"cs"}}', '"cs"'],
+      ['{"session":{"csrfSecret":"abc"}}', '"abc"'],
+      ['{"auth":[{"token":"x"}]}', '"x"'],
+    ];
+    for (const [line, secret] of cases)
+      expect(redactSecrets(line), line).not.toContain(secret);
+    expect(redactSecrets('password=hunter2')).toBe('password=[redacted]');
+  });
+
   it('leaves ordinary log lines untouched', () => {
     const log = '12:00 start pnpm -v\nexit 0\nreintentando servicio web';
     const report = prepareIssueReport(ctx, log);
