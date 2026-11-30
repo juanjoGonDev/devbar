@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openConfigWindow, updateStatus } from './helpers/config-window.js';
 import type { RendererWindow } from './helpers/renderer-dom.js';
@@ -147,6 +147,24 @@ describe('renderer/config/updates-pane.ts', () => {
       expect(win.callCount('applyUpdate')).toBe(0);
       cancel.click();
       expect(win.callCount('cancelScheduledInstall')).toBe(1);
+    });
+
+    it('keeps a schedule’s time current: pending once it has passed', async () => {
+      win = await openConfigWindow();
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const soon = new Date(Date.now() + 90_000).toISOString();
+        await win.settle('getUpdateStatus', {
+          ...staged('9.9.9'),
+          scheduledInstall: { version: '9.9.9', at: soon, resume: true },
+        });
+        expect(statusText()).toContain('Se instalará');
+        vi.setSystemTime(Date.now() + 120_000);
+        vi.advanceTimersByTime(60_000);
+        expect(statusText()).toContain('Instalación pendiente');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('installs once however often «Instalar ahora» is clicked meanwhile', async () => {

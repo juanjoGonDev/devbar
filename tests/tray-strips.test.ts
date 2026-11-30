@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   loadRendererWindow,
@@ -258,6 +258,24 @@ describe('renderer/tray.ts status strips', () => {
         );
         click(cancel ?? strip());
         expect(win.callCount('cancelScheduledInstall')).toBe(1);
+      });
+
+      it('keeps its time current while it shows: pending once it has passed', async () => {
+        const win = await openTray();
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+        try {
+          const soon = new Date(Date.now() + 90_000).toISOString();
+          await win.push('onUpdateStatus', {
+            ...scheduled(),
+            scheduledInstall: { version: '9.9.9', at: soon, resume: true },
+          });
+          expect(stripText(strip())).toContain('Se instalará');
+          vi.setSystemTime(Date.now() + 120_000);
+          vi.advanceTimersByTime(60_000);
+          expect(stripText(strip())).toContain('Instalación pendiente');
+        } finally {
+          vi.useRealTimers();
+        }
       });
 
       it('shows the phase a pushed status carries, not an older pushed one', async () => {

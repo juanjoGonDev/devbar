@@ -45,6 +45,8 @@ export function wireUpdatesPane(
   let phase: UpdatePhase = { state: 'idle' };
   /** A pushed phase is fresher than the one in a pending boot read. */
   let phasePushed = false;
+  /** Repaints a schedule's text each minute: «a las 22:00» goes stale. */
+  let scheduleTick: ReturnType<typeof setInterval> | null = null;
 
   function render(): void {
     const s = lastStatus;
@@ -56,6 +58,11 @@ export function wireUpdatesPane(
     );
     els.status.textContent = view.text;
     scheduled = view.scheduled === true;
+    if (scheduled) scheduleTick ??= setInterval(render, 60_000);
+    else if (scheduleTick) {
+      clearInterval(scheduleTick);
+      scheduleTick = null;
+    }
     if (cancelScheduleBtn) cancelScheduleBtn.hidden = !scheduled;
     if (card) card.dataset.state = view.badge;
     if (title) title.textContent = view.title;

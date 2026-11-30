@@ -164,6 +164,9 @@ function stripContent(phase: UpdatePhase): {
   }
 }
 
+/** Repaints a schedule's strip each minute: «a las 22:00» goes stale. */
+let scheduleTick: ReturnType<typeof setInterval> | null = null;
+
 function showPhase(phase: UpdatePhase): void {
   currentPhase = phase;
   const el = document.getElementById('update-strip');
@@ -171,16 +174,23 @@ function showPhase(phase: UpdatePhase): void {
   const key = phaseKey(phase);
   // A dismissal holds only for the phase it dismissed.
   if (dismissedKey !== key) dismissedKey = null;
-  const content =
-    dismissedKey === null
-      ? (stripContent(phase) ??
-        // Only while nothing runs: a step under way says what it does.
-        (['idle', 'available', 'ready-to-install'].includes(phase.state)
-          ? scheduledContent()
-          : null))
+  const strip = dismissedKey === null ? stripContent(phase) : null;
+  // Only while nothing runs: a step under way says what it does.
+  const schedule =
+    dismissedKey === null &&
+    !strip &&
+    ['idle', 'available', 'ready-to-install'].includes(phase.state)
+      ? scheduledContent()
       : null;
+  const content = strip ?? schedule;
   el.title = content?.title ?? '';
   paintStrip(el, content?.children ?? null);
+  if (schedule)
+    scheduleTick ??= setInterval(() => showPhase(currentPhase), 60_000);
+  else if (scheduleTick) {
+    clearInterval(scheduleTick);
+    scheduleTick = null;
+  }
 }
 
 export function wireUpdateChip(): void {
