@@ -320,6 +320,12 @@ const REDACTIONS: [RegExp, string][] = [
     /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@)+/gi,
     '$1[redacted]@',
   ],
+  // A password too long for the bounds above: everything after the user,
+  // host included, goes rather than the secret staying.
+  [
+    /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:[^\s@]{257,}/gi,
+    '$1[redacted]',
+  ],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query
   // parameters (?token=x, &api_key=x — the ';' delimiter also covers
@@ -332,18 +338,22 @@ const REDACTIONS: [RegExp, string][] = [
   // `pwd` and `pass` count only as whole words (MYSQL_PWD, pass:), never
   // inside passenger or bypass; a quoted value may hold escaped quotes, sit
   // in a list (`"authorization":["Bearer x"]`) or be cut off by the end of
-  // the line (`"password":"hunter2`).
+  // the line (`"password":"hunter2`). A whole object or list under such a
+  // key goes (`"token": {"value": "x"}`), on one line and bounded; an
+  // unquoted value may hold braces (`Kx{9fQ2z`) but not open a JSON one.
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|[^\s'"{[]+|"[^"\n]*|'[^'\n]*)/gi,
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}|\[[^[\]\n]{0,512}\]|\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'{[])[^\s'"]+|"[^"\n]*|'[^'\n]*)/gi,
     '$1[redacted]',
   ],
   // A Cookie / Set-Cookie header is credentials from end to end: every
   // `name=value;` pair in it, not just the first the rule above took, so
   // all of it goes (after that rule, which would re-wrap a placeholder).
   [/(\b(?:set-)?cookie\s*[:=]\s*)[^\n]*/gi, '$1[redacted]'],
-  // CLI style: --api-key VALUE — flag and value as separate words.
+  // CLI style: --api-key VALUE — flag and value as separate words. A value
+  // an earlier rule already replaced (`[clave de Stripe]`) goes whole, not
+  // its first word.
   [
-    /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
+    /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?:(?:Bearer|Basic)\s+)?(?:\[[^\]\n]{0,64}\]|"[^"]*"|'[^']*'|[^\s'"]+)/gi,
     '$1$2[redacted]',
   ],
   // Bare `key value`, the shape of a credentials file or CLI output
