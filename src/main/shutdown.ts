@@ -184,14 +184,20 @@ export function createShutdownController(
 
   /** Written with the exit reason that decides whether the next launch may
    *  resume it. */
-  const flushResume = (tracker: ResumeTrackerLike, running: RunningSet) =>
-    tracker.flush(pendingExitReason, running.services, {
+  const flushResume = (
+    tracker: ResumeTrackerLike,
+    running: RunningSet,
+    reason: ResumeExitReason,
+  ) =>
+    tracker.flush(reason, running.services, {
       actions: running.actions,
       workflows: running.workflows,
     });
 
   async function performShutdownCleanup(): Promise<void> {
     try {
+      // One reason for every write of this cleanup, whatever arrives later.
+      const reason = pendingExitReason;
       deps.releaseConfigCloseGuard();
       try {
         deps.stopUpdates();
@@ -211,7 +217,7 @@ export function createShutdownController(
           deps.workflowRunner.cancelAll();
         } catch (_) {}
       }
-      if (tracker && running) flushResume(tracker, running);
+      if (tracker && running) flushResume(tracker, running, reason);
       // Every running service — commands, actions AND pre-scripts: stopAll
       // walks the manager's own state, not just the configured commands. Each
       // stop escalates to SIGKILL / taskkill /F after 5 s; the overall deadline
@@ -237,7 +243,7 @@ export function createShutdownController(
         if (running && tracker) {
           const survivors = new Set(stopped.failed);
           const gone = (id: string): boolean => !survivors.has(id);
-          tracker.flush(pendingExitReason, running.services.filter(gone), {
+          tracker.flush(reason, running.services.filter(gone), {
             actions: running.actions.filter(gone),
             workflows: running.workflows,
           });
@@ -318,7 +324,9 @@ export function createShutdownController(
       // the services come back, on every OS — if DevBar is launched again
       // within the resume window the user set (Ajustes › General › Inicio,
       // 10 minutes by default); later, they stay stopped.
-      if (pendingExitReason !== 'update') pendingExitReason = 'kill';
+      // Only before a cleanup began, and never over an update's reason.
+      if (phase === 'idle' && pendingExitReason !== 'update')
+        pendingExitReason = 'kill';
       if (!final) {
         scheduleQuitAfterCleanup();
         return;
@@ -335,7 +343,8 @@ export function createShutdownController(
       // only wait for it to be gone. Best effort: Windows may end DevBar
       // before every tree is gone.
       const tracker = deps.smokeMode ? null : deps.sessionResume();
-      if (phase === 'idle' && tracker) flushResume(tracker, resumableSet());
+      if (phase === 'idle' && tracker)
+        flushResume(tracker, resumableSet(), pendingExitReason);
       if (phase !== 'done') deps.processManager.forceKillAll();
       scheduleQuitAfterCleanup();
     },
@@ -364,8 +373,10 @@ export function createShutdownController(
         return;
       }
       // install-local / `kill` / Ctrl+C: the next launch may resume the
-      // services (reason recorded when the snapshot is flushed on cleanup).
-      pendingExitReason = 'kill';
+      // services (reason recorded when the snapshot is flushed on cleanup)
+      // — unless a cleanup already runs, or an update is the reason.
+      if (phase === 'idle' && pendingExitReason !== 'update')
+        pendingExitReason = 'kill';
       if (terminalSignals > 1) {
         // Second Ctrl+C / kill: the user wants out NOW.
         deps.processExit(0);

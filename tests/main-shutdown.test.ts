@@ -316,6 +316,36 @@ describe('src/main/shutdown.ts', () => {
     });
   });
 
+  describe('the exit reason', () => {
+    it('keeps the reason a cleanup began with, whatever arrives meanwhile', async () => {
+      const h = harness();
+      h.setStopAll({ ok: false, failed: ['cmd:g1:api'] });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      let release: () => void = () => undefined;
+      h.blockStopAll(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+      const cleaning = h.controller.cleanup(); // a deliberate quit
+      h.controller.onTerminalSignal(); // Ctrl+C in the terminal meanwhile
+      h.controller.onSessionEnd(); // and a logoff
+      release();
+      await cleaning;
+      // Both writes, the survivors' rewrite included, say «quit».
+      expect(h.flushes.map((f) => f.exit)).toEqual(['quit', 'quit']);
+      error.mockRestore();
+    });
+
+    it('never replaces an update with a kill', async () => {
+      const h = harness();
+      h.controller.markUpdateExit(true);
+      h.controller.onTerminalSignal();
+      await h.controller.cleanup();
+      expect(h.flushes[0]?.exit).toBe('update');
+    });
+  });
+
   describe('the stop deadline', () => {
     it('logs every survivor, resumable or not, when it goes by', async () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
