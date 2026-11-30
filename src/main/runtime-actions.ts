@@ -220,12 +220,18 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       const group = configStore.getGroup(groupId);
       if (!group) return { ok: false, error: 'Group not found' };
 
-      // Stop every running command in the group and await each exit, so the
-      // checkout never races a build watching the working tree.
-      const runningPids = (group.commands || [])
-        .map((c) => makeCommandId(group.id, c.id))
-        .filter(running);
-      await Promise.all(runningPids.map((pid) => processManager.stop(pid)));
+      // Stop every running command in the group — and wait for one already
+      // stopping — so the checkout never races a build watching the working
+      // tree. Only those the user left running come back after it.
+      const pids = (group.commands || []).map((c) =>
+        makeCommandId(group.id, c.id),
+      );
+      const runningPids = pids.filter(
+        (pid) => processManager.getState(pid).status === 'running',
+      );
+      await Promise.all(
+        pids.filter(running).map((pid) => processManager.stop(pid)),
+      );
 
       const result = await deps.gitManager.switchBranch(group.path, branch);
       if (!result.ok) {

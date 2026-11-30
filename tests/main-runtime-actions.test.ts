@@ -114,6 +114,25 @@ describe('src/main/runtime-actions.ts', () => {
     });
   });
 
+  describe('switchBranch', () => {
+    it('waits for a stopping command too, but brings back only the running ones', async () => {
+      const { runtime, calls, states } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      states.set('cmd:g1:api', makeState({ status: 'stopping' }));
+
+      await expect(runtime.switchBranch('g1', 'dev')).resolves.toEqual({
+        ok: true,
+      });
+
+      expect(calls).toEqual([
+        'stop:cmd:g1:web',
+        'stop:cmd:g1:api',
+        'start:cmd:g1:web',
+        'broadcast',
+      ]);
+    });
+  });
+
   describe('runWorkflow / stopWorkflow', () => {
     it('runs a workflow as a manual run and stops it', async () => {
       const { runtime, calls } = harness([guarded]);
