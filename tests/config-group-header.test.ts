@@ -142,6 +142,15 @@ describe('renderer/config/group-header.ts', () => {
       expect(pill().classList.contains('is-running')).toBe(true);
     });
 
+    it('reads «Deteniendo…» while what ran is on its way out', async () => {
+      const w = await open({ commands: [command('web')] });
+      await w.settle('getGroupStates', [
+        state('group-api', { commands: [['cmd-web', 'stopping']] }),
+      ]);
+      expect(pill().textContent).toBe('Deteniendo…');
+      expect(pill().classList.contains('is-running')).toBe(true);
+    });
+
     it('follows live updates even while the pane has unsaved edits', async () => {
       const w = await open();
       const name =

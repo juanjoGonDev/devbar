@@ -197,6 +197,8 @@ export function createGroupsTab(
 
   function actionChip(group: RemoteGroupView, action: RemoteActionView) {
     const running = action.status === 'running';
+    // Its run is still on its way out: nothing to run yet.
+    const stopping = action.status === 'stopping';
     const chip = button(
       'chip-button',
       `Ejecutar ${action.name}`,
@@ -210,9 +212,17 @@ export function createGroupsTab(
     );
     chip.append(
       running ? spinPhase(el('span', 'spinner is-small')) : glyph('play', 12),
-      el('span', '', running ? `${action.name} · en curso` : action.name),
+      el(
+        'span',
+        '',
+        running
+          ? `${action.name} · en curso`
+          : stopping
+            ? `${action.name} · deteniéndose`
+            : action.name,
+      ),
     );
-    chip.disabled = running || busy.has(action.processId);
+    chip.disabled = running || stopping || busy.has(action.processId);
     return chip;
   }
 

@@ -316,11 +316,15 @@ export function createSubLists(deps: SubListsDeps): SubLists {
     refreshRunning: (groupId, root) => {
       for (const row of root.querySelectorAll<HTMLElement>(
         '.sub-item-row[data-id]',
-      ))
-        row.classList.toggle(
-          'is-running',
-          deps.runtime.isRunning(groupId, row.dataset.id ?? ''),
-        );
+      )) {
+        const id = row.dataset.id ?? '';
+        row.classList.toggle('is-running', deps.runtime.isRunning(groupId, id));
+        const dot = row.querySelector<HTMLElement>('.sub-running-dot');
+        if (dot)
+          dot.title = deps.runtime.isStopping(groupId, id)
+            ? 'Deteniendo…'
+            : 'En marcha';
+      }
     },
   };
 }

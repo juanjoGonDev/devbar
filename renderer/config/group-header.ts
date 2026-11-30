@@ -89,11 +89,19 @@ export function buildGroupHeader(
 
   function refreshRuntime(): void {
     const running = deps.runtime.runningCount(group.id);
+    const stopping = deps.runtime.stoppingCount(group.id);
     status.replaceChildren();
     const dot = document.createElement('span');
     dot.className = 'detail-status-dot';
-    status.append(dot, running > 0 ? `${running} en marcha` : 'Parado');
-    status.classList.toggle('is-running', running > 0);
+    status.append(
+      dot,
+      running > 0
+        ? `${running} en marcha`
+        : stopping > 0
+          ? 'Deteniendo…'
+          : 'Parado',
+    );
+    status.classList.toggle('is-running', running + stopping > 0);
 
     const branch = deps.runtime.branch(group.id);
     pathLine.querySelector('.detail-branch')?.remove();

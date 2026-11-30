@@ -257,6 +257,18 @@ describe('renderer/remote/groups-tab.ts', () => {
       });
     });
 
+    it('holds an action chip whose run is still stopping', async () => {
+      const h = await startLinked();
+      const next = state();
+      const seed = next.groups[0]?.actions[0];
+      if (seed) Object.assign(seed, { status: 'stopping' });
+      h.source().emit('state', next);
+
+      const chip = buttonNamed('Ejecutar Seed de datos');
+      expect(chip.disabled).toBe(true);
+      expect(chip.textContent).toContain('Seed de datos · deteniéndose');
+    });
+
     it('asks before stopping everything', async () => {
       const h = await startLinked();
       h.refuseConfirm();
