@@ -14,7 +14,7 @@ import {
 } from './install-schedule.js';
 import type { ConfirmAnswer } from './confirm-queue.js';
 import { pruneStagedVersions } from './update-prune.js';
-import { downloadVerified } from './update-download.js';
+import { createStagingRetries, downloadVerified } from './update-download.js';
 import { installStagedUpdate } from './install-staged-update.js';
 import {
   applyAndReport,
@@ -141,8 +141,9 @@ export function createUpdater(injected: UpdaterDeps): Updater {
   // check was asked for: it gets the slot when the download ends.
   let pendingStage: { update: AvailableUpdate; manual: boolean } | null = null;
   // The automatic loop must not re-pull ~100 MB every 5 minutes after a
-  // failure; an explicit retry from the user clears the entry.
-  const stagingFailedVersions = new Set<string>();
+  // failure: a version waits for an explicit retry, or, when it is the one
+  // scheduled to install, for a growing wait between tries.
+  const failures = createStagingRetries();
   // Versions this Mac cannot launch, with the reason. Unlike a failed
   // download, retrying cannot help, and the assisted .dmg route never runs
   // the check: a retry must answer the reason instead of taking that route.
@@ -240,7 +241,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
         version,
         stagedVersion: stagedUpdate?.version ?? null,
         stagingVersion,
-        failedVersions: stagingFailedVersions,
+        failedVersions: failures,
       })
     )
       return null;
@@ -300,10 +301,11 @@ export function createUpdater(injected: UpdaterDeps): Updater {
       // A version scheduled to install keeps being staged at each check
       // until it works; a time chosen for one that never can is dropped,
       // and the banner says why.
-      if (permanent || !scheduled) stagingFailedVersions.add(version);
+      const first = failures.failed(version, permanent || !scheduled);
       if (permanent && scheduled) schedule.cancel();
-      // Not the once-per-launch notice: a failure is news even after it.
-      if (!deps.configFocused())
+      // Not the once-per-launch notice: a failure is news even after it —
+      // its first only: a scheduled version keeps retrying.
+      if (first && !deps.configFocused())
         deps.showBannerNotification(
           BANNER_TITLE,
           `No se pudo preparar v${version}: ${failure}`,
@@ -346,7 +348,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
         current,
         deps.stageableAsset(update, target)
           ? () => {
-              stagingFailedVersions.delete(update.version); // a retry
+              failures.delete(update.version); // a retry
               return stageUpdate(update);
             }
           : null,

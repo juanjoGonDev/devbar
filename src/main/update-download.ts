@@ -92,3 +92,37 @@ export async function downloadVerified(
     return { ok: false, step: 'verify', reason };
   }
 }
+
+/** How long a scheduled version waits after each failed staging: 5, 15,
+ *  30, then every 60 minutes. */
+const STAGING_RETRY_MS = [5, 15, 30, 60].map((minutes) => minutes * 60_000);
+
+/**
+ * The failed stagings of each version this launch. One no retry can help,
+ * or not scheduled to install, waits for an explicit retry (`delete`); a
+ * scheduled one tries again after a growing wait. `failed` tells whether a
+ * failure is the version's first: the one a banner announces.
+ */
+export function createStagingRetries(now = (): number => Date.now()) {
+  const failures = new Map<string, { count: number; retryAt: number }>();
+  return {
+    /** `version` may not stage now. */
+    has: (version: string): boolean =>
+      now() < (failures.get(version)?.retryAt ?? -Infinity),
+    failed(version: string, forGood: boolean): boolean {
+      const count = (failures.get(version)?.count ?? 0) + 1;
+      const wait =
+        STAGING_RETRY_MS[Math.min(count, STAGING_RETRY_MS.length) - 1] ?? 0;
+      failures.set(version, {
+        count,
+        retryAt: forGood ? Infinity : now() + wait,
+      });
+      return count === 1;
+    },
+    /** An explicit retry: it may stage at once. */
+    delete: (version: string): void => {
+      const failure = failures.get(version);
+      if (failure) failure.retryAt = -Infinity;
+    },
+  };
+}

@@ -296,24 +296,43 @@ describe('src/main/updater.ts — install modal', () => {
     expect(h.scheduled()).toBeNull();
   });
 
-  it('keeps the schedule through a failed download, and stages it again at the next check', async () => {
+  it('keeps the schedule through failed downloads, retrying after a growing wait and announcing the first only', async () => {
     let downloads = 0;
     const h = harness({
       downloadFile: (_url, dest) => {
         downloads += 1;
-        return downloads === 1
+        return downloads <= 2
           ? Promise.reject(new Error('ECONNRESET'))
           : Promise.resolve(dest);
       },
     });
-    const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    let clock = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const at = new Date(clock + 24 * 60 * 60 * 1000).toISOString();
     h.setScheduled({ version: '1.3.0', at, resume: true });
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.banners).toHaveLength(1));
     expect(h.scheduled()).toMatchObject({ version: '1.3.0', at });
+    // The next check, a minute later, waits.
+    clock += 60_000;
+    await h.updater.runUpdateCheck();
+    expect(downloads).toBe(1);
+    // Five minutes after the failure it tries again, and fails quietly.
+    clock += 4 * 60_000;
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(downloads).toBe(2));
+    // The next wait is longer: fifteen minutes.
+    clock += 10 * 60_000;
+    await h.updater.runUpdateCheck();
+    expect(downloads).toBe(2);
+    clock += 5 * 60_000;
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.updater.canInstallStaged()).toBe(true));
-    expect(downloads).toBe(2);
+    expect(downloads).toBe(3);
+    expect(
+      h.banners.filter((b) => b.includes('No se pudo preparar')),
+    ).toHaveLength(1);
+    vi.restoreAllMocks();
   });
 
   it('forgets a schedule once the install modal installs that update', async () => {

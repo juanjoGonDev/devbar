@@ -45,7 +45,8 @@ export function shouldStageUpdate(input: {
   version: string;
   stagedVersion: string | null;
   stagingVersion: string | null;
-  failedVersions: ReadonlySet<string>;
+  /** Versions that may not stage now (`has`): failed, or waiting to retry. */
+  failedVersions: { has: (version: string) => boolean };
 }): boolean {
   if (input.stagedVersion === input.version) return false;
   // One download at a time: a second one would prune the first's copy.
