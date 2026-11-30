@@ -5296,7 +5296,7 @@ body.prescript-confirm {
   flex-basis: 100%;
 }
 .prescript-confirm .pc-later {
-  background: var(--accent);
+  background: var(--accent-strong);
   color: #fff;
 }
 .prescript-confirm .pc-btn[hidden],
