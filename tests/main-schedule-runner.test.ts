@@ -387,14 +387,27 @@ describe('src/main/schedule-runner.ts', () => {
   });
 
   describe('startScheduleLoop', () => {
-    it('aligns the first tick to the next wall-clock minute, then ticks every 60s', () => {
+    it('checks a second after boot, aligns the next tick to the wall-clock minute, then ticks every 60s', () => {
       const h = harness();
       h.runner.startScheduleLoop();
-      expect(h.timers[0]?.ms).toBe(60000 - (1_000_000_000_000 % 60000));
-      h.timers[0]?.fn();
-      expect(h.timers[1]).toMatchObject({ ms: 60000, repeating: true });
+      expect(h.timers[0]).toMatchObject({ ms: 1000, repeating: false });
+      expect(h.timers[1]?.ms).toBe(60000 - (1_000_000_000_000 % 60000));
       h.timers[1]?.fn();
+      expect(h.timers[2]).toMatchObject({ ms: 60000, repeating: true });
+      h.timers[2]?.fn();
       expect(h.broadcast).not.toHaveBeenCalled();
+    });
+
+    it('starts nothing once stopped for the quit', async () => {
+      const group = makeGroup({
+        commands: [makeCommand({ id: 'web', schedule: EVERY_DAY })],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('cmd:g1:web', BEFORE);
+      h.runner.stopScheduleLoop();
+      await h.runner.checkSchedules(AT);
+      expect(h.started).toEqual([]);
+      expect(h.lastRuns.get('cmd:g1:web')).toBe(BEFORE);
     });
   });
 

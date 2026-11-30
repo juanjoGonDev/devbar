@@ -72,6 +72,8 @@ export interface ShutdownDeps {
   remoteServer: { close(): void };
   workflowRunner: { anyRunning(): boolean; cancelAll(): unknown };
   processManager: {
+    /** The cleanup began: start() refuses from now on. */
+    shutdown(): void;
     stopAll(): Promise<{ ok: boolean; failed: string[] }>;
     /** Everything still running, whether it may be resumed or not. */
     runningIds(): string[];
@@ -90,6 +92,8 @@ export interface ShutdownDeps {
   stopUpdates: () => void;
   /** Nor a report gh is still creating (it ends, its temp dir goes). */
   abortReport: () => void;
+  /** Nor a schedule: it would start what the cleanup is stopping. */
+  stopSchedules: () => void;
   appQuit: () => void;
   /** `process.exit` unless a test swaps it. */
   processExit?: (code: number) => void;
@@ -210,6 +214,9 @@ export function createShutdownController(
     try {
       // One reason for every write of this cleanup, whatever arrives later.
       const reason = pendingExitReason;
+      // Nothing new starts behind the stopAll below.
+      deps.processManager.shutdown();
+      deps.stopSchedules();
       deps.releaseConfigCloseGuard();
       try {
         deps.stopUpdates();

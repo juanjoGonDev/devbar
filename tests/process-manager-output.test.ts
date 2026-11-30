@@ -584,6 +584,16 @@ describe('src/process-manager.ts — service output and exit', () => {
       expect(mocks.children).toHaveLength(0);
     });
 
+    it('starts nothing once the quit cleanup began', () => {
+      const pm = manager();
+      pm.shutdown();
+      expect(pm.start(CMD_ID)).toEqual({
+        ok: false,
+        error: 'DevBar se está cerrando',
+      });
+      expect(mocks.children).toHaveLength(0);
+    });
+
     it('does not launch a second child for an already-running entry', () => {
       const pm = manager();
       pm.start(CMD_ID);

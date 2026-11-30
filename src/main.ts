@@ -309,6 +309,7 @@ const shutdown = createShutdownController({
   releaseConfigCloseGuard: appWindows.releaseConfigCloseGuard,
   stopUpdates: () => updater.stop(),
   abortReport: () => host.abortReport(),
+  stopSchedules: () => schedules.stopScheduleLoop(),
   appQuit: () => app.quit(),
 });
 
@@ -392,7 +393,6 @@ function registerIpc(): void {
 function scheduleBootWork(): void {
   void Promise.all([remote.startIfEnabled(), mcp.startIfEnabled()]);
   setTimeout(() => void startup.autoStartAllMarkedCommands(), 300);
-  setTimeout(() => void schedules.checkSchedules(new Date()), 1000);
   schedules.startScheduleLoop();
   powerMonitor.on('resume', () => void schedules.checkSchedules(new Date()));
   void updater.runUpdateCheck();

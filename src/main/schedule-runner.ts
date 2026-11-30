@@ -75,7 +75,10 @@ export interface ScheduleRunner {
     startFn: () => Promise<boolean>,
   ) => Promise<boolean>;
   checkSchedules: (now: Date) => Promise<void>;
+  /** A first check a second after boot, then one every wall-clock minute. */
   startScheduleLoop: () => void;
+  /** DevBar is quitting: no check starts anything from now on. */
+  stopScheduleLoop: () => void;
   /** True exactly once per scheduled action start, on its `action:done`. */
   claimScheduledAction: (processId: string) => boolean;
 }
@@ -92,6 +95,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
   // watching).
   const scheduledActionPids = new Set<string>();
   let schedulesInFlight = false;
+  let stopped = false;
 
   /**
    * Evaluate one schedulable target (command or action) at `now`. Seeds
@@ -233,7 +237,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
   // modal, so a tick/resume mid-run must not re-evaluate the still-due target
   // and queue another modal (or double-start it). One run at a time.
   async function checkSchedules(at: Date): Promise<void> {
-    if (schedulesInFlight) return;
+    if (schedulesInFlight || stopped) return;
     schedulesInFlight = true;
     try {
       await runSchedulesOnce(at);
@@ -253,11 +257,16 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
      * :00 second, then tick every 60s from there.
      */
     startScheduleLoop(): void {
+      setTimer(() => void checkSchedules(new Date()), 1000);
       const msToNextMinute = 60000 - (now() % 60000);
       setTimer(() => {
         void checkSchedules(new Date());
         setRepeatingTimer(() => void checkSchedules(new Date()), 60 * 1000);
       }, msToNextMinute);
+    },
+
+    stopScheduleLoop(): void {
+      stopped = true;
     },
 
     claimScheduledAction(processId: string): boolean {

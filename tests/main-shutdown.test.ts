@@ -28,6 +28,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
       cancelAll: () => calls.push('cancel'),
     },
     processManager: {
+      shutdown: () => calls.push('pmShutdown'),
       endsWithDevBar: () => false,
       runningIds: () => [],
       stopAll: async () => {
@@ -55,6 +56,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
     releaseConfigCloseGuard: () => calls.push('releaseGuard'),
     stopUpdates: () => calls.push('stopUpdates'),
     abortReport: () => calls.push('abortReport'),
+    stopSchedules: () => calls.push('stopSchedules'),
     appQuit: () => calls.push('quit'),
     processExit: (code) => calls.push(`exit:${code}`),
     setTimer: (fn) => {
@@ -99,7 +101,9 @@ describe('src/main/shutdown.ts', () => {
     it('drops the config close veto and stops the watchers before stopping services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 4)).toEqual([
+      expect(h.calls.slice(0, 6)).toEqual([
+        'pmShutdown',
+        'stopSchedules',
         'releaseGuard',
         'stopUpdates',
         'abortReport',
@@ -111,7 +115,7 @@ describe('src/main/shutdown.ts', () => {
     it('stops the remote-control server with the watchers, before the services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 5)).toEqual([
+      expect(h.calls.slice(2, 7)).toEqual([
         'releaseGuard',
         'stopUpdates',
         'abortReport',
@@ -240,6 +244,7 @@ describe('src/main/shutdown.ts', () => {
     it('still finishes when stopAll blows up', async () => {
       const h = harness({
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
@@ -287,6 +292,7 @@ describe('src/main/shutdown.ts', () => {
       const h = harness({
         stopUpdates: () => order.push('stopUpdates'),
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
@@ -308,6 +314,7 @@ describe('src/main/shutdown.ts', () => {
           throw new Error('timer gone');
         },
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
@@ -363,6 +370,7 @@ describe('src/main/shutdown.ts', () => {
           // A confirm-gated service and a pre-script are not resumable, but
           // they still run.
           runningIds: () => ['cmd:g1:gated', 'pre:g1:migrate'],
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           forceKillAll: () => undefined,
           stopAll: () => new Promise(() => undefined),
@@ -387,6 +395,7 @@ describe('src/main/shutdown.ts', () => {
           workflows: [],
         }),
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => (stopping ? ['cmd:g1:api'] : []),
           forceKillAll: () => undefined,
@@ -422,6 +431,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
@@ -461,6 +471,7 @@ describe('src/main/shutdown.ts', () => {
           snapshot: () => true,
         }),
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => [],
           stopAll: () => {
@@ -577,6 +588,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => h.calls.push('forceKillAll'),
@@ -700,6 +712,7 @@ describe('src/main/shutdown.ts', () => {
       const error = vi.spyOn(console, 'error').mockImplementation(() => {});
       const h = harness({
         processManager: {
+          shutdown: () => undefined,
           endsWithDevBar: (id) => id === 'cmd:g1:web',
           runningIds: () => [],
           forceKillAll: () => undefined,

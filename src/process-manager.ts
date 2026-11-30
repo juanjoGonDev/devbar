@@ -61,6 +61,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   private readonly stops = new WeakMap<object, Promise<StopResult>>();
   /** Port detection mutes its own probe's echo here (src/ports/probe-noise). */
   readonly probeNoise = createProbeNoise();
+  /** The quit's cleanup began: nothing new may start behind its stopAll. */
+  private closing = false;
+  shutdown(): void {
+    this.closing = true;
+  }
   constructor(private readonly configStore: ConfigStoreLike) {
     super();
   }
@@ -237,6 +242,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     );
   }
   start(processId: string): { ok: boolean; error?: string | undefined } {
+    if (this.closing) return { ok: false, error: 'DevBar se está cerrando' };
     const resolved = this.resolveTarget(processId);
     if (!resolved) return { ok: false, error: 'Process not found' };
     const { group, target, kind } = resolved,
