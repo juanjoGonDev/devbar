@@ -13,7 +13,7 @@ import {
   resolveSpawnEnv,
   serviceSpawnOptions,
 } from './process/spawn.js';
-import { stopTree, type StopResult } from './process/stop-tree.js';
+import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
 import { ServiceJobs } from './process/service-jobs.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
@@ -462,10 +462,13 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Left by its root's exit: settles it as stopped (an action as done).
     const end = this.jobs.takeEnding(child);
     const ours = this.states.get(id)?.child === child;
-    if (result.ok && end) end();
-    else if (result.ok) {
-      this.jobs.close(child); // the job emptied before the exit was told
-      if (ours) this.setState(id, { status: 'stopped', child: null });
+    if (result.ok) {
+      // Its exit still to be told settles it from the exit handler.
+      if (end) end();
+      else if (rootExited(child)) {
+        this.jobs.close(child); // its root exited before this stop began
+        if (ours) this.setState(id, { status: 'stopped', child: null });
+      }
     } else if (ours && end) {
       // Its root is gone but something of it is not: never `running` again
       // (a later stop reaches the job only); stopped once the job drains.

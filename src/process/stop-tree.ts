@@ -21,6 +21,12 @@ export interface StopResult {
 /** How often a stop checks whether its service's job has emptied. */
 const JOB_POLL_MS = 200;
 
+/** The root has exited, as node already told (its exit event delivered). */
+export const rootExited = (child: {
+  exitCode: number | null;
+  signalCode: NodeJS.Signals | null;
+}): boolean => child.exitCode != null || child.signalCode != null;
+
 /**
  * Stops `child`'s service. It is gone once its job is EMPTY — every process
  * it started, a root that exited early included — or, without a job, once
@@ -59,11 +65,13 @@ export function stopTree(
     );
     if (job)
       timers.push(
+        // Only once its root's exit was told too: the exit handler must run
+        // first, or what it reports (an action's `done`) would be lost.
         setInterval(() => {
-          if (job.empty() === true) finish({ ok: true });
+          if (rootExited(child) && job.empty() === true) finish({ ok: true });
         }, JOB_POLL_MS),
       );
-    if (child.exitCode != null || child.signalCode != null) {
+    if (rootExited(child)) {
       // The root is gone, and its pid may be another process's by now:
       // only the job can still be reached, and nothing in it is asked.
       if (!job) finish({ ok: true });

@@ -86,6 +86,7 @@ vi.mock('../src/process/spawn.js', async (importActual) => ({
 }));
 
 const { ProcessManager } = await import('../src/process-manager.js');
+const { runOne } = await import('../src/pre-script/run-one.js');
 
 const GROUP: Group = normalizeGroup({
   id: 'g1',
@@ -94,7 +95,7 @@ const GROUP: Group = normalizeGroup({
   env: [],
   commands: [{ id: 'c1', name: 'Dev', command: 'true', env: [] }],
   actions: [{ id: 'a1', name: 'Build', command: 'true', env: [] }],
-  preSteps: [],
+  preScripts: [{ id: 's1', name: 'Migrar', command: 'true', timeoutMs: 1_000 }],
 });
 const CMD = makeCommandId('g1', 'c1');
 const ACT = makeActionId('g1', 'a1');
@@ -147,6 +148,56 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     rootExits(mocks.children[1], 0);
     expect(done).toEqual([ACT, ACT]);
     expect(pm.getState(ACT).status).toBe('done');
+  });
+
+  it('still reports an action done when its job empties before its exit is told', async () => {
+    mocks.rootObeys = false;
+    const pm = manager();
+    const done: string[] = [];
+    pm.on('action:done', ({ processId }) => done.push(processId));
+    pm.start(ACT);
+    const stopped = pm.stop(ACT);
+    if (mocks.job) mocks.job.empty = true; // Windows emptied the job…
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pm.getState(ACT).status).toBe('stopping');
+    rootExits(mocks.children[0], 1); // …and node tells the exit afterwards
+    await expect(stopped).resolves.toEqual({ ok: true });
+    expect(pm.getState(ACT).status).toBe('done');
+    expect(done).toEqual([ACT]);
+  });
+
+  it('ends a pre-script stopped by its timeout', async () => {
+    mocks.rootObeys = false;
+    const pm = manager();
+    const ran = runOne(
+      { groupId: 'g1', scriptId: 's1' },
+      {
+        runId: 1,
+        aggregatorId: 'pre:agg',
+        cancelled: false,
+        childPids: new Set(),
+        doneScripts: 0,
+        totalScripts: 1,
+        status: 'running',
+        _timedOutScripts: new Set(),
+      },
+      {
+        processManager: pm,
+        configStore: {
+          getGroup: () => GROUP,
+          getPipeline: () => ({ blocks: [], edges: [] }),
+        },
+        pushAggregatorLog: () => undefined,
+        pushScriptLog: () => undefined,
+        confirmScript: undefined,
+      },
+    );
+    await vi.advanceTimersByTimeAsync(1_000); // timed out: stopped
+    if (mocks.job) mocks.job.empty = true;
+    await vi.advanceTimersByTimeAsync(400);
+    rootExits(mocks.children[0], 1);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(ran).resolves.toMatchObject({ ok: false, code: 1 });
   });
 
   it('never makes a dead root «running» again when its stop gives up', async () => {

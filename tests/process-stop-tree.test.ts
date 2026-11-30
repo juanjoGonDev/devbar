@@ -28,13 +28,33 @@ vi.mock('../src/process/spawn.js', async (importActual) => ({
 
 const { stopTree } = await import('../src/process/stop-tree.js');
 
+type FakeRoot = EventEmitter & {
+  pid: number;
+  exitCode: number | null;
+  signalCode: string | null;
+};
+
 function fakeChild(): ChildProcessWithoutNullStreams {
-  const child = new EventEmitter() as EventEmitter & { pid: number };
+  const child = new EventEmitter() as FakeRoot;
   child.pid = 4242;
+  child.exitCode = null;
+  child.signalCode = null;
   return child as unknown as ChildProcessWithoutNullStreams;
 }
 
-function fakeJob(): WindowsJob & {
+/** The root exits, the way node reports it: codes set, then the event. */
+function rootExits(
+  child: ChildProcessWithoutNullStreams,
+  code: number | null,
+  signal: string | null = null,
+): void {
+  const root = child as unknown as FakeRoot;
+  root.exitCode = code;
+  root.signalCode = signal;
+  root.emit('exit', code, signal);
+}
+
+function fakeJob(root?: ChildProcessWithoutNullStreams): WindowsJob & {
   state: { empty: boolean | null; terminated: number };
 } {
   const state = { empty: false as boolean | null, terminated: 0 };
@@ -43,7 +63,8 @@ function fakeJob(): WindowsJob & {
     empty: () => state.empty,
     terminate: () => {
       state.terminated += 1;
-      state.empty = true; // every process of it ends at once
+      state.empty = true; // every process of it ends at once, root included
+      if (root) rootExits(root, 1);
     },
     close: () => undefined,
   };
@@ -74,7 +95,7 @@ describe('src/process/stop-tree.ts', () => {
     const stopping = stopTree(child, job);
     expect(mocks.signals).toEqual(['SIGTERM']);
     await vi.advanceTimersByTimeAsync(1_000);
-    child.emit('exit', 0, null); // the root went; a child of it did not
+    rootExits(child, 0); // the root went; a child of it did not
     expect(await settled(stopping)).toBe(false);
     job.state.empty = true; // that child finished too
     await vi.advanceTimersByTimeAsync(200);
@@ -83,9 +104,21 @@ describe('src/process/stop-tree.ts', () => {
     expect(mocks.released).toEqual([4242]);
   });
 
-  it('terminates the whole job at the grace, never walking a tree', async () => {
+  it('waits for the root’s exit to be told even when the job emptied first', async () => {
+    const child = fakeChild();
     const job = fakeJob();
-    const stopping = stopTree(fakeChild(), job);
+    const stopping = stopTree(child, job);
+    job.state.empty = true; // Windows emptied the job; node has not told yet
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await settled(stopping)).toBe(false);
+    rootExits(child, 1);
+    await expect(stopping).resolves.toEqual({ ok: true });
+  });
+
+  it('terminates the whole job at the grace, never walking a tree', async () => {
+    const child = fakeChild();
+    const job = fakeJob(child);
+    const stopping = stopTree(child, job);
     await vi.advanceTimersByTimeAsync(4_999);
     expect(job.state.terminated).toBe(0);
     await vi.advanceTimersByTimeAsync(1);
@@ -111,7 +144,7 @@ describe('src/process/stop-tree.ts', () => {
     const stopping = stopTree(child, null);
     await vi.advanceTimersByTimeAsync(5_000);
     expect(mocks.signals).toEqual(['SIGTERM', 'SIGKILL']);
-    child.emit('exit', null, 'SIGKILL');
+    rootExits(child, null, 'SIGKILL');
     await expect(stopping).resolves.toEqual({ ok: true });
   });
 
@@ -120,7 +153,7 @@ describe('src/process/stop-tree.ts', () => {
     const job = fakeJob();
     job.state.empty = null;
     const stopping = stopTree(child, job);
-    child.emit('exit', 0, null);
+    rootExits(child, 0);
     await expect(stopping).resolves.toEqual({ ok: true });
   });
 
