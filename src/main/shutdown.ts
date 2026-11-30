@@ -326,14 +326,15 @@ export function createShutdownController(
     },
 
     onSessionEnd(final = false): void {
-      // Sent to every window, and macOS also quits the app on its own: the
-      // shared follow-up makes all of them one cleanup and one quit.
+      // Windows sends it to every window: the shared follow-up makes all of
+      // them one cleanup and one quit.
       if (!deps.isPrimary) {
         deps.appQuit();
         return;
       }
       // A shutdown, reboot or logoff is not a deliberate «stop everything»:
-      // the services come back, on every OS — if DevBar is launched again
+      // the services come back on Windows and Linux (macOS never gets here:
+      // see routeExits, it quits like «Salir») — if DevBar is launched again
       // within the resume window the user set (Ajustes › General › Inicio,
       // 10 minutes by default); later, they stay stopped.
       // Only before a cleanup began, and never over an update's reason.

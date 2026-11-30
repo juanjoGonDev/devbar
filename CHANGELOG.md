@@ -24,9 +24,10 @@ Todas las novedades relevantes de DevBar. El formato sigue
   General › Inicio, «Volver a iniciar lo que estaba en marcha» fija cuánto
   puede tardar DevBar en abrirse tras apagar el equipo, cerrar sesión o un
   cierre inesperado para recuperar tus servicios: «Nunca», si vuelves a
-  abrirlo en 10 minutos (como hasta ahora) a 24 horas, o «Siempre». Tras una
-  actualización manda la casilla del aviso de instalación, y siempre hay al
-  menos 30 minutos.
+  abrirlo en 10 minutos (como hasta ahora) a 24 horas, o «Siempre». En macOS
+  solo cuenta el cierre inesperado: apagar o cerrar sesión cierra DevBar como
+  «Salir». Tras una actualización manda la casilla del aviso de instalación,
+  y siempre hay al menos 30 minutos.
 - **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
   GitHub instalada y con sesión iniciada, «Reportar un fallo» te muestra
   antes el texto del informe que se publicará (puedes editarlo; al publicar

@@ -625,6 +625,27 @@ describe('renderer/config/settings-pane.ts', () => {
       expect(notifSettingsLabel()).toBe('Abrir ajustes');
     });
 
+    it('says that on macOS only an unexpected close brings the services back', async () => {
+      win = await openConfigWindow('darwin');
+      expect(hintText('resume-window-hint')).toContain(
+        'Solo tras un cierre inesperado',
+      );
+      expect(hintText('resume-window-hint')).toContain(
+        'cierra DevBar como «Salir»',
+      );
+    });
+
+    it('keeps the shutdown and logout in the resume hint on Windows and Linux', async () => {
+      for (const platform of ['win32', 'linux'] as const) {
+        win = await openConfigWindow(platform);
+        expect(hintText('resume-window-hint')).toContain(
+          'Tras apagar el equipo, cerrar sesión o un cierre',
+        );
+        win.close();
+        win = null;
+      }
+    });
+
     it('names the Windows Run key and Settings app', async () => {
       win = await openConfigWindow('win32');
       expect(hintText('autostart-hint')).toContain('clave Run');
