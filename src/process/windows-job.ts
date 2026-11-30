@@ -32,10 +32,14 @@ const PROCESS_SET_QUOTA = 0x0100;
 /** JOBOBJECTINFOCLASS JobObjectBasicAccountingInformation. */
 const BASIC_ACCOUNTING = 1;
 
+/** The part of koffi this module uses (a fake in tests). */
+export type Koffi = Pick<typeof import('koffi'), 'load' | 'struct' | 'sizeof'>;
+
+const requireKoffi = (): Koffi =>
+  createRequire(import.meta.url)('koffi') as Koffi;
+
 /** kernel32's job API through koffi. Throws when koffi cannot load. */
-function kernel32Jobs(): JobFactory {
-  const require = createRequire(import.meta.url);
-  const koffi = require('koffi') as typeof import('koffi');
+export function kernel32Jobs(koffi: Koffi = requireKoffi()): JobFactory {
   const kernel32 = koffi.load('kernel32.dll');
   const accounting = koffi.struct('JOBOBJECT_BASIC_ACCOUNTING_INFORMATION', {
     TotalUserTime: 'int64',

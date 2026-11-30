@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Koffi } from '../src/process/windows-job.js';
 
 /**
  * Job objects come from koffi, loaded only on Windows and only once: a
@@ -11,7 +12,143 @@ async function load(platform: NodeJS.Platform) {
   return import('../src/process/windows-job.js');
 }
 
+/** What the fake kernel32 answers, and what it was asked. */
+interface Kernel32 {
+  job: object | null;
+  process: object | null;
+  assigned: number;
+  /** Active processes the query reports; null makes the query fail. */
+  active: number | null;
+  calls: string[];
+}
+
+/** A koffi whose kernel32 is `k`: the binding runs, on every OS. */
+function fakeKoffi(k: Kernel32): Koffi {
+  const name = (handle: unknown): string =>
+    handle === k.process ? 'process' : 'job';
+  const fns: Record<string, (...args: never[]) => unknown> = {
+    CreateJobObjectW: () => k.job,
+    OpenProcess: (access: number, inherit: number, pid: number) => {
+      k.calls.push(`open:${String(access)}:${String(inherit)}:${String(pid)}`);
+      return k.process;
+    },
+    AssignProcessToJobObject: () => k.assigned,
+    QueryInformationJobObject: (
+      _job: unknown,
+      infoClass: number,
+      info: { ActiveProcesses?: number },
+      size: number,
+    ) => {
+      k.calls.push(`query:${String(infoClass)}:${String(size)}`);
+      if (k.active === null) return 0;
+      info.ActiveProcesses = k.active;
+      return 1;
+    },
+    TerminateJobObject: (_job: unknown, code: number) => {
+      k.calls.push(`terminate:${String(code)}`);
+      return 1;
+    },
+    CloseHandle: (handle: unknown) => {
+      k.calls.push(`close:${name(handle)}`);
+      return 1;
+    },
+  };
+  return {
+    load: (library: string) => {
+      k.calls.push(`load:${library}`);
+      return {
+        func: (definition: string) => {
+          const fn = fns[/(\w+)\(/.exec(definition)?.[1] ?? ''];
+          if (!fn) throw new Error(`unexpected ${definition}`);
+          return fn;
+        },
+      };
+    },
+    struct: (structName: string, fields: Record<string, string>) => {
+      k.calls.push(`struct:${structName}:${Object.keys(fields).join(',')}`);
+      return {};
+    },
+    sizeof: () => 48,
+  } as unknown as Koffi;
+}
+
+function kernel32(overrides: Partial<Kernel32> = {}): Kernel32 {
+  return {
+    job: { handle: 'job' },
+    process: { handle: 'process' },
+    assigned: 1,
+    active: 2,
+    calls: [],
+    ...overrides,
+  };
+}
+
 describe('src/process/windows-job.ts', () => {
+  describe('kernel32Jobs', () => {
+    async function jobsFor(k: Kernel32) {
+      const { kernel32Jobs } = await load('win32');
+      return kernel32Jobs(fakeKoffi(k));
+    }
+
+    it('puts the root in a new job, with only the rights the job needs', async () => {
+      const k = kernel32();
+      const job = (await jobsFor(k))(4242);
+      expect(job).not.toBeNull();
+      expect(k.calls).toEqual([
+        'load:kernel32.dll',
+        expect.stringContaining('ActiveProcesses'),
+        // PROCESS_TERMINATE | PROCESS_SET_QUOTA, not inherited.
+        'open:257:0:4242',
+        'close:process',
+      ]);
+    });
+
+    it('reads how many processes the job still holds', async () => {
+      const k = kernel32();
+      const job = (await jobsFor(k))(4242);
+      k.calls.length = 0;
+      expect(job?.empty()).toBe(false);
+      k.active = 0;
+      expect(job?.empty()).toBe(true);
+      // JobObjectBasicAccountingInformation, into a struct of its size.
+      expect(k.calls).toEqual(['query:1:48', 'query:1:48']);
+      k.active = null;
+      expect(job?.empty()).toBeNull(); // unreadable: unknown, not empty
+    });
+
+    it('terminates the job, and lets go of it once', async () => {
+      const k = kernel32();
+      const job = (await jobsFor(k))(4242);
+      k.calls.length = 0;
+      job?.terminate();
+      job?.close();
+      job?.close();
+      expect(k.calls).toEqual(['terminate:1', 'close:job']);
+      // A job let go of says nothing and ends nothing.
+      expect(job?.empty()).toBeNull();
+      job?.terminate();
+      expect(k.calls).toEqual(['terminate:1', 'close:job']);
+    });
+
+    it('gives no job when one cannot be created', async () => {
+      const k = kernel32({ job: null });
+      expect((await jobsFor(k))(4242)).toBeNull();
+      expect(k.calls.filter((c) => c.startsWith('open'))).toEqual([]);
+    });
+
+    it('lets go of the job when the root cannot be opened', async () => {
+      const k = kernel32({ process: null });
+      expect((await jobsFor(k))(4242)).toBeNull();
+      expect(k.calls.at(-1)).toBe('close:job');
+    });
+
+    it('lets go of both handles when the root cannot join the job', async () => {
+      const k = kernel32({ assigned: 0 });
+      expect((await jobsFor(k))(4242)).toBeNull();
+      expect(k.calls.slice(-2)).toEqual(['close:process', 'close:job']);
+    });
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });
