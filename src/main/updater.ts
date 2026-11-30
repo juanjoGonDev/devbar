@@ -161,20 +161,15 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     changed: () => broadcastStatus(),
   });
 
-  function status(): UpdateStatus {
-    return {
-      available: availableUpdate,
-      staged: stagedUpdate,
-      lastCheckAt: lastUpdateCheckAt,
-      currentVersion: deps.appVersion(),
-      phase: phase.get(),
-      scheduledInstall: schedule.current(),
-    };
-  }
-
-  function broadcastStatus(): void {
-    deps.send('updates:status', status());
-  }
+  const status = (): UpdateStatus => ({
+    available: availableUpdate,
+    staged: stagedUpdate,
+    lastCheckAt: lastUpdateCheckAt,
+    currentVersion: deps.appVersion(),
+    phase: phase.get(),
+    scheduledInstall: schedule.current(),
+  });
+  const broadcastStatus = (): void => deps.send('updates:status', status());
 
   /** Non-insistent notice for the manual (assisted) route. */
   const notifyUpdateAvailable = createAvailableNotifier(deps, BANNER_TITLE);
@@ -296,9 +291,17 @@ export function createUpdater(injected: UpdaterDeps): Updater {
     }
     if (failure === null && stagedUpdate) announceStaged(stagedUpdate);
     if (failure !== null) {
-      stagingFailedVersions.add(version);
-      // A time chosen for it can no longer be kept; the banner says why.
-      if (schedule.current()?.version === version) schedule.cancel();
+      // Retrying cannot help a copy that failed its check, or a system it
+      // does not support; a broken download may well work next time.
+      const permanent =
+        phase.get().state === 'verify-failed' ||
+        unsupportedVersions.has(version);
+      const scheduled = schedule.current()?.version === version;
+      // A version scheduled to install keeps being staged at each check
+      // until it works; a time chosen for one that never can is dropped,
+      // and the banner says why.
+      if (permanent || !scheduled) stagingFailedVersions.add(version);
+      if (permanent && scheduled) schedule.cancel();
       // Not the once-per-launch notice: a failure is news even after it.
       if (!deps.configFocused())
         deps.showBannerNotification(

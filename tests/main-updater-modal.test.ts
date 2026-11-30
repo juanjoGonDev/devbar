@@ -284,10 +284,8 @@ describe('src/main/updater.ts — install modal', () => {
     log.mockRestore();
   });
 
-  it('drops the schedule of a version that fails to stage, keeping the failure banner', async () => {
-    const h = harness({
-      downloadFile: () => Promise.reject(new Error('ECONNRESET')),
-    });
+  it('drops the schedule of a version whose copy fails its check, keeping the failure banner', async () => {
+    const h = harness({ verifySha256: () => Promise.resolve(false) });
     h.setScheduled({
       version: '1.3.0',
       at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
@@ -296,6 +294,26 @@ describe('src/main/updater.ts — install modal', () => {
     await h.updater.runUpdateCheck();
     await vi.waitFor(() => expect(h.banners).toHaveLength(1));
     expect(h.scheduled()).toBeNull();
+  });
+
+  it('keeps the schedule through a failed download, and stages it again at the next check', async () => {
+    let downloads = 0;
+    const h = harness({
+      downloadFile: (_url, dest) => {
+        downloads += 1;
+        return downloads === 1
+          ? Promise.reject(new Error('ECONNRESET'))
+          : Promise.resolve(dest);
+      },
+    });
+    const at = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    h.setScheduled({ version: '1.3.0', at, resume: true });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.banners).toHaveLength(1));
+    expect(h.scheduled()).toMatchObject({ version: '1.3.0', at });
+    await h.updater.runUpdateCheck();
+    await vi.waitFor(() => expect(h.updater.canInstallStaged()).toBe(true));
+    expect(downloads).toBe(2);
   });
 
   it('forgets a schedule once the install modal installs that update', async () => {
