@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { redactSecrets } from '../src/report-issue.js';
+import { multiKeyInputs } from './helpers/redaction-inputs.js';
 
 /**
  * Thousands of generated inputs, each carrying the marker `SECRETX9` in a
@@ -147,8 +148,8 @@ function urlInputs(): string[] {
 
 describe('src/report-issue.ts — redaction property', () => {
   it('never lets a marked secret through', () => {
-    const inputs = [...keyValueInputs(), ...urlInputs()];
-    expect(inputs.length).toBeGreaterThan(5_000);
+    const inputs = [...keyValueInputs(), ...urlInputs(), ...multiKeyInputs()];
+    expect(inputs.length).toBeGreaterThan(10_000);
     const leaks = inputs.filter((input) =>
       redactSecrets(input).includes(MARKER),
     );

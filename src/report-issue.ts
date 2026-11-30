@@ -331,6 +331,21 @@ const REDACTIONS: [RegExp, string][] = [
     /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@)+/gi,
     '$1[redacted]@',
   ],
+  // key=value secrets beyond what origin/main's rule (below) knew. More
+  // keys (cookie, session, credentials, private_key; pwd and pass only as
+  // whole words: MYSQL_PWD, never passenger or bypass) and more shapes:
+  // escaped JSON (`{\"password\":\"x\"}`), a scheme of `token`, a value in a list (`"authorization":["Bearer x"]`),
+  // a whole object or list (`"token": {"value": "x"}`, bounded, on one
+  // line), or a quote cut off by the end of the line. An unquoted value may hold braces
+  // (`Kx{9fQ2z`, `{{x}}`) but not open a JSON one (`{"`), and never takes a
+  // `,` `;` or `&` that starts the next pair (`"session":null,"token":"x"`):
+  // that pair is the next match's. A placeholder an earlier rule left
+  // (`[redacted]`, `[clave de Stripe]`) is done. First, and separator-safe:
+  // it only redacts, never takes the boundary a later pair starts with.
+  [
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?!\[(?:redacted|JWT|(?:token|clave|webhook)(?: de)? [a-z ]{2,20})\])(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;&}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;&}\]"']|$)|\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])(?:[^\s'",;&]|[,;&](?!\s*(?:\\?["']|[a-z0-9._$-]+\s*[=:])))+|"[^"\n]*|'[^'\n]*)/gi,
+    '$1[redacted]',
+  ],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query
   // parameters (?token=x, &api_key=x — the ';' delimiter also covers
@@ -338,18 +353,12 @@ const REDACTIONS: [RegExp, string][] = [
   // prefix also covers Authorization headers. An Authorization scheme
   // (Basic/Bearer) is consumed WITH its credential — stopping at the
   // space would redact the scheme and leave the credential behind.
-  // Escaped JSON (`{\"password\":\"x\"}`, a JSON string logged inside
-  // another) counts too, and an Authorization scheme may also be `token`.
-  // `pwd` and `pass` count only as whole words (MYSQL_PWD, pass:), never
-  // inside passenger or bypass; a quoted value may hold escaped quotes, sit
-  // in a list (`"authorization":["Bearer x"]`) or be cut off by the end of
-  // the line (`"password":"hunter2`). A whole object or list under such a
-  // key goes (`"token": {"value": "x"}`), on one line and bounded, when
-  // the value ends there (`{a}SECRET` is one unquoted value); an unquoted
-  // value may hold braces (`Kx{9fQ2z`, `{{x}}`, `{[x`) but not open a JSON
-  // one (`{"`, `[ '`).
+  // origin/main's rule, verbatim: what it hid stays hidden
+  // (tests/report-redaction-oracle.test.ts). After the rule above, which
+  // left it nothing to swallow: given `api_key: null,token: x` it would
+  // take `null,token:` as one value and leave `x`.
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;}\]"']|$)|\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])[^\s'"]+|"[^"\n]*|'[^'\n]*)/gi,
+    /((?:^|[\s{[;,?&])["']?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}["']?\s*[=:]+\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
     '$1[redacted]',
   ],
   // A Cookie / Set-Cookie header is credentials from end to end: every
