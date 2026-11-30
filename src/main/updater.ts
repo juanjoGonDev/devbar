@@ -102,6 +102,7 @@ export interface UpdaterDeps extends AssistedUpdateDeps, LinuxUpdateDeps {
   ) => void;
   refreshTrayIcon: () => void;
   configFocused: () => boolean;
+  configOpen: () => boolean;
   /** The «Actualizar automáticamente» switch, read on every automatic check. */
   autoUpdate: () => boolean;
   /** The install modal; «Posponer…» answers `later` with its chosen time. */
@@ -152,7 +153,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
   const phase = createPhaseStore((next) => deps.send('updates:phase', next));
   const linux = createLinuxUpdateFlow(deps, phase);
   const schedule = createInstallSchedule({
-    store: deps.installSchedule,
+    ...deps, // its store and configOpen
     confirmInstall: injected.confirmInstall,
     stagedVersion: () => stagedUpdate?.version ?? null,
     busy: () => asking || stagingVersion !== null || isBusyPhase(phase.get()),
@@ -247,9 +248,8 @@ export function createUpdater(injected: UpdaterDeps): Updater {
       return null;
     // The open install modal is about the staged copy: staging a newer one
     // would prune it from under the answer. The next check stages it.
-    if (asking) return null;
     const plan = deps.stageableAsset(update, deps.installedAppPath());
-    if (!plan) return null;
+    if (asking || !plan) return null;
     stagingVersion = version;
     const updatesDir = deps.updatesDir();
     const filePath = path.join(updatesDir, plan.fileName);

@@ -24,7 +24,8 @@ export interface InstallScheduleStore {
 }
 
 export interface InstallScheduleDeps {
-  store: InstallScheduleStore;
+  /** Where the schedule is kept (the config store). */
+  installSchedule: InstallScheduleStore;
   /** The install modal; «Posponer…» answers `later` with the chosen time. */
   confirmInstall: (version: string) => Promise<ConfirmAnswer>;
   /** The version staged on disk, or null while none is. */
@@ -39,6 +40,11 @@ export interface InstallScheduleDeps {
   ) => Promise<{ ok: boolean; error?: string | undefined }>;
   /** Ask with the normal install modal. */
   ask: () => void;
+  /**
+   * The config window is open: its unsaved edits would be lost to an
+   * unasked restart, so a due install asks first, letting them be saved.
+   */
+  configOpen: () => boolean;
   /** The schedule changed: the windows repaint the update status. */
   changed: () => void;
   now?: () => Date;
@@ -95,7 +101,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     timer = setTimer(due, Math.min(Math.max(0, ms), MAX_TIMER_MS));
   };
   const save = (next: ScheduledInstall | null): void => {
-    deps.store.saveScheduledInstall(next);
+    deps.installSchedule.saveScheduledInstall(next);
     metOnTime = false;
     missedPending = false;
     if (!next) disarm();
@@ -118,14 +124,14 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   /** Arm the timer for the stored deadline, from the wall clock. */
   function arm(): void {
     if (stopped) return;
-    const scheduled = deps.store.getScheduledInstall();
+    const scheduled = deps.installSchedule.getScheduledInstall();
     if (scheduled) wait(Date.parse(scheduled.at) - now().getTime());
     else disarm();
   }
 
   function due(): void {
     timer = null;
-    const scheduled = deps.store.getScheduledInstall();
+    const scheduled = deps.installSchedule.getScheduledInstall();
     if (!scheduled) return;
     if (Date.parse(scheduled.at) > now().getTime()) return arm();
     const staged = deps.stagedVersion();
@@ -133,7 +139,12 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
     if (staged === null) return;
     // A newer version superseded it; its own staging asks about it.
     if (staged !== scheduled.version) return save(null);
-    if (missedPending || missed(scheduled) || sleptSinceArmed)
+    if (
+      missedPending ||
+      missed(scheduled) ||
+      sleptSinceArmed ||
+      deps.configOpen()
+    )
       return askMissed();
     if (deps.busy()) {
       metOnTime = true;
@@ -184,7 +195,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   function wake(): void {
     if (stopped) return;
     metOnTime = false;
-    const scheduled = deps.store.getScheduledInstall();
+    const scheduled = deps.installSchedule.getScheduledInstall();
     if (!scheduled || !overdue(scheduled)) return arm();
     disarm();
     const staged = deps.stagedVersion();
@@ -203,7 +214,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
   function askMissed(): void {
     missedPending = true;
     if (deps.busy()) return wait(BUSY_RETRY_MS);
-    const scheduled = deps.store.getScheduledInstall();
+    const scheduled = deps.installSchedule.getScheduledInstall();
     if (scheduled && !installable(scheduled)) return;
     wait(BUSY_RETRY_MS);
     deps.ask();
@@ -220,7 +231,8 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
       });
       power.on('resume', wake);
     },
-    current: (): ScheduledInstall | null => deps.store.getScheduledInstall(),
+    current: (): ScheduledInstall | null =>
+      deps.installSchedule.getScheduledInstall(),
     cancel: (): void => save(null),
     /** An install started: the schedule is done with, then `exit` runs. */
     forgetOn<T>(exit: (value: T) => void, value: T): void {
@@ -268,7 +280,7 @@ export function createInstallSchedule(deps: InstallScheduleDeps) {
      * supersedes it, and one whose time passed is asked about instead.
      */
     holds(version: string): boolean {
-      const scheduled = deps.store.getScheduledInstall();
+      const scheduled = deps.installSchedule.getScheduledInstall();
       if (!scheduled) return false;
       if (scheduled.version !== version || overdue(scheduled)) {
         save(null);

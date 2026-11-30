@@ -31,9 +31,11 @@ function harness(
     installable: true,
     /** What the headless install answers. */
     installResult: { ok: true } as { ok: boolean; error?: string },
+    /** The config window is open, maybe with unsaved edits. */
+    configOpen: false,
   };
   const schedule = createInstallSchedule({
-    store: {
+    installSchedule: {
       getScheduledInstall: () => stored,
       saveScheduledInstall: (next) => {
         stored = next;
@@ -55,6 +57,7 @@ function harness(
     },
     ask: () => calls.push('ask'),
     changed: () => calls.push('changed'),
+    configOpen: () => state.configOpen,
     now: () => clock,
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cleared: false };
@@ -135,6 +138,16 @@ describe('src/main/install-schedule.ts', () => {
       h.fire();
       expect(h.calls.filter((c) => c === 'install')).toHaveLength(1);
       expect(h.stored()).toBeNull();
+    });
+
+    it('asks instead of installing while the config window is open, keeping the schedule', () => {
+      const h = harness();
+      h.schedule.schedule('1.3.0', at(28, 22).getTime());
+      h.state.configOpen = true; // its unsaved edits would die with a restart
+      h.fire();
+      expect(h.calls).not.toContain('install');
+      expect(h.calls).toContain('ask');
+      expect(h.stored()).not.toBeNull();
     });
 
     it('installs with the resume choice the user made when postponing', () => {

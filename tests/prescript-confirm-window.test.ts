@@ -190,6 +190,12 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(byId('pc-ask').hidden).toBe(true);
       expect(byId('pc-postpone').hidden).toBe(false);
       expect(byId('pc-postpone-title').textContent).toBe('¿Cuándo la instalo?');
+      // It closes at that time: what is unsaved must be saved before.
+      expect(
+        document
+          .querySelector('.pc-postpone-note')
+          ?.textContent?.replace(/\s+/g, ' '),
+      ).toContain('A esa hora DevBar se cerrará');
       expect(choice('hour').textContent).toContain('13:10');
       expect(choice('tonight').textContent).toContain('22:00');
       expect(choice('tomorrow').textContent).toContain('09:00');

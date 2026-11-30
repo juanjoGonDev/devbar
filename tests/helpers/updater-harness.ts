@@ -131,6 +131,7 @@ export function harness(overrides: Partial<UpdaterDeps> = {}) {
       calls.push(resume ? 'markUpdateExit' : 'markUpdateExit:no-resume'),
     quitAfter: (ms) => calls.push(`quit:${ms}`),
     configFocused: () => false,
+    configOpen: () => false,
     autoUpdate: () => true,
     confirmInstall: (version) => {
       asked.push(version);

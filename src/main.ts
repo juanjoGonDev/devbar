@@ -213,8 +213,7 @@ const appWindows = createAppWindows({
   commandName: (groupId, commandId) =>
     configStore.getGroup(groupId)?.commands?.find((c) => c.id === commandId)
       ?.name ?? null,
-  onConfirmWindowClosed: (token, failure) =>
-    confirms.windowClosed(token, failure),
+  onConfirmWindowClosed: confirms.windowClosed,
   onConfigClosed: () => remote.cancelPairing(),
 });
 
@@ -243,6 +242,7 @@ const updater = createUpdater({
   quitAfter: (ms) => setTimeout(() => app.quit(), ms),
   configFocused: () =>
     Boolean(registry.config && (registry.config as BrowserWindow).isFocused()),
+  configOpen: () => registry.config !== null,
   autoUpdate: () => configStore.getGlobalSettings().autoUpdate,
   confirmInstall: confirms.confirmInstall,
   installSchedule: configStore,
