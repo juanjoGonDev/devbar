@@ -507,6 +507,22 @@ describe('secret redaction at the export boundary', () => {
     expect(text).toContain(' next');
   });
 
+  it('redacts a credential inside a list, or cut off before its quote closes', () => {
+    const cases: Array<[string, string]> = [
+      ['{"authorization":["Bearer short1"]}', 'short1'],
+      ['Authorization: ["Basic dXNlcjpwYXNz"]', 'dXNlcjpwYXNz'],
+      ["headers: { authorization: [ 'Bearer abc.def' ] }", 'abc.def'],
+      ['{"user":"a","password":"hunter2', 'hunter2'],
+      ["password='hunter2", 'hunter2'],
+      ['{"token":"ghx_abcdef', 'ghx_abcdef'],
+    ];
+    for (const [line, secret] of cases)
+      expect(redactSecrets(line), line).not.toContain(secret);
+    expect(redactSecrets('{"user":"a","password":"hunter2')).toContain(
+      '"user":"a"',
+    );
+  });
+
   it('leaves ordinary log lines untouched', () => {
     const log = '12:00 start pnpm -v\nexit 0\nreintentando servicio web';
     const report = prepareIssueReport(ctx, log);
