@@ -220,8 +220,31 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ],
 ];
 
+/** [input, home dir, expected]: the machine's own home goes as written. */
+const HOME_CASES: ReadonlyArray<readonly [string, string, string]> = [
+  ['log en /Users/jo/devbar/app.log', '/Users/jo', 'log en ~/devbar/app.log'],
+  [
+    'C:\\Users\\Jo\\AppData\\x token=abc',
+    'C:\\Users\\Jo',
+    '~\\AppData\\x token=[redacted]',
+  ],
+  [
+    '{"path":"\\/home\\/jo\\/x"} /home/john/y',
+    '/home/jo',
+    '{"path":"~\\/x"} ~/y',
+  ],
+  ['cwd=/srv/me password={{SECRETX9}}', '/srv/me', 'cwd=~ password=[redacted]'],
+];
+
 describe('src/report-issue.ts — redaction regressions', () => {
   it.each(CASES)('redacts %j as %j', (input, expected) => {
     expect(redactSecrets(input)).toBe(expected);
   });
+
+  it.each(HOME_CASES)(
+    'redacts %j with home %j as %j',
+    (input, home, expected) => {
+      expect(redactSecrets(input, home)).toBe(expected);
+    },
+  );
 });
