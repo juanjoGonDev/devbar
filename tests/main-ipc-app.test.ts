@@ -357,6 +357,30 @@ describe('src/main/ipc/app-ipc.ts', () => {
       });
     });
 
+    it('opens no browser for a gh run DevBar ended by quitting', async () => {
+      const opened: string[] = [];
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues',
+            bodyIncluded: true,
+            ghUncertain: true,
+            quitting: true,
+          }),
+        openExternalAsync: (url: string) => {
+          opened.push(url);
+          return Promise.resolve();
+        },
+      });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
+      ).toEqual({ ok: true, bodyIncluded: true, ghUncertain: true });
+      expect(opened).toEqual([]);
+    });
+
     it('runs one gh publication for concurrent requests', async () => {
       let finish = (): void => undefined;
       let runs = 0;

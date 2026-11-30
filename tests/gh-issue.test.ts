@@ -144,7 +144,9 @@ describe('src/gh-issue.ts', () => {
       // Removed before gh even answered: the quit does not wait for it.
       expect(gh.removed).toEqual([PRIVATE_DIR]);
       expect(signals).toEqual([quit.signal]);
-      await expect(creating).rejects.toThrow('aborted');
+      // gh may have published before it died: neither failed nor created.
+      await expect(creating).rejects.toThrow(GhIssueUncertain);
+      await expect(creating).rejects.toThrow('DevBar se cerró');
       expect(gh.files.size).toBe(0);
     });
 

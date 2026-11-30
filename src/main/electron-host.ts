@@ -177,6 +177,11 @@ export function createElectronHost(options: ElectronHostOptions) {
   const runFile = execFileRunner(execFile, () => enhancedEnv());
   /** The report gh is creating: a quit ends it, and its temp dir. */
   let reportRun: AbortController | null = null;
+  /** DevBar is quitting: no report may start, nor open the browser. */
+  let quitting = false;
+  const refuseWhileQuitting = (): void => {
+    if (quitting) throw new Error('DevBar se está cerrando');
+  };
 
   return {
     rendererFile,
@@ -387,7 +392,9 @@ export function createElectronHost(options: ElectronHostOptions) {
       createdWithGh?: boolean;
       ghFailed?: boolean;
       ghUncertain?: boolean;
+      quitting?: boolean;
     }> => {
+      refuseWhileQuitting();
       const report = buildReport();
       // The review is editable: what was typed there is redacted again.
       const reviewed =
@@ -396,6 +403,7 @@ export function createElectronHost(options: ElectronHostOptions) {
       // the browser opens, and a refused write must fail the report. A text
       // the user reviewed is the one copied, and pre-filled if gh fails.
       await clipboard.writeText(reviewed ?? report.clipboardText);
+      refuseWhileQuitting(); // it began while the write was pending
       const prefilled =
         reviewed === undefined
           ? { url: report.url, bodyIncluded: report.bodyIncluded }
@@ -426,14 +434,22 @@ export function createElectronHost(options: ElectronHostOptions) {
         );
         // It may exist: show the issue list rather than a second form.
         if (err instanceof GhIssueUncertain)
-          return { url: GH_ISSUES_URL, bodyIncluded: true, ghUncertain: true };
+          return {
+            url: GH_ISSUES_URL,
+            bodyIncluded: true,
+            ghUncertain: true,
+            ...(quitting ? { quitting: true } : {}),
+          };
         return { ...prefilled, ghFailed: true };
       } finally {
         reportRun = null;
       }
     },
-    /** DevBar is quitting: no gh run outlives it. */
-    abortReport: (): void => reportRun?.abort(),
+    /** DevBar is quitting: no gh run outlives it, and none starts. */
+    abortReport: (): void => {
+      quitting = true;
+      reportRun?.abort();
+    },
     /** Whether the report can be created with the user's gh CLI. */
     reportGhAvailable: (): Promise<boolean> => ghReady(runFile),
     /** Copy-only variant: same report, no browser launch — the user pastes

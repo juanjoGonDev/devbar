@@ -165,6 +165,8 @@ export async function createGhIssue(
 ): Promise<string> {
   const runCreate: RunFile = (file, args, timeoutMs) =>
     deps.run(file, args, timeoutMs, signal).catch((err: unknown) => {
+      // Killed by the quit: gh may have published before it died.
+      if (signal?.aborted) throw new GhIssueUncertain('DevBar se cerró');
       if ((err as { timedOut?: boolean }).timedOut)
         throw new GhIssueUncertain('gh tardó demasiado en responder');
       throw err;

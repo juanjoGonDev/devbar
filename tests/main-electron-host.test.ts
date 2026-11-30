@@ -18,6 +18,16 @@ const electron = vi.hoisted(() => ({
   clipboardError: null as Error | null,
   /** A write the test settles itself; wins over `clipboardError`. */
   clipboardWrite: null as Promise<void> | null,
+  /** gh runs until it is killed, instead of failing at once. */
+  ghHangs: false,
+  /** The PATH gh is looked up on: a dir holding a stand-in gh file. */
+  ghPath: '',
+}));
+
+// gh is found on every machine, CI included, as a stand-in file.
+vi.mock('../src/path-helper.js', async (importActual) => ({
+  ...(await importActual<typeof import('../src/path-helper.js')>()),
+  enhancedEnv: () => ({ PATH: electron.ghPath }),
 }));
 
 // gh never really runs here: it fails as if GitHub answered an error.
@@ -29,7 +39,12 @@ vi.mock('node:child_process', async (importActual) => {
       if (!/[\\/]gh(\.exe)?$/u.test(file))
         return (actual.execFile as (...a: unknown[]) => unknown)(file, ...rest);
       const callback = rest.at(-1) as (error: Error, stdout: string) => void;
-      queueMicrotask(() => callback(new Error('gh: HTTP 502'), ''));
+      const { signal } = rest[1] as { signal?: AbortSignal };
+      if (electron.ghHangs)
+        signal?.addEventListener('abort', () =>
+          callback(new Error('The operation was aborted'), ''),
+        );
+      else queueMicrotask(() => callback(new Error('gh: HTTP 502'), ''));
       return {};
     },
   };
@@ -150,6 +165,15 @@ describe('src/main/electron-host.ts', () => {
   beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devbar-host-'));
     fs.mkdirSync(path.join(dir, '..', 'assets'), { recursive: true });
+    electron.ghPath = path.join(dir, 'bin');
+    fs.mkdirSync(electron.ghPath);
+    fs.writeFileSync(
+      path.join(
+        electron.ghPath,
+        process.platform === 'win32' ? 'gh.exe' : 'gh',
+      ),
+      '',
+    );
   });
 
   afterAll(() => {
@@ -512,6 +536,31 @@ describe('src/main/electron-host.ts', () => {
       expect(electron.calls).toEqual([`clipboard:${reviewed}`]);
       expect(report.bodyIncluded).toBe(true);
       expect(new URL(report.url).searchParams.get('body')).toBe(reviewed);
+    });
+
+    it('ends a gh run when DevBar quits, as an issue that may exist, and starts no other', async () => {
+      electron.ghHangs = true;
+      try {
+        const h = host();
+        const publishing = h.reportIssue(true, 'Revisado');
+        // Once gh is running: past the clipboard write.
+        await new Promise((resolve) => setImmediate(resolve));
+        h.abortReport();
+        await expect(publishing).resolves.toMatchObject({
+          ghUncertain: true,
+          quitting: true,
+        });
+        electron.calls.length = 0;
+        await expect(h.reportIssue(true, 'Otro')).rejects.toThrow(
+          'DevBar se está cerrando',
+        );
+        await expect(h.reportIssue()).rejects.toThrow(
+          'DevBar se está cerrando',
+        );
+        expect(electron.calls).toEqual([]); // nothing copied either
+      } finally {
+        electron.ghHangs = false;
+      }
     });
 
     it('redacts again a secret typed into the reviewed text', async () => {

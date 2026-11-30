@@ -123,6 +123,8 @@ export interface AppIpcDeps {
     ghFailed?: boolean;
     /** gh may have created it: `url` is the issue list to check. */
     ghUncertain?: boolean;
+    /** DevBar is quitting: no browser opens. */
+    quitting?: boolean;
   }>;
   reportGhAvailable: () => Promise<boolean>;
   /** gh publishes only from the window whose dialog shows the review. */
@@ -363,7 +365,7 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       // Awaited on purpose: the synchronous void-launch could not reject
       // inside a try, so a browser that never opened still answered
       // { ok: true }.
-      await deps.openExternalAsync(report.url);
+      if (!report.quitting) await deps.openExternalAsync(report.url);
       return {
         ok: true,
         bodyIncluded: report.bodyIncluded,
