@@ -1,5 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { afterEach, describe, expect, it } from 'vitest';
+import { existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { makeCommandId } from '../src/compound-id.js';
 import { normalizeGroup } from '../src/groups-model.js';
 import type { Group, GlobalSettings } from '../src/domain-types.js';
@@ -21,12 +24,22 @@ const COMMAND = [
   'ping -n 3600 127.0.0.1 >nul',
 ].join(' & ');
 
+/** Where the graceful service writes that its Ctrl+C arrived. */
+const MARKER = join(
+  tmpdir(),
+  `devbar-ctrl-c-${String(process.pid)}`,
+).replaceAll('\\', '/');
+const GRACEFUL = `"${process.execPath}" -e "process.on('SIGINT',()=>{require('fs').writeFileSync('${MARKER}','x');process.exit(0)});setInterval(()=>{},1e6)"`;
+
 const GROUP: Group = normalizeGroup({
   id: 'g1',
   name: 'Tree test',
   path: process.cwd(),
   env: [],
-  commands: [{ id: 'c1', name: 'Ping', command: COMMAND, env: [] }],
+  commands: [
+    { id: 'c1', name: 'Ping', command: COMMAND, env: [] },
+    { id: 'c2', name: 'Graceful', command: GRACEFUL, env: [] },
+  ],
   actions: [],
   preScripts: [],
 });
@@ -121,7 +134,36 @@ describe.skipIf(process.platform !== 'win32')(
           // already gone
         }
       leftover = [];
+      vi.restoreAllMocks();
     });
+
+    afterAll(() => {
+      rmSync(MARKER, { force: true });
+    });
+
+    it('stops a service with a real Ctrl+C it can handle, inside the grace', async () => {
+      const warn = vi.spyOn(console, 'warn');
+      const pm = new ProcessManager(store);
+      const id = makeCommandId('g1', 'c2');
+      pm.start(id);
+      const deadline = Date.now() + 10_000;
+      let root: number | undefined;
+      // Up once its node runs: the SIGINT handler must be installed.
+      while (Date.now() < deadline) {
+        root = pm.getState(id).child?.pid;
+        if (root !== undefined && tree(root).node !== null) break;
+        await sleep(250);
+      }
+      if (root === undefined) throw new Error('the service never came up');
+      leftover = tree(root).pids;
+      await sleep(1_000); // node has run its first line by now
+      await pm.stop(id);
+      expect(existsSync(MARKER), 'the SIGINT handler ran').toBe(true);
+      const missed = warn.mock.calls.filter((args) =>
+        String(args[0]).includes('Ctrl+C did not reach'),
+      );
+      expect(missed).toEqual([]);
+    }, 30_000);
 
     it('leaves no process of the tree behind after stop()', async () => {
       const pm = new ProcessManager(store);
