@@ -8,9 +8,12 @@
  * Windows. When it cannot load, services are stopped by their root process
  * as before (a `taskkill /T` that cannot walk a root already gone).
  *
- * The job does not kill its processes when its last handle closes
- * (no JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): a DevBar crash leaves services
- * running, as it always did.
+ * This job does not kill its processes when its last handle closes (no
+ * JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), but libuv already puts every child
+ * it spawns in a kill-on-close job of its own, and ours nests inside it
+ * with no breakaway allowed. So every process of a service — not only its
+ * root, as before — ends when DevBar does: a crash, Task Manager, a
+ * session end.
  */
 import { createRequire } from 'node:module';
 import { isWin } from '../platform.js';
