@@ -190,6 +190,14 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
     ),
     '[clave privada]\nsigo',
   ],
+  // A bracketed value with more right after it is one value, not an
+  // object or list followed by text left in the clear.
+  ['password={a}SECRETX9', 'password=[redacted]'],
+  ['DB_PASSWORD={x}SECRETX9 next', 'DB_PASSWORD=[redacted] next'],
+  ['api_key: {k}SECRETX9', 'api_key: [redacted]'],
+  ['--token [a]SECRETX9', '--token [redacted]'],
+  ['--password [Pa55]w0rdTail', '--password [redacted]'],
+  ['Authorization: Bearer [x]tail', 'Authorization: [redacted]'],
 ];
 
 describe('src/report-issue.ts — redaction regressions', () => {
