@@ -178,6 +178,14 @@ export function createShutdownController(
     };
   };
 
+  /** Written with the exit reason that decides whether the next launch may
+   *  resume it. */
+  const flushResume = (tracker: ResumeTrackerLike, running: RunningSet) =>
+    tracker.flush(pendingExitReason, running.services, {
+      actions: running.actions,
+      workflows: running.workflows,
+    });
+
   async function performShutdownCleanup(): Promise<void> {
     try {
       deps.releaseConfigCloseGuard();
@@ -199,13 +207,7 @@ export function createShutdownController(
           deps.workflowRunner.cancelAll();
         } catch (_) {}
       }
-      // Written with the exit reason that decides whether the next launch
-      // may resume it.
-      if (tracker && running)
-        tracker.flush(pendingExitReason, running.services, {
-          actions: running.actions,
-          workflows: running.workflows,
-        });
+      if (tracker && running) flushResume(tracker, running);
       // Every running service — commands, actions AND pre-scripts: stopAll
       // walks the manager's own state, not just the configured commands. Each
       // stop escalates to SIGKILL / taskkill /F after 5 s; the overall deadline
@@ -309,14 +311,17 @@ export function createShutdownController(
       if (sessionEnded) return;
       sessionEnded = true;
       // Windows ends the process once 'session-end' returns, so nothing
-      // awaited is guaranteed to run. Starting the cleanup runs its
-      // synchronous part right here (the snapshot is written); then every
-      // tree is FORCE-stopped synchronously within a few seconds — a soft
-      // stop could not run meanwhile, so a Windows logoff or shutdown is not
-      // graceful (a quit or an update is). Best effort: Windows may end
-      // DevBar before every tree is gone.
-      scheduleQuitAfterCleanup();
+      // awaited is guaranteed to run. The snapshot is written first (all
+      // that may outlive the end), then every tree is FORCE-stopped
+      // synchronously within a few seconds — a soft stop could not run
+      // meanwhile, so a Windows logoff or shutdown is not graceful (a quit
+      // or an update is) — and only then the cleanup starts, whose soft
+      // stops find nothing left to send Ctrl+C to. Best effort: Windows may
+      // end DevBar before every tree is gone.
+      const tracker = deps.smokeMode ? null : deps.sessionResume();
+      if (phase === 'idle' && tracker) flushResume(tracker, resumableSet());
       if (phase !== 'done') deps.processManager.forceKillAll();
+      scheduleQuitAfterCleanup();
     },
 
     onSessionEndNotice(): void {

@@ -405,11 +405,11 @@ describe('src/main/shutdown.ts', () => {
       const h = harness();
       h.blockStopAll(new Promise(() => undefined));
       h.controller.onSessionEnd(true);
-      expect(h.flushes).toHaveLength(1);
+      expect(h.flushes[0]?.exit).toBe('kill');
       expect(h.calls).toContain('forceKillAll');
     });
 
-    it('writes the resume snapshot before forcing the services down', () => {
+    it('writes the resume snapshot, forces the services down, then cleans up', () => {
       const order: string[] = [];
       const h = harness({
         sessionResume: () => ({
@@ -421,12 +421,19 @@ describe('src/main/shutdown.ts', () => {
         }),
         processManager: {
           runningIds: () => [],
-          stopAll: () => new Promise(() => undefined),
+          stopAll: () => {
+            order.push('stopAll');
+            return new Promise(() => undefined);
+          },
           forceKillAll: () => order.push('forceKillAll'),
         },
       });
       h.controller.onSessionEnd(true);
-      expect(order).toEqual(['flush', 'forceKillAll']);
+      // No soft stop (and its Ctrl+C helper) before the forced kills.
+      expect(order.slice(0, 3)).toEqual(['flush', 'forceKillAll', 'flush']);
+      expect(order.indexOf('stopAll')).toBeGreaterThan(
+        order.indexOf('forceKillAll'),
+      );
     });
 
     it('stops gracefully, forcing nothing, on the advance notice', () => {
