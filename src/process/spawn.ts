@@ -172,9 +172,11 @@ export function killGroup(
 /**
  * The Windows stop timeline, from the soft stop (sent at once):
  *   0 s      Ctrl+C to a service with its own console, its stdin ended, and
- *            a soft `taskkill /T` for windowed processes;
- *   5 s      STOP_GRACE_MS: a root still running gets `taskkill /T /F`,
- *            which takes its whole tree down while the root still leads it;
+ *            a soft `taskkill /T` for windowed processes. The stop is done
+ *            once the service's job (./windows-job.ts) is empty — every
+ *            process it started — or, without a job, once its root exits;
+ *   5 s      STOP_GRACE_MS: the job is terminated, all of it at once
+ *            (without a job, a root still running gets `taskkill /T /F`);
  *   6.5 s    STOP_GIVE_UP_MS: stop() reports the failure — under the
  *            shutdown's 8 s `stopAllDeadlineMs`.
  * POSIX follows the same timers with SIGTERM, then SIGKILL.

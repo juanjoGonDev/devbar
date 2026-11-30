@@ -1,0 +1,74 @@
+/**
+ * How one service is stopped: the graceful stop first, the forced one after
+ * the grace (see the timeline in ./spawn.ts). Kept apart from
+ * `ProcessManager` so the timing is a plain function tests drive with a
+ * fake job and fake timers.
+ */
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import {
+  killGroup,
+  releaseSoftKill,
+  STOP_GIVE_UP_MS,
+  STOP_GRACE_MS,
+} from './spawn.js';
+import type { WindowsJob } from './windows-job.js';
+
+export interface StopResult {
+  ok: boolean;
+  error?: string | undefined;
+}
+
+/** How often a stop checks whether its service's job has emptied. */
+const JOB_POLL_MS = 200;
+
+/**
+ * Stops `child`'s service. It is gone once its job is EMPTY — every process
+ * it started, a root that exited early included — or, without a job, once
+ * its root exited. At the grace the job is terminated (without one, the
+ * root's tree gets SIGKILL / `taskkill /T /F`). Fails with the error that
+ * made the stop impossible, or at the give-up.
+ */
+export function stopTree(
+  child: ChildProcessWithoutNullStreams,
+  job: WindowsJob | null,
+): Promise<StopResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timers: NodeJS.Timeout[] = [];
+    const finish = (result: StopResult): void => {
+      if (settled) return;
+      settled = true;
+      for (const timer of timers) clearTimeout(timer);
+      // Its Ctrl+C helper has nothing left to do.
+      if (child.pid != null) releaseSoftKill(child.pid);
+      resolve(result);
+    };
+    timers.push(
+      setTimeout(() => {
+        if (job) job.terminate();
+        else killGroup(child, 'SIGKILL');
+      }, STOP_GRACE_MS),
+      // Both kill attempts failed: resolve instead of hanging until the
+      // shutdown deadline — the caller sees the failure, and the log line
+      // from killGroup says why.
+      setTimeout(
+        () =>
+          finish({ ok: false, error: 'child still alive after forced kill' }),
+        STOP_GIVE_UP_MS,
+      ),
+    );
+    if (job)
+      timers.push(
+        setInterval(() => {
+          if (job.empty() === true) finish({ ok: true });
+        }, JOB_POLL_MS),
+      );
+    // The root's exit ends the stop unless its job still holds processes
+    // (a job that cannot be read falls back to the root).
+    child.once('exit', () => {
+      if (job?.empty() !== false) finish({ ok: true });
+    });
+    const error = killGroup(child, 'SIGTERM');
+    if (error) finish({ ok: false, error: error.message });
+  });
+}

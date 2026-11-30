@@ -1,0 +1,125 @@
+/**
+ * Windows job objects: every process a service starts — children,
+ * `start /b` detached ones, grandchildren that ignore Ctrl+C — stays in the
+ * job its root was put in, even once that root has exited. So the stop can
+ * wait until the job is EMPTY, and the forced stop ends all of it at once.
+ *
+ * Reached through koffi (an FFI to kernel32), loaded lazily and only on
+ * Windows. When it cannot load, services are stopped by their root process
+ * as before (a `taskkill /T` that cannot walk a root already gone).
+ *
+ * The job does not kill its processes when its last handle closes
+ * (no JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): a DevBar crash leaves services
+ * running, as it always did.
+ */
+import { createRequire } from 'node:module';
+import { isWin } from '../platform.js';
+
+export interface WindowsJob {
+  /** Whether no process of the service runs any more; null when unknown. */
+  empty(): boolean | null;
+  /** Ends every process in the job at once. */
+  terminate(): void;
+  /** Lets go of the job; its processes, if any, keep running. */
+  close(): void;
+}
+
+/** Puts `pid` (and everything it starts from then on) in a new job. */
+export type JobFactory = (pid: number) => WindowsJob | null;
+
+const PROCESS_TERMINATE = 0x0001;
+const PROCESS_SET_QUOTA = 0x0100;
+/** JOBOBJECTINFOCLASS JobObjectBasicAccountingInformation. */
+const BASIC_ACCOUNTING = 1;
+
+/** kernel32's job API through koffi. Throws when koffi cannot load. */
+function kernel32Jobs(): JobFactory {
+  const require = createRequire(import.meta.url);
+  const koffi = require('koffi') as typeof import('koffi');
+  const kernel32 = koffi.load('kernel32.dll');
+  const accounting = koffi.struct('JOBOBJECT_BASIC_ACCOUNTING_INFORMATION', {
+    TotalUserTime: 'int64',
+    TotalKernelTime: 'int64',
+    ThisPeriodTotalUserTime: 'int64',
+    ThisPeriodTotalKernelTime: 'int64',
+    TotalPageFaultCount: 'uint32',
+    TotalProcesses: 'uint32',
+    ActiveProcesses: 'uint32',
+    TotalTerminatedProcesses: 'uint32',
+  });
+  const createJob = kernel32.func(
+    'void *CreateJobObjectW(void *attributes, const char16_t *name)',
+  );
+  const openProcess = kernel32.func(
+    'void *OpenProcess(uint32_t access, int inherit, uint32_t pid)',
+  );
+  const assign = kernel32.func(
+    'int AssignProcessToJobObject(void *job, void *process)',
+  );
+  const query = kernel32.func(
+    'int QueryInformationJobObject(void *job, int infoClass, _Out_ JOBOBJECT_BASIC_ACCOUNTING_INFORMATION *info, uint32_t length, void *returned)',
+  );
+  const terminate = kernel32.func(
+    'int TerminateJobObject(void *job, uint32_t exitCode)',
+  );
+  const closeHandle = kernel32.func('int CloseHandle(void *handle)');
+  const size = koffi.sizeof(accounting);
+
+  return (pid) => {
+    const job: unknown = createJob(null, null);
+    if (!job) return null;
+    const process: unknown = openProcess(
+      PROCESS_TERMINATE | PROCESS_SET_QUOTA,
+      0,
+      pid,
+    );
+    const assigned = process ? assign(job, process) !== 0 : false;
+    if (process) closeHandle(process);
+    if (!assigned) {
+      closeHandle(job);
+      return null;
+    }
+    let open = true;
+    return {
+      empty: () => {
+        if (!open) return null;
+        const info: { ActiveProcesses?: number } = {};
+        return query(job, BASIC_ACCOUNTING, info, size, null) !== 0
+          ? info.ActiveProcesses === 0
+          : null;
+      },
+      terminate: () => {
+        if (open) terminate(job, 1);
+      },
+      close: () => {
+        if (!open) return;
+        open = false;
+        closeHandle(job);
+      },
+    };
+  };
+}
+
+/** The factory once loaded: null off Windows, or when koffi failed (said once). */
+let jobs: JobFactory | null | undefined;
+
+/**
+ * The job factory, loaded on first use. `load` is the loader, swappable in
+ * tests; a failure is logged once and the services fall back to the
+ * root-process stop.
+ */
+export function windowsJobs(
+  load: () => JobFactory = kernel32Jobs,
+): JobFactory | null {
+  if (jobs !== undefined) return jobs;
+  if (!isWin) return (jobs = null);
+  try {
+    jobs = load();
+  } catch (error: unknown) {
+    console.warn(
+      `Windows job objects unavailable, services stop by their root process: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    jobs = null;
+  }
+  return jobs;
+}

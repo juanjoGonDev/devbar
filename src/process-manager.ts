@@ -10,13 +10,11 @@ import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
   forceKillTrees,
-  killGroup,
-  releaseSoftKill,
   resolveSpawnEnv,
   serviceSpawnOptions,
-  STOP_GIVE_UP_MS,
-  STOP_GRACE_MS,
 } from './process/spawn.js';
+import { stopTree, type StopResult } from './process/stop-tree.js';
+import { windowsJobs, type WindowsJob } from './process/windows-job.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
   defaultState,
@@ -31,8 +29,6 @@ import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
-
-type StopResult = { ok: boolean; error?: string | undefined };
 
 /** Running, or still on its way out after a stop. */
 const live = (status: string): boolean =>
@@ -51,6 +47,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   // may already have run against a replaced state) could match a REUSED
   // pid and mislabel an unrelated process's natural exit as "stopped".
   private readonly killRequested = new Set<number>();
+  /** Each Windows service's job: every process it starts lives in it. */
+  private readonly jobs = new WeakMap<object, WindowsJob>();
   /** The stop under way for each child: asking again joins it. */
   private readonly stops = new WeakMap<object, Promise<StopResult>>();
   /** Port detection mutes its own probe's echo here (src/ports/probe-noise). */
@@ -285,6 +283,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       this.setState(processId, { status: 'stopped', lastError: message });
       return { ok: false, error: message };
     }
+    // Into a job at once: everything it starts from now on inherits it. A
+    // process it spawns in the microseconds before this call would not.
+    const job = isWin && child.pid ? windowsJobs()?.(child.pid) : null;
+    if (job) this.jobs.set(child, job);
     const { warnRegex, errorRegex } = levelDetectors(resolved);
     // Until the process prints a real line, on either stream, a blank one is
     // an rc file starting up — however long that takes.
@@ -374,6 +376,9 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         this.emit('action:done', { processId, code, group, target });
         return;
       }
+      // A stop under way settles the state itself, once its job is empty.
+      if (this.stops.has(child)) return;
+      this.jobs.get(child)?.close(); // the service is gone
       this.setState(processId, { ...ended, status: 'stopped' });
     });
     return { ok: true };
@@ -389,7 +394,9 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     );
     for (const child of children)
       if (isWin && child.pid != null) this.killRequested.add(child.pid);
-    forceKillTrees(children);
+    // A job ends every process of its service at once; the rest by tree.
+    for (const child of children) this.jobs.get(child)?.terminate();
+    forceKillTrees(children.filter((child) => !this.jobs.has(child)));
   }
   /**
    * Stops every running service. A service whose stop FAILED (kill error or
@@ -429,48 +436,36 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Windows-only: on macOS/Linux the kill arrives as a signal, which the
     // exit handler sees directly (see killRequested).
     if (isWin && child.pid != null) this.killRequested.add(child.pid);
-    const stopping = new Promise<StopResult>((resolve) => {
-      let settled = false;
-      const timers = new Set<NodeJS.Timeout>();
-      const finish = (ok: boolean, error?: string) => {
-        if (settled) return;
-        settled = true;
+    // «Deteniendo…» until every process of it is gone: no stop or start
+    // meanwhile.
+    this.setState(id, { status: 'stopping' });
+    const stopping = stopTree(child, this.jobs.get(child) ?? null).then(
+      (result) => {
         // Drop the pid BEFORE resolving: the give-up path settles while the
-        // child is still alive, so its later exit may run against a
-        // replaced state and never delete it — a stale entry could then
-        // match a reused pid. Its Ctrl+C helper has nothing left to do.
-        if (child.pid != null) {
-          this.killRequested.delete(child.pid);
-          releaseSoftKill(child.pid);
-        }
-        for (const timer of timers) clearTimeout(timer);
-        // Failed stop (kill error or the give-up): the child may still be
-        // alive. Keep it tracked as RUNNING with its handle so a later
-        // start() cannot launch a duplicate on the same port — the exit
-        // handler settles it to stopped when it actually dies.
-        if (!ok)
-          this.setState(id, { status: 'running', lastError: error ?? null });
-        if (ok) this.setState(id, { status: 'stopped', child: null });
-        resolve(ok ? { ok } : { ok, error });
-      };
-      timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), STOP_GRACE_MS));
-      // Both kill attempts failed: resolve instead of hanging until the
-      // shutdown deadline — the caller sees the failure, and the log line
-      // from killGroup says why.
-      timers.add(
-        setTimeout(
-          () => finish(false, 'child still alive after forced kill'),
-          STOP_GIVE_UP_MS,
-        ),
-      );
-      // After start()'s exit handler, which reads `killRequested` to log
-      // the exit as a stop.
-      child.once('exit', () => finish(true));
-      // «Deteniendo…» until it exits: no stop or start meanwhile.
-      this.setState(id, { status: 'stopping' });
-      const error = killGroup(child, 'SIGTERM');
-      if (error) finish(false, error.message);
-    });
+        // child is still alive, so its later exit may run against a replaced
+        // state and never delete it — a stale entry could then match a
+        // reused pid.
+        if (child.pid != null) this.killRequested.delete(child.pid);
+        if (result.ok) {
+          this.jobs.get(child)?.close(); // the service is gone
+          this.setState(id, {
+            status: 'stopped',
+            child: null,
+            lastError: null,
+            lastFinishedAt: Date.now(),
+          });
+        } else
+          // Failed stop (kill error or the give-up): the child may still be
+          // alive. Keep it tracked as RUNNING with its handle so a later
+          // start() cannot launch a duplicate on the same port — the exit
+          // handler settles it to stopped when it actually dies.
+          this.setState(id, {
+            status: 'running',
+            lastError: result.error ?? null,
+          });
+        return result;
+      },
+    );
     this.stops.set(child, stopping);
     void stopping.finally(() => this.stops.delete(child));
     return stopping;

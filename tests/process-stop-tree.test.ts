@@ -1,0 +1,134 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { WindowsJob } from '../src/process/windows-job.js';
+
+/**
+ * The stop of one service, on fake timers: with a job it is done when the
+ * job is EMPTY (a root that exits early is not enough) and the job is
+ * terminated at the grace; without one, the root's exit decides and the
+ * tree is killed by its root.
+ */
+const mocks = vi.hoisted(() => ({
+  signals: [] as string[],
+  released: [] as number[],
+  softError: null as Error | null,
+}));
+
+vi.mock('../src/process/spawn.js', async (importActual) => ({
+  ...(await importActual<typeof import('../src/process/spawn.js')>()),
+  killGroup: (_child: unknown, signal: string) => {
+    mocks.signals.push(signal);
+    return signal === 'SIGTERM' ? mocks.softError : null;
+  },
+  releaseSoftKill: (pid: number) => {
+    mocks.released.push(pid);
+  },
+}));
+
+const { stopTree } = await import('../src/process/stop-tree.js');
+
+function fakeChild(): ChildProcessWithoutNullStreams {
+  const child = new EventEmitter() as EventEmitter & { pid: number };
+  child.pid = 4242;
+  return child as unknown as ChildProcessWithoutNullStreams;
+}
+
+function fakeJob(): WindowsJob & {
+  state: { empty: boolean | null; terminated: number };
+} {
+  const state = { empty: false as boolean | null, terminated: 0 };
+  return {
+    state,
+    empty: () => state.empty,
+    terminate: () => {
+      state.terminated += 1;
+      state.empty = true; // every process of it ends at once
+    },
+    close: () => undefined,
+  };
+}
+
+describe('src/process/stop-tree.ts', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    mocks.signals.length = 0;
+    mocks.released.length = 0;
+    mocks.softError = null;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Whether `promise` settled by now. */
+  async function settled(promise: Promise<unknown>): Promise<boolean> {
+    let done = false;
+    void promise.then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    return done;
+  }
+
+  it('is done when the job empties, not when the root exits', async () => {
+    const child = fakeChild();
+    const job = fakeJob();
+    const stopping = stopTree(child, job);
+    expect(mocks.signals).toEqual(['SIGTERM']);
+    await vi.advanceTimersByTimeAsync(1_000);
+    child.emit('exit', 0, null); // the root went; a child of it did not
+    expect(await settled(stopping)).toBe(false);
+    job.state.empty = true; // that child finished too
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(stopping).resolves.toEqual({ ok: true });
+    expect(job.state.terminated).toBe(0);
+    expect(mocks.released).toEqual([4242]);
+  });
+
+  it('terminates the whole job at the grace, never walking a tree', async () => {
+    const job = fakeJob();
+    const stopping = stopTree(fakeChild(), job);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(job.state.terminated).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(job.state.terminated).toBe(1);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(stopping).resolves.toEqual({ ok: true });
+    expect(mocks.signals).toEqual(['SIGTERM']);
+  });
+
+  it('gives up a second and a half after the forced stop', async () => {
+    const job = fakeJob();
+    job.terminate = () => undefined; // nothing it held would die
+    const stopping = stopTree(fakeChild(), job);
+    await vi.advanceTimersByTimeAsync(6_500);
+    await expect(stopping).resolves.toEqual({
+      ok: false,
+      error: 'child still alive after forced kill',
+    });
+  });
+
+  it('without a job, follows the root: its exit, or its tree killed at the grace', async () => {
+    const child = fakeChild();
+    const stopping = stopTree(child, null);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mocks.signals).toEqual(['SIGTERM', 'SIGKILL']);
+    child.emit('exit', null, 'SIGKILL');
+    await expect(stopping).resolves.toEqual({ ok: true });
+  });
+
+  it('falls back to the root when the job cannot be read', async () => {
+    const child = fakeChild();
+    const job = fakeJob();
+    job.state.empty = null;
+    const stopping = stopTree(child, job);
+    child.emit('exit', 0, null);
+    await expect(stopping).resolves.toEqual({ ok: true });
+  });
+
+  it('fails at once when the soft stop cannot be sent', async () => {
+    mocks.softError = new Error('spawn taskkill EMFILE');
+    await expect(stopTree(fakeChild(), fakeJob())).resolves.toEqual({
+      ok: false,
+      error: 'spawn taskkill EMFILE',
+    });
+  });
+});

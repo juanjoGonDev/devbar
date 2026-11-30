@@ -193,6 +193,8 @@ jobs:
           tests/process-kill-group.test.ts
           tests/process-manager-stop.test.ts
           tests/process-manager-windows-stop.test.ts
+          tests/process-stop-tree.test.ts
+          tests/process-windows-job.test.ts
           tests/process-manager-windows-tree.test.ts
           tests/prescript-confirm-window.test.ts
           tests/main-confirm-queue.test.ts

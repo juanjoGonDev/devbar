@@ -13,6 +13,30 @@ import type { GlobalSettings, Group } from '../src/domain-types.js';
 const mocks = vi.hoisted(() => ({
   child: null as null | EventEmitter,
   softStops: 0,
+  /** The service's job: null when job objects are unavailable. */
+  job: null as null | {
+    empty: boolean | null;
+    terminated: number;
+    closed: number;
+  },
+  /** Roots handed to the tree-based forced stop. */
+  forcedTrees: [] as number[],
+}));
+
+vi.mock('../src/process/windows-job.js', () => ({
+  windowsJobs: () => {
+    const job = mocks.job;
+    if (!job) return null;
+    return () => ({
+      empty: () => job.empty,
+      terminate: () => {
+        job.terminated += 1;
+      },
+      close: () => {
+        job.closed += 1;
+      },
+    });
+  },
 }));
 
 vi.mock('../src/platform.js', async (importActual) => ({
@@ -43,6 +67,9 @@ vi.mock('../src/process/spawn.js', async (importActual) => ({
     mocks.softStops += 1;
     queueMicrotask(() => mocks.child?.emit('exit', 1, null));
     return null;
+  },
+  forceKillTrees: (children: ReadonlyArray<{ pid?: number }>) => {
+    for (const { pid } of children) if (pid) mocks.forcedTrees.push(pid);
   },
 }));
 
@@ -109,5 +136,55 @@ describe('src/process-manager.ts — a Windows stop', () => {
     expect(mocks.child).toBe(child); // no second copy on the same port
     await stopped;
     expect(pm.getState(id).status).toBe('stopped');
+  });
+
+  describe('with a job object', () => {
+    function manager(): InstanceType<typeof ProcessManager> {
+      return new ProcessManager({
+        getGroup: () => GROUP,
+        listGroups: () => [GROUP],
+        getGlobalSettings: () => ({}) as GlobalSettings,
+      });
+    }
+
+    it('stays «stopping» until its job is empty, even once the root exited', async () => {
+      mocks.job = { empty: false, terminated: 0, closed: 0 };
+      const pm = manager();
+      const id = makeCommandId('g1', 'c1');
+      pm.start(id);
+      let done = false;
+      const stopped = pm.stop(id).then((result) => {
+        done = true;
+        return result;
+      });
+      // The root exits; a `start /b` child of it is still running.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(done).toBe(false);
+      expect(pm.getState(id).status).toBe('stopping');
+      mocks.job.empty = true;
+      await expect(stopped).resolves.toEqual({ ok: true });
+      expect(pm.getState(id).status).toBe('stopped');
+      expect(mocks.job.closed).toBe(1);
+      mocks.job = null;
+    });
+
+    it('ends a job at once at the session end, with no tree walk', () => {
+      mocks.job = { empty: false, terminated: 0, closed: 0 };
+      mocks.forcedTrees.length = 0;
+      const pm = manager();
+      pm.start(makeCommandId('g1', 'c1'));
+      pm.forceKillAll();
+      expect(mocks.job.terminated).toBe(1);
+      expect(mocks.forcedTrees).toEqual([]);
+      mocks.job = null;
+    });
+
+    it('falls back to the tree walk for a service with no job', () => {
+      mocks.forcedTrees.length = 0;
+      const pm = manager();
+      pm.start(makeCommandId('g1', 'c1'));
+      pm.forceKillAll();
+      expect(mocks.forcedTrees).toEqual([4242]);
+    });
   });
 });
