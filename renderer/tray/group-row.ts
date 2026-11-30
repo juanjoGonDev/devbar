@@ -359,6 +359,9 @@ function buildActionChip(
   if (isRunning) {
     spinPhase(chip);
     chip.append(`${act.name} …`);
+  } else if (actionState.status === 'stopping') {
+    chip.append(`${act.name} · deteniéndose`);
+    chip.disabled = true; // its run is still on its way out
   } else if (
     isDone &&
     !(
@@ -375,7 +378,7 @@ function buildActionChip(
 
   chip.addEventListener('click', async (e) => {
     e.stopPropagation();
-    if (isRunning) return;
+    if (isRunning || chip.disabled) return;
     chip.disabled = true;
     await window.api.runAction(gs.groupId, act.id);
     chip.disabled = false;

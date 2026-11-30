@@ -132,9 +132,13 @@ export function createGroupsTab(
       ctx.openLogs(command.processId),
     );
     logs.append(glyph('logs'));
+    // Still on its way out: a stop glyph nobody can press yet.
+    const stopping = command.status === 'stopping';
     const toggle = button(
-      `square-button ${up ? 'is-danger' : 'is-go'}`,
-      `${up ? 'Detener' : 'Iniciar'} ${command.name}`,
+      `square-button ${up || stopping ? 'is-danger' : 'is-go'}`,
+      stopping
+        ? `${command.name} se está deteniendo`
+        : `${up ? 'Detener' : 'Iniciar'} ${command.name}`,
       () =>
         void send(
           command.processId,
@@ -143,8 +147,8 @@ export function createGroupsTab(
           up ? undefined : PENDING,
         ),
     );
-    toggle.append(glyph(up ? 'stop' : 'play', 16));
-    toggle.disabled = busy.has(command.processId);
+    toggle.append(glyph(up || stopping ? 'stop' : 'play', 16));
+    toggle.disabled = stopping || busy.has(command.processId);
     row.append(dot, textBox);
     if (port) row.append(portPill(command, port));
     row.append(logs, toggle);

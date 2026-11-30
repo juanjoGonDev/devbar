@@ -489,6 +489,15 @@ describe('renderer/tray/group-row.ts', () => {
       expect(api.runAction).toHaveBeenCalledWith('g1', 'a1');
     });
 
+    it('shows a stopping run as such, and refuses a press', () => {
+      const el = expandedWith(withAction({ status: 'stopping' }));
+      const chip = q(el, '.action-chip') as HTMLButtonElement;
+      expect(chip.textContent).toBe('migrar · deteniéndose');
+      expect(chip.disabled).toBe(true);
+      click(chip);
+      expect(api.runAction).not.toHaveBeenCalled();
+    });
+
     it('shows it as running and refuses a second press', () => {
       const el = expandedWith(withAction({ status: 'running' }));
       const chip = q(el, '.action-chip');

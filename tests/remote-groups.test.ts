@@ -154,6 +154,21 @@ describe('renderer/remote/groups-tab.ts', () => {
   });
 
   describe('starting and stopping', () => {
+    it('holds a service that is still stopping: a stop glyph, nothing to press', async () => {
+      const h = await startLinked();
+      const next = state();
+      const api = next.groups[0]?.commands[0];
+      if (api) Object.assign(api, { status: 'stopping' });
+      h.source().emit('state', next);
+
+      const toggle = buttonNamed('API se está deteniendo');
+      expect(toggle.disabled).toBe(true);
+      expect(rowText(rowsOf(cards()[0])[0], '.command-sub')).toBe(
+        'Deteniendo…',
+      );
+      expect(document.querySelector('[aria-label="Iniciar API"]')).toBeNull();
+    });
+
     it('stops a running service and starts a stopped one', async () => {
       const h = await startLinked();
       h.answer('process.stop', { status: 200, body: { ok: true } });

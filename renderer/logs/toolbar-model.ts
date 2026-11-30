@@ -79,7 +79,7 @@ export function runPillFor(
   if (item.status === 'error')
     return stoppedPill('error', 'Con errores', runtime);
   if (item.status === 'stopping')
-    return stoppedPill('stopped', 'Parando', runtime);
+    return stoppedPill('stopped', 'Deteniendo', runtime);
   if (item.status === 'done')
     return stoppedPill('stopped', 'Terminado', runtime);
   return stoppedPill('stopped', 'Parado', runtime);
