@@ -12,6 +12,7 @@ import type { GlobalSettings, Group } from '../src/domain-types.js';
  */
 const mocks = vi.hoisted(() => ({
   child: null as null | EventEmitter,
+  softStops: 0,
 }));
 
 vi.mock('../src/platform.js', async (importActual) => ({
@@ -39,6 +40,7 @@ vi.mock('../src/process/spawn.js', async (importActual) => ({
   ...(await importActual<typeof import('../src/process/spawn.js')>()),
   // The soft stop worked: the service exits on its own with code 1.
   killGroup: () => {
+    mocks.softStops += 1;
     queueMicrotask(() => mocks.child?.emit('exit', 1, null));
     return null;
   },
@@ -71,5 +73,21 @@ describe('src/process-manager.ts — a Windows stop', () => {
       status: 'stopped',
       lastError: null,
     });
+  });
+
+  it('joins a stop already under way instead of starting a second', async () => {
+    const pm = new ProcessManager({
+      getGroup: () => GROUP,
+      listGroups: () => [GROUP],
+      getGlobalSettings: () => ({}) as GlobalSettings,
+    });
+    const id = makeCommandId('g1', 'c1');
+    pm.start(id);
+    mocks.softStops = 0;
+    const first = pm.stop(id);
+    const second = pm.stop(id); // a double click
+    expect(second).toBe(first);
+    await first;
+    expect(mocks.softStops).toBe(1);
   });
 });

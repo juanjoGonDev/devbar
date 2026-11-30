@@ -31,6 +31,8 @@ import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
+
+type StopResult = { ok: boolean; error?: string | undefined };
 export { deriveColor } from './process/tray-color.js';
 export type { ProcessEntry } from './process/state.js';
 
@@ -45,6 +47,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   // may already have run against a replaced state) could match a REUSED
   // pid and mislabel an unrelated process's natural exit as "stopped".
   private readonly killRequested = new Set<number>();
+  /** The stop under way for each child: asking again joins it. */
+  private readonly stops = new WeakMap<object, Promise<StopResult>>();
   /** Port detection mutes its own probe's echo here (src/ports/probe-noise). */
   readonly probeNoise = createProbeNoise();
   constructor(private readonly configStore: ConfigStoreLike) {
@@ -407,17 +411,20 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     }
     return { ok: failed.length === 0, failed };
   }
-  async stop(id: string): Promise<{ ok: boolean; error?: string | undefined }> {
+  stop(id: string): Promise<StopResult> {
     const state = this.states.get(id);
+    // A second click, or stopAll during a stop: no second helper or timer.
+    const inFlight = state?.child && this.stops.get(state.child);
+    if (inFlight) return inFlight;
     if (!state?.child || state.status !== 'running') {
       this.setState(id, { status: 'stopped', child: null });
-      return { ok: true };
+      return Promise.resolve({ ok: true });
     }
     const child = state.child;
     // Windows-only: on macOS/Linux the kill arrives as a signal, which the
     // exit handler sees directly (see killRequested).
     if (isWin && child.pid != null) this.killRequested.add(child.pid);
-    return new Promise((resolve) => {
+    const stopping = new Promise<StopResult>((resolve) => {
       let settled = false;
       const timers = new Set<NodeJS.Timeout>();
       const finish = (ok: boolean, error?: string) => {
@@ -456,5 +463,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       const error = killGroup(child, 'SIGTERM');
       if (error) finish(false, error.message);
     });
+    this.stops.set(child, stopping);
+    void stopping.finally(() => this.stops.delete(child));
+    return stopping;
   }
 }
