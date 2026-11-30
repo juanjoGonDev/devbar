@@ -81,7 +81,7 @@ export function runPillFor(
   if (stuckStopping(item))
     return stoppedPill('error', 'No se pudo detener', runtime);
   if (item.status === 'stopping')
-    return stoppedPill('stopped', 'Deteniendo', runtime);
+    return stoppedPill('stopped', 'Deteniendo…', runtime);
   if (item.status === 'done')
     return stoppedPill('stopped', 'Terminado', runtime);
   return stoppedPill('stopped', 'Parado', runtime);

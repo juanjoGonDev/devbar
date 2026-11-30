@@ -137,7 +137,7 @@ describe('renderer/logs/toolbar-model.ts', () => {
 
     it('names the in-between and finished states', () => {
       expect(runPillFor(item({ status: 'stopping' }), now).text).toBe(
-        'Deteniendo',
+        'Deteniendo…',
       );
       expect(runPillFor(item({ status: 'done' }), now).text).toBe('Terminado');
     });

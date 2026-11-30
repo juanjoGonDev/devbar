@@ -125,7 +125,7 @@ describe('renderer/logs/header.ts', () => {
       header.renderHeaderRunState();
       expect(elements.runBtn.hidden).toBe(false);
       expect(iconText(elements.runBtn)).toBe('[square]');
-      expect(elements.runBtn.title).toBe('Parar');
+      expect(elements.runBtn.title).toBe('Detener');
       expect(elements.runBtn.classList.contains('on')).toBe(true);
       expect(elements.restartBtn.hidden).toBe(false);
     });

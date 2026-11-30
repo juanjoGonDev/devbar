@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
+import { iconText } from './helpers/icon-text.js';
 
 import {
   drain,
@@ -150,23 +151,36 @@ describe('renderer/logs/menu.ts', () => {
     });
 
     it('takes in the folded run controls and the silenced toggle, first', () => {
-      elements.runBtn.setAttribute('aria-label', 'Parar');
+      elements.runBtn.setAttribute('aria-label', 'Detener');
+      elements.runBtn.dataset.glyph = 'square';
       elements.silenceToggleCountEl.textContent = '2';
       fold(elements.restartBtn, elements.runBtn, elements.silenceToggleBtn);
       elements.moreBtn.click();
       expect(labels()).toEqual([
         'Reiniciar',
-        'Parar',
+        'Detener',
         'Silenciados (2)',
         'Copiar todo',
         'Vaciar',
         'Mostrar actividad',
       ]);
+      // The run entry's icon is the button's own glyph.
+      const run = items().find((item) => labelOf(item) === 'Detener');
+      expect(iconText(run as HTMLElement)).toContain('[square]');
       // Set apart from the view's own actions by a line of their own.
       // (The sidebar's resize handle is a separator too, outside the menu.)
       expect(
         document.querySelectorAll('[role="menu"] [role="separator"]'),
       ).toHaveLength(2);
+    });
+
+    it('leaves out a run control that is disabled, as a stop under way', () => {
+      elements.runBtn.setAttribute('aria-label', 'Deteniendo…');
+      elements.runBtn.disabled = true;
+      fold(elements.runBtn);
+      elements.moreBtn.click();
+      expect(labels()).not.toContain('Deteniendo…');
+      elements.runBtn.disabled = false;
     });
 
     it('leaves out a run control the service does not have', () => {

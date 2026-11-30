@@ -206,7 +206,7 @@ export function paintSideItem(row: HTMLElement, item: LogListItem): void {
       : stuckStopping(item)
         ? 'Forzar la detención'
         : running
-          ? 'Parar'
+          ? 'Detener'
           : 'Arrancar';
     run.setAttribute('aria-label', run.title);
     run.classList.toggle('on', running);

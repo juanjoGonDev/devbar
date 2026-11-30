@@ -179,7 +179,7 @@ describe('renderer/logs/sidebar-rows.ts', () => {
       );
       const run = running.getElementsByClassName('s-run')[0] as HTMLElement;
       expect(iconText(run)).toBe('[square]');
-      expect(run.title).toBe('Parar');
+      expect(run.title).toBe('Detener');
       expect(run.classList.contains('on')).toBe(true);
 
       const stopped = buildRow(item({ status: 'stopped' }));

@@ -97,7 +97,7 @@ function renderRunControls(item: LogListItem | null): void {
       : item && stuckStopping(item)
         ? 'Forzar la detención'
         : running
-          ? 'Parar'
+          ? 'Detener'
           : 'Iniciar';
     runBtn.setAttribute('aria-label', runBtn.title);
     runBtn.classList.toggle('on', running);
