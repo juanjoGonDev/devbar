@@ -477,7 +477,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       // Its root is gone but something of it is not: never `running` again
       // (a later stop reaches the job only); stopped once the job drains.
       this.setState(id, { lastError: result.error ?? null });
-      this.jobs.whenDrained(child, end, () => this.owns(id, child));
+      this.jobs.holdUntilDrained(child, end, () => this.owns(id, child));
     } else if (!result.ok && ours)
       // Failed stop (kill error or the give-up) with the root alive: keep
       // it RUNNING with its handle so a later start() cannot launch a

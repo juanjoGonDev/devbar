@@ -150,6 +150,27 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job?.closed).toBeGreaterThan(0);
   });
 
+  it('settles a service as its exit said when a second stop ends what the first could not', async () => {
+    const pm = manager();
+    pm.start(CMD);
+    const first = pm.stop(CMD);
+    await vi.advanceTimersByTimeAsync(6_500); // gave up: dead root, live job
+    await first;
+    expect(pm.getState(CMD).lastError).toBe(
+      'child still alive after forced kill',
+    );
+    if (mocks.job) mocks.job.empty = true;
+    const second = pm.stop(CMD); // the job is terminated, and drains
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(second).resolves.toEqual({ ok: true });
+    // What its root's exit said, not a bare «stopped».
+    expect(pm.getState(CMD)).toMatchObject({
+      status: 'stopped',
+      lastError: null,
+    });
+    expect(pm.getState(CMD).lastFinishedAt).not.toBeNull();
+  });
+
   it('settles a command whose root exited on its own, leaving its job alone', () => {
     const pm = manager();
     pm.start(CMD);
