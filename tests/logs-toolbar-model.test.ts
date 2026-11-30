@@ -141,6 +141,12 @@ describe('renderer/logs/toolbar-model.ts', () => {
       );
       expect(runPillFor(item({ status: 'done' }), now).text).toBe('Terminado');
     });
+
+    it('says in red that a stop gave up', () => {
+      expect(
+        runPillFor(item({ status: 'stopping', lastError: 'queda' }), now),
+      ).toMatchObject({ tone: 'error', text: 'No se pudo detener' });
+    });
   });
 
   describe('tallyLevels', () => {

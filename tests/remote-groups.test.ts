@@ -168,6 +168,9 @@ describe('renderer/remote/groups-tab.ts', () => {
 
       const toggle = buttonNamed('Forzar la detención de API');
       expect(toggle.disabled).toBe(false);
+      expect(rowText(rowsOf(cards()[0])[0], '.command-sub')).toBe(
+        'No se pudo detener',
+      );
       tap(toggle);
       await settle();
       expect(h.callsTo('process.stop')[0]?.body).toEqual({

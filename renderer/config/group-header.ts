@@ -97,9 +97,11 @@ export function buildGroupHeader(
       dot,
       running > 0
         ? `${running} en marcha`
-        : stopping > 0
-          ? 'Deteniendo…'
-          : 'Parado',
+        : deps.runtime.stuckCount(group.id) > 0
+          ? 'No se pudo detener'
+          : stopping > 0
+            ? 'Deteniendo…'
+            : 'Parado',
     );
     status.classList.toggle('is-running', running + stopping > 0);
 

@@ -321,9 +321,11 @@ export function createSubLists(deps: SubListsDeps): SubLists {
         row.classList.toggle('is-running', deps.runtime.isRunning(groupId, id));
         const dot = row.querySelector<HTMLElement>('.sub-running-dot');
         if (dot)
-          dot.title = deps.runtime.isStopping(groupId, id)
-            ? 'Deteniendo…'
-            : 'En marcha';
+          dot.title = deps.runtime.isStuck(groupId, id)
+            ? 'No se pudo detener'
+            : deps.runtime.isStopping(groupId, id)
+              ? 'Deteniendo…'
+              : 'En marcha';
       }
     },
   };

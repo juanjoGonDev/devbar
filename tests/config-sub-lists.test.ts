@@ -392,13 +392,34 @@ describe('renderer/config/sub-lists.ts', () => {
         {
           groupId: 'group-api',
           currentBranch: null,
-          commands: [{ commandId: 'cmd-web', status: 'stopping' }],
+          commands: [
+            { commandId: 'cmd-web', status: 'stopping', lastError: null },
+          ],
           actions: [],
         },
       ]);
       const row = itemRows('command')[1];
       expect(row.classList.contains('is-running')).toBe(true);
       expect(tipOf(row.querySelector('.sub-running-dot'))).toBe('Deteniendo…');
+    });
+
+    it('says a row whose stop gave up could not be stopped', async () => {
+      const w = await open({ commands: [command('api'), command('web')] });
+      await w.push('onUpdate', [
+        {
+          groupId: 'group-api',
+          currentBranch: null,
+          commands: [
+            { commandId: 'cmd-web', status: 'stopping', lastError: 'queda' },
+          ],
+          actions: [],
+        },
+      ]);
+      const row = itemRows('command')[1];
+      expect(row.classList.contains('is-running')).toBe(true);
+      expect(tipOf(row.querySelector('.sub-running-dot'))).toBe(
+        'No se pudo detener',
+      );
     });
 
     it('duplicates an item as a copy that does not start on its own', async () => {

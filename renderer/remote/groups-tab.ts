@@ -120,6 +120,7 @@ export function createGroupsTab(
       paint();
       ticks.push(paint);
     } else if (command.status === 'starting') sub.textContent = 'Arrancando…';
+    else if (stuckStopping(command)) sub.textContent = 'No se pudo detener';
     else if (command.status === 'stopping') sub.textContent = 'Deteniendo…';
     else if (command.status === 'error')
       sub.textContent = 'Error · mira los logs';
