@@ -28,6 +28,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
       cancelAll: () => calls.push('cancel'),
     },
     processManager: {
+      endsWithDevBar: () => false,
       runningIds: () => [],
       stopAll: async () => {
         if (stopAllDelay) await stopAllDelay;
@@ -236,6 +237,7 @@ describe('src/main/shutdown.ts', () => {
     it('still finishes when stopAll blows up', async () => {
       const h = harness({
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => Promise.reject(new Error('wedged')),
@@ -282,6 +284,7 @@ describe('src/main/shutdown.ts', () => {
       const h = harness({
         stopUpdates: () => order.push('stopUpdates'),
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
@@ -302,6 +305,7 @@ describe('src/main/shutdown.ts', () => {
           throw new Error('timer gone');
         },
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
@@ -355,6 +359,7 @@ describe('src/main/shutdown.ts', () => {
           // A confirm-gated service and a pre-script are not resumable, but
           // they still run.
           runningIds: () => ['cmd:g1:gated', 'pre:g1:migrate'],
+          endsWithDevBar: () => false,
           forceKillAll: () => undefined,
           stopAll: () => new Promise(() => undefined),
         },
@@ -378,6 +383,7 @@ describe('src/main/shutdown.ts', () => {
           workflows: [],
         }),
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => (stopping ? ['cmd:g1:api'] : []),
           forceKillAll: () => undefined,
           stopAll: () => {
@@ -412,6 +418,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => undefined,
           stopAll: () => {
@@ -450,6 +457,7 @@ describe('src/main/shutdown.ts', () => {
           snapshot: () => true,
         }),
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => [],
           stopAll: () => {
             order.push('stopAll');
@@ -565,6 +573,7 @@ describe('src/main/shutdown.ts', () => {
       let stops = 0;
       const h = harness({
         processManager: {
+          endsWithDevBar: () => false,
           runningIds: () => [],
           forceKillAll: () => h.calls.push('forceKillAll'),
           stopAll: () => {
@@ -681,6 +690,27 @@ describe('src/main/shutdown.ts', () => {
       h.controller.onTerminalSignal();
       await h.controller.cleanup();
       expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web']);
+    });
+
+    it('keeps a Windows service in its job in the snapshot: it ends with DevBar', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const h = harness({
+        processManager: {
+          endsWithDevBar: (id) => id === 'cmd:g1:web',
+          runningIds: () => [],
+          forceKillAll: () => undefined,
+          stopAll: () =>
+            Promise.resolve({
+              ok: false,
+              failed: ['cmd:g1:web', 'cmd:g1:api'],
+            }),
+        },
+      });
+      h.controller.onTerminalSignal();
+      await h.controller.cleanup();
+      // api may outlive DevBar (no job): left out; web dies with it: kept.
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web']);
+      error.mockRestore();
     });
 
     it('drops only the survivors from what the notice saw', async () => {

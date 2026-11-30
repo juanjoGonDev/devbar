@@ -130,20 +130,14 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     const group = this.configStore.getGroup(parsed.groupId);
     if (!group) return null;
     if (parsed.kind === 'command') {
-      const target = group.commands.find(
-        (command) => command.id === parsed.commandId,
-      );
+      const target = group.commands.find((c) => c.id === parsed.commandId);
       return target ? { group, target, kind: 'command' } : null;
     }
     if (parsed.kind === 'action') {
-      const target = group.actions.find(
-        (action) => action.id === parsed.actionId,
-      );
+      const target = group.actions.find((a) => a.id === parsed.actionId);
       return target ? { group, target, kind: 'action' } : null;
     }
-    const target = group.preScripts.find(
-      (script) => script.id === parsed.scriptId,
-    );
+    const target = group.preScripts.find((s) => s.id === parsed.scriptId);
     return target ? { group, target, kind: 'prescript' } : null;
   }
   recount(id: string): void {
@@ -223,6 +217,14 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   /** Everything still running, pre-scripts and confirm-gated ones included. */
   runningIds(): string[] {
     return [...this.states].flatMap(([id, s]) => (live(s.status) ? [id] : []));
+  }
+  /**
+   * Whether `id` ends with DevBar whatever happens: a Windows service in its
+   * job (see ./process/windows-job.ts).
+   */
+  endsWithDevBar(id: string): boolean {
+    const child = this.states.get(id)?.child;
+    return !!child && this.jobs.get(child) !== null;
   }
   /** Root pid of every running command: what a socket scan walks down from. */
   runningCommandRoots(): Array<{ id: string; pid: number }> {

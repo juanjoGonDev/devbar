@@ -231,6 +231,15 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job?.terminated).toBe(1);
   });
 
+  it('says which of what runs ends with DevBar anyway: services in a job', () => {
+    const pm = manager();
+    pm.start(CMD);
+    pm.start(ACT);
+    expect(pm.endsWithDevBar(CMD)).toBe(true);
+    expect(pm.endsWithDevBar(ACT)).toBe(false);
+    expect(pm.endsWithDevBar('cmd:g1:none')).toBe(false);
+  });
+
   it('lets go of the job of a service that never started', () => {
     const pm = manager();
     pm.start(CMD);

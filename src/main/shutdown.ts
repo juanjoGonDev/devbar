@@ -73,6 +73,8 @@ export interface ShutdownDeps {
     stopAll(): Promise<{ ok: boolean; failed: string[] }>;
     /** Everything still running, whether it may be resumed or not. */
     runningIds(): string[];
+    /** Whether `id` ends with DevBar anyway (a Windows service's job). */
+    endsWithDevBar(id: string): boolean;
     /** Last resort, no grace: the process is about to be terminated. */
     forceKillAll(): void;
   };
@@ -239,9 +241,14 @@ export function createShutdownController(
         // A service that survived the quit is STILL RUNNING: resuming it on the
         // next launch would start a second copy (port conflicts, duplicate
         // work). Rewrite the snapshot without it — successfully stopped
-        // commands keep their resume entries.
+        // commands keep their resume entries, and so does a Windows service
+        // in its job: it ends with DevBar anyway.
         if (running && tracker) {
-          const survivors = new Set(stopped.failed);
+          const survivors = new Set(
+            stopped.failed.filter(
+              (id) => !deps.processManager.endsWithDevBar(id),
+            ),
+          );
           const gone = (id: string): boolean => !survivors.has(id);
           tracker.flush(reason, running.services.filter(gone), {
             actions: running.actions.filter(gone),
