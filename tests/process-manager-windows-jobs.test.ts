@@ -222,6 +222,15 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job).toMatchObject({ terminated: 0, closed: 0 });
   });
 
+  it('stops what the session end forced without a second, soft stop', () => {
+    const pm = manager();
+    pm.start(CMD);
+    pm.forceKillAll();
+    void pm.stopAll(); // the cleanup that follows
+    expect(mocks.signals).toEqual([]); // no Ctrl+C helper, no taskkill
+    expect(mocks.job?.terminated).toBe(1);
+  });
+
   it('lets go of the job of a service that never started', () => {
     const pm = manager();
     pm.start(CMD);

@@ -165,6 +165,15 @@ describe('src/process/stop-tree.ts', () => {
     await expect(stopping).resolves.toEqual({ ok: true });
   });
 
+  it('sends nothing for a child already forced down, only waiting for it', async () => {
+    const child = fakeChild();
+    const stopping = stopTree(child, null, true);
+    await vi.advanceTimersByTimeAsync(5_000); // not even at the grace
+    expect(mocks.signals).toEqual([]);
+    rootExits(child, 1);
+    await expect(stopping).resolves.toEqual({ ok: true });
+  });
+
   it('fails at once when the soft stop cannot be sent', async () => {
     mocks.softError = new Error('spawn taskkill EMFILE');
     await expect(stopTree(fakeChild(), fakeJob())).resolves.toEqual({

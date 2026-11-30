@@ -398,7 +398,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     for (const child of children)
       if (isWin && child.pid != null) this.killRequested.add(child.pid);
     // A job ends every process of its service at once; the rest by tree.
-    forceKillTrees(this.jobs.terminateAll(children));
+    forceKillTrees(this.jobs.forceAll(children));
   }
   /**
    * Stops every running service. A service whose stop FAILED (kill error or
@@ -440,8 +440,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // «Deteniendo…» until every process of it is gone: no stop or start
     // meanwhile.
     this.setState(id, { status: 'stopping' });
-    const stopping = stopTree(child, this.jobs.get(child)).then((result) =>
-      this.settleStop(id, child, result),
+    const stopping = stopTree(child, ...this.jobs.stopPlan(child)).then(
+      (result) => this.settleStop(id, child, result),
     );
     this.stops.set(child, stopping);
     void stopping.finally(() => this.stops.delete(child));

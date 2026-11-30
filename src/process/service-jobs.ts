@@ -18,6 +18,8 @@ export class ServiceJobs {
   private readonly jobs = new WeakMap<object, WindowsJob>();
   /** What settles each service once it is gone: set when its root exits. */
   private readonly endings = new WeakMap<object, () => void>();
+  /** Children the session end already forced down: their stops only wait. */
+  private readonly forced = new WeakSet<object>();
 
   /**
    * The factory, resolved BEFORE the spawn: koffi's first load must not
@@ -42,10 +44,21 @@ export class ServiceJobs {
     this.jobs.get(child)?.close();
   }
 
-  /** Ends every job at once; answers the children that have none. */
-  terminateAll<T extends object>(children: readonly T[]): T[] {
-    for (const child of children) this.jobs.get(child)?.terminate();
+  /**
+   * The session end: ends every job at once, marking every child forced;
+   * answers the children that have no job (forced by their tree instead).
+   */
+  forceAll<T extends object>(children: readonly T[]): T[] {
+    for (const child of children) {
+      this.forced.add(child);
+      this.jobs.get(child)?.terminate();
+    }
     return children.filter((child) => !this.jobs.has(child));
+  }
+
+  /** What a stop of `child` works with: its job, and whether it was forced. */
+  stopPlan(child: object): [job: WindowsJob | null, forced: boolean] {
+    return [this.get(child), this.forced.has(child)];
   }
 
   /**

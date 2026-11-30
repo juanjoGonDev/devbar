@@ -330,9 +330,10 @@ export function createShutdownController(
       // that may outlive the end), then every tree is FORCE-stopped
       // synchronously within a few seconds — a soft stop could not run
       // meanwhile, so a Windows logoff or shutdown is not graceful (a quit
-      // or an update is) — and only then the cleanup starts, whose soft
-      // stops find nothing left to send Ctrl+C to. Best effort: Windows may
-      // end DevBar before every tree is gone.
+      // or an update is) — and only then the cleanup starts: its stops of
+      // what was forced send nothing (no Ctrl+C helper, no taskkill) and
+      // only wait for it to be gone. Best effort: Windows may end DevBar
+      // before every tree is gone.
       const tracker = deps.smokeMode ? null : deps.sessionResume();
       if (phase === 'idle' && tracker) flushResume(tracker, resumableSet());
       if (phase !== 'done') deps.processManager.forceKillAll();

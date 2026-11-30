@@ -37,6 +37,8 @@ export const rootExited = (child: {
 export function stopTree(
   child: ChildProcessWithoutNullStreams,
   job: WindowsJob | null,
+  /** Already forced down (the session end): nothing is sent, only waited. */
+  forced = false,
 ): Promise<StopResult> {
   return new Promise((resolve) => {
     let settled = false;
@@ -52,7 +54,7 @@ export function stopTree(
     timers.push(
       setTimeout(() => {
         if (job) job.terminate();
-        else killGroup(child, 'SIGKILL');
+        else if (!forced) killGroup(child, 'SIGKILL');
       }, STOP_GRACE_MS),
       // Both kill attempts failed: resolve instead of hanging until the
       // shutdown deadline — the caller sees the failure, and the log line
@@ -85,6 +87,7 @@ export function stopTree(
       if (child.pid != null) releaseSoftKill(child.pid);
       if (job?.empty() !== false) finish({ ok: true });
     });
+    if (forced) return; // no Ctrl+C helper racing the forced kill
     const error = killGroup(child, 'SIGTERM');
     if (error) finish({ ok: false, error: error.message });
   });
