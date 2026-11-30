@@ -82,14 +82,17 @@ function renderRunControls(item: LogListItem | null): void {
   renderPortPill(item);
   const runnable = canRun(item);
   const running = isRunning(item);
+  // Asked to stop and not gone yet: nothing to press until it exits.
+  const stopping = item?.status === 'stopping';
   runBtn.hidden = !runnable;
+  runBtn.disabled = stopping;
   if (runnable) {
-    const glyph = running ? 'square' : 'play';
+    const glyph = running || stopping ? 'square' : 'play';
     if (runBtn.dataset.glyph !== glyph) {
       runBtn.dataset.glyph = glyph;
       runBtn.replaceChildren(icon(glyph));
     }
-    runBtn.title = running ? 'Parar' : 'Iniciar';
+    runBtn.title = stopping ? 'Deteniendo…' : running ? 'Parar' : 'Iniciar';
     runBtn.setAttribute('aria-label', runBtn.title);
     runBtn.classList.toggle('on', running);
   }

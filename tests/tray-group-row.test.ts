@@ -388,6 +388,13 @@ describe('renderer/tray/group-row.ts', () => {
       expect(api.stopProcess).toHaveBeenCalledWith('g1:c1');
     });
 
+    it('holds a stopping one: «Deteniendo…», nothing to click', () => {
+      const el = expandedWith(withCommand({ status: 'stopping' }));
+      const toggle = q(el, '.stop-btn') as HTMLButtonElement;
+      expect(toggle.getAttribute('aria-label')).toBe('Deteniendo…');
+      expect(toggle.disabled).toBe(true);
+    });
+
     it('opens that command’s logs', () => {
       const el = expandedWith(withCommand());
       click(q(el, '.cmd-sub-btn'));

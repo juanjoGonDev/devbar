@@ -33,6 +33,10 @@ import { createProbeNoise } from './ports/probe-noise.js';
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 
 type StopResult = { ok: boolean; error?: string | undefined };
+
+/** Running, or still on its way out after a stop. */
+const live = (status: string): boolean =>
+  status === 'running' || status === 'stopping';
 export { deriveColor } from './process/tray-color.js';
 export type { ProcessEntry } from './process/state.js';
 
@@ -222,9 +226,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   /** Everything still running, pre-scripts and confirm-gated ones included. */
   runningIds(): string[] {
-    return [...this.states].flatMap(([id, s]) =>
-      s.status === 'running' ? [id] : [],
-    );
+    return [...this.states].flatMap(([id, s]) => (live(s.status) ? [id] : []));
   }
   /** Root pid of every running command: what a socket scan walks down from. */
   runningCommandRoots(): Array<{ id: string; pid: number }> {
@@ -247,7 +249,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     if (!resolved) return { ok: false, error: 'Process not found' };
     const { group, target, kind } = resolved,
       current = this.getState(processId);
-    if (current.status === 'running') return { ok: true };
+    if (live(current.status)) return { ok: true }; // stopping: not yet
     if (!target.command) {
       this.setState(processId, {
         status: 'stopped',
@@ -380,7 +382,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    */
   forceKillAll(): void {
     const children = [...this.states.values()].flatMap((state) =>
-      state.status === 'running' && state.child ? [state.child] : [],
+      live(state.status) && state.child ? [state.child] : [],
     );
     for (const child of children)
       if (isWin && child.pid != null) this.killRequested.add(child.pid);
@@ -395,7 +397,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    */
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
     const running = [...this.states]
-      .filter(([, state]) => state.status === 'running' && state.child)
+      .filter(([, state]) => live(state.status) && state.child)
       .map(([id]) => id);
     const results = await Promise.all(
       running.map(async (id) => ({ id, result: await this.stop(id) })),
@@ -443,7 +445,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         // alive. Keep it tracked as RUNNING with its handle so a later
         // start() cannot launch a duplicate on the same port — the exit
         // handler settles it to stopped when it actually dies.
-        if (!ok && error) this.setState(id, { lastError: error });
+        if (!ok)
+          this.setState(id, { status: 'running', lastError: error ?? null });
         if (ok) this.setState(id, { status: 'stopped', child: null });
         resolve(ok ? { ok } : { ok, error });
       };
@@ -460,6 +463,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       // After start()'s exit handler, which reads `killRequested` to log
       // the exit as a stop.
       child.once('exit', () => finish(true));
+      // «Deteniendo…» until it exits: no stop or start meanwhile.
+      this.setState(id, { status: 'stopping' });
       const error = killGroup(child, 'SIGTERM');
       if (error) finish(false, error.message);
     });

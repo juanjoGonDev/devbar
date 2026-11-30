@@ -123,8 +123,9 @@ export function findRunnable(
 
 export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
   const { configStore, processManager, broadcast } = deps;
+  // A sibling still stopping holds its port too: its stop is joined.
   const running = (pid: string): boolean =>
-    processManager.getState(pid).status === 'running';
+    ['running', 'stopping'].includes(processManager.getState(pid).status);
 
   return {
     runAction: async (groupId, actionId) => {

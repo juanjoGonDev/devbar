@@ -129,9 +129,19 @@ describe('renderer/logs/header.ts', () => {
       expect(elements.restartBtn.hidden).toBe(false);
     });
 
+    it('holds the control while a stop is under way', () => {
+      showing({ status: 'stopping', startedAt: Date.now() });
+      header.renderHeaderRunState();
+      expect(iconText(elements.runBtn)).toBe('[square]');
+      expect(elements.runBtn.title).toBe('Deteniendo…');
+      expect(elements.runBtn.disabled).toBe(true);
+      expect(elements.restartBtn.hidden).toBe(true);
+    });
+
     it('offers to start a stopped one, and nothing to restart', () => {
       showing({ status: 'stopped' });
       header.renderHeaderRunState();
+      expect(elements.runBtn.disabled).toBe(false);
       expect(iconText(elements.runBtn)).toBe('[play]');
       expect(elements.runBtn.title).toBe('Iniciar');
       expect(elements.runBtn.classList.contains('on')).toBe(false);

@@ -90,4 +90,21 @@ describe('src/process-manager.ts — a Windows stop', () => {
     await first;
     expect(mocks.softStops).toBe(1);
   });
+
+  it('reads «stopping» until it exits, and starts nothing meanwhile', async () => {
+    const pm = new ProcessManager({
+      getGroup: () => GROUP,
+      listGroups: () => [GROUP],
+      getGlobalSettings: () => ({}) as GlobalSettings,
+    });
+    const id = makeCommandId('g1', 'c1');
+    pm.start(id);
+    const child = mocks.child;
+    const stopped = pm.stop(id);
+    expect(pm.getState(id).status).toBe('stopping');
+    expect(pm.start(id)).toEqual({ ok: true });
+    expect(mocks.child).toBe(child); // no second copy on the same port
+    await stopped;
+    expect(pm.getState(id).status).toBe('stopped');
+  });
 });

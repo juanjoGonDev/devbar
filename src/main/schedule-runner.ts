@@ -190,7 +190,10 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
               .map((c) => makeCommandId(group.id, c.id))
               .filter(
                 (p) =>
-                  p !== pid && processManager.getState(p).status === 'running',
+                  p !== pid &&
+                  ['running', 'stopping'].includes(
+                    processManager.getState(p).status,
+                  ),
               );
             for (const p of others) await processManager.stop(p);
           }

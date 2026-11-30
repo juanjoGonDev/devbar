@@ -313,11 +313,14 @@ function buildCommandSubRow(
 
   // Start/stop button
   const isRunning = cs.status === 'running';
+  // Asked to stop and not gone yet: nothing to press until it exits.
+  const stopping = cs.status === 'stopping';
   const toggle = document.createElement('button');
   toggle.type = 'button';
-  toggle.className = `ghost cmd-sub-btn ${isRunning ? 'stop-btn' : 'start-btn'}`;
-  toggle.append(icon(isRunning ? 'square' : 'play'));
-  toggle.title = isRunning ? 'Detener' : 'Iniciar';
+  toggle.className = `ghost cmd-sub-btn ${isRunning || stopping ? 'stop-btn' : 'start-btn'}`;
+  toggle.append(icon(isRunning || stopping ? 'square' : 'play'));
+  toggle.title = stopping ? 'Deteniendo…' : isRunning ? 'Detener' : 'Iniciar';
+  toggle.disabled = stopping;
   toggle.setAttribute('aria-label', toggle.title);
   toggle.addEventListener('click', async (e) => {
     e.stopPropagation();
