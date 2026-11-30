@@ -63,8 +63,9 @@ vi.mock('node:child_process', async (importActual) => ({
 vi.mock('../src/process/spawn.js', async (importActual) => ({
   ...(await importActual<typeof import('../src/process/spawn.js')>()),
   // The soft stop worked: the service exits on its own with code 1.
-  killGroup: () => {
+  killGroup: (_c: unknown, _s: string, onSent?: (sent: boolean) => void) => {
     mocks.softStops += 1;
+    onSent?.(true);
     queueMicrotask(() => {
       const root = mocks.child as (EventEmitter & { exitCode?: number }) | null;
       if (root) root.exitCode = 1;

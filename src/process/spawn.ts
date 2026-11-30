@@ -147,6 +147,8 @@ export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
 export function killGroup(
   child: ChildProcessWithoutNullStreams | null,
   signal: NodeJS.Signals,
+  /** The graceful stop reached the service (true), or could not (false). */
+  onSent: (sent: boolean) => void = () => undefined,
 ): Error | null {
   if (!child?.pid) return null;
   if (isWin) {
@@ -155,14 +157,16 @@ export function killGroup(
     // (Y/N)?» on stdin after Ctrl+C: an ended stdin answers it with EOF
     // instead of leaving it waiting for the forced stop.
     child.stdin?.end();
-    return softKillTree(child.pid);
+    return softKillTree(child.pid, onSent);
   }
   try {
     process.kill(-child.pid, signal);
+    onSent(true);
     return null;
   } catch {
     try {
       child.kill(signal);
+      onSent(true);
       return null;
     } catch (error: unknown) {
       return error instanceof Error ? error : new Error(String(error));
@@ -171,16 +175,19 @@ export function killGroup(
 }
 
 /**
- * The Windows stop timeline, from the soft stop (sent at once):
- *   0 s      Ctrl+C to a service with its own console, its stdin ended, and
- *            a soft `taskkill /T` for windowed processes. The stop is done
- *            once the service's job (./windows-job.ts) is empty — every
- *            process it started — or, without a job, once its root exits;
+ * The Windows stop timeline. Its stdin is ended and a soft `taskkill /T`
+ * closes windowed processes at once; a service with its own console gets
+ * Ctrl+C from a helper, which needs up to CTRL_C_HELPER_TIMEOUT_MS (4 s)
+ * to say it was sent. From then (at once without a helper):
+ *   0 s      the stop is done once the service's job (./windows-job.ts) is
+ *            empty — every process it started — or, without a job, once
+ *            its root exits;
  *   5 s      STOP_GRACE_MS: the job is terminated, all of it at once
  *            (without a job, a root still running gets `taskkill /T /F`);
- *   6.5 s    STOP_GIVE_UP_MS: stop() reports the failure — under the
- *            shutdown's 8 s `stopAllDeadlineMs`.
- * POSIX follows the same timers with SIGTERM, then SIGKILL.
+ *   6.5 s    STOP_GIVE_UP_MS: stop() reports the failure.
+ * A helper that fails or never says `sent` forces the stop at once. At most
+ * 4 + 6.5 = 10.5 s: under the shutdown's 12 s `stopAllDeadlineMs`. POSIX
+ * follows the same timers with SIGTERM, then SIGKILL.
  */
 export const STOP_GRACE_MS = 5_000;
 export const STOP_GIVE_UP_MS = 6_500;
@@ -266,11 +273,15 @@ function forceKillTree(pid: number): Error | null {
  * (a console process "can only be terminated forcefully" by taskkill): the
  * forced kill after the grace period is what guarantees the stop.
  */
-function softKillTree(pid: number): Error | null {
+function softKillTree(
+  pid: number,
+  onSent: (sent: boolean) => void,
+): Error | null {
   // Ctrl+C only for a service with a console of its own (a GUI-launched
   // DevBar hides each one's): one started from a terminal shares DevBar's,
   // where the event would also hit DevBar and the terminal itself.
-  if (serviceSpawnOptions().windowsHide) sendCtrlC(pid);
+  if (serviceSpawnOptions().windowsHide) sendCtrlC(pid, onSent);
+  else onSent(true); // the soft taskkill below is all there is to send
   try {
     execFile(
       windowsTool('taskkill.exe'),
@@ -285,7 +296,12 @@ function softKillTree(pid: number): Error | null {
 }
 
 /** Launch the Ctrl+C helper; one that cannot even start is logged. */
-function sendCtrlC(pid: number): void {
+/**
+ * Launch the Ctrl+C helper; `onSent` says whether it reported the event
+ * raised — it prints `sent` then — or failed, timed out or never said so.
+ * One that cannot even start is logged.
+ */
+function sendCtrlC(pid: number, onSent: (sent: boolean) => void): void {
   const launchFailed = (error: Error): void =>
     console.warn(`Ctrl+C helper for ${String(pid)} failed: ${error.message}`);
   // Held until the helper settles: the service's pid cannot go to another
@@ -297,23 +313,25 @@ function sendCtrlC(pid: number): void {
       ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
       // Under the 5 s grace: never alive past the forced kill.
       { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
-      (error) => {
+      (error, stdout) => {
         release?.();
         softKillHelpers.delete(pid);
         // A string code (ENOENT…) is a launch failure; an exit code is the
         // helper's own answer, refused when the console is already gone.
         if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string')
           launchFailed(error as Error);
+        onSent(!error && String(stdout).includes('sent'));
       },
     );
     softKillHelpers.set(pid, helper);
   } catch (error: unknown) {
     release?.();
     launchFailed(error instanceof Error ? error : new Error(String(error)));
+    onSent(false);
   }
 }
 
-/** How long the Ctrl+C helper may run: less than stop()'s 5 s grace. */
+/** How long the Ctrl+C helper may run to say it sent the event. */
 const CTRL_C_HELPER_TIMEOUT_MS = 4_000;
 
 /** The Ctrl+C helper of each service being stopped, by service pid. */
@@ -346,6 +364,8 @@ function ctrlCScript(pid: number): string {
     `if (-not [DevBar.Console]::AttachConsole(${String(pid)})) { exit 1 };`,
     '[DevBar.Console]::SetConsoleCtrlHandler([System.IntPtr]::Zero, $true) | Out-Null;',
     'if (-not [DevBar.Console]::GenerateConsoleCtrlEvent(0, 0)) { exit 1 };',
+    // The pipe DevBar reads: the grace starts from here, not from launch.
+    "Write-Output 'sent';",
     'exit 0',
   ].join('\n');
 }

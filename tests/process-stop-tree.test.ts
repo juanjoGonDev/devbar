@@ -13,13 +13,25 @@ const mocks = vi.hoisted(() => ({
   signals: [] as string[],
   released: [] as number[],
   softError: null as Error | null,
+  /** Hold the helper's answer: the test calls `sentAnswer` itself. */
+  holdSent: false,
+  sentAnswer: null as null | ((sent: boolean) => void),
 }));
 
 vi.mock('../src/process/spawn.js', async (importActual) => ({
   ...(await importActual<typeof import('../src/process/spawn.js')>()),
-  killGroup: (_child: unknown, signal: string) => {
+  killGroup: (
+    _child: unknown,
+    signal: string,
+    onSent?: (sent: boolean) => void,
+  ) => {
     mocks.signals.push(signal);
-    return signal === 'SIGTERM' ? mocks.softError : null;
+    if (signal !== 'SIGTERM') return null;
+    if (mocks.softError) return mocks.softError;
+    // The Ctrl+C helper answers later, or never, when the test holds it.
+    if (mocks.holdSent) mocks.sentAnswer = onSent ?? null;
+    else onSent?.(true);
+    return null;
   },
   releaseSoftKill: (pid: number) => {
     mocks.released.push(pid);
@@ -76,6 +88,8 @@ describe('src/process/stop-tree.ts', () => {
     mocks.signals.length = 0;
     mocks.released.length = 0;
     mocks.softError = null;
+    mocks.holdSent = false;
+    mocks.sentAnswer = null;
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -172,6 +186,36 @@ describe('src/process/stop-tree.ts', () => {
     expect(mocks.signals).toEqual([]);
     rootExits(child, 1);
     await expect(stopping).resolves.toEqual({ ok: true });
+  });
+
+  it('starts the grace when Ctrl+C was sent, not when its helper launched', async () => {
+    mocks.holdSent = true;
+    const child = fakeChild();
+    const job = fakeJob(child);
+    const stopping = stopTree(child, job);
+    await vi.advanceTimersByTimeAsync(3_000); // the helper is still starting
+    mocks.sentAnswer?.(true);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(job.state.terminated).toBe(0); // a full 5 s from the event
+    await vi.advanceTimersByTimeAsync(1);
+    expect(job.state.terminated).toBe(1);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(stopping).resolves.toEqual({ ok: true });
+  });
+
+  it('forces the stop at once, saying so, when Ctrl+C never got through', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mocks.holdSent = true;
+    const child = fakeChild();
+    const job = fakeJob(child);
+    const stopping = stopTree(child, job, false, 'cmd:g1:web');
+    await vi.advanceTimersByTimeAsync(4_000);
+    mocks.sentAnswer?.(false); // failed, timed out, or never said `sent`
+    expect(job.state.terminated).toBe(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('cmd:g1:web'));
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(stopping).resolves.toEqual({ ok: true });
+    warn.mockRestore();
   });
 
   it('fails at once when the soft stop cannot be sent', async () => {

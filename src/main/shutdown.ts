@@ -137,7 +137,10 @@ export function createShutdownController(
   const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
   /** Windows' 'session-end' reaches every window: handled once. */
   let sessionEnded = false;
-  const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 8000;
+  // Above a Windows stop's worst case (Ctrl+C helper 4 s, then grace and
+  // give-up 6.5 s: see src/process/spawn.ts). The Windows installer .bat
+  // waits up to ~300 s for DevBar's pid, so a longer quit never races it.
+  const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 12_000;
   const forceExitDelayMs = deps.forceExitDelayMs ?? 4000;
   const now = deps.now ?? Date.now;
 

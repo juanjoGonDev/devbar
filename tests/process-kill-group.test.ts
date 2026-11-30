@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => ({
     kill: () => boolean;
   }>,
   /** Each Ctrl+C helper's callback, to settle it. */
-  helperCallbacks: [] as Array<(error: Error | null) => void>,
+  helperCallbacks: [] as Array<(error: Error | null, stdout?: string) => void>,
   /** Holds on a service's pid, in order, with their releases. */
   holds: [] as string[],
   /** What the next `spawnSync` calls return, in order (then success). */
@@ -110,6 +110,7 @@ vi.mock('node:child_process', () => ({
 type KillGroup = (
   child: ChildProcessWithoutNullStreams | null,
   signal: NodeJS.Signals,
+  onSent?: (sent: boolean) => void,
 ) => Error | null;
 
 /**
@@ -309,6 +310,30 @@ describe('src/process/spawn.ts — killGroup', () => {
       mocks.helperCallbacks.at(0)?.(null); // the helper exited
 
       expect(mocks.holds).toEqual(['hold:4242', 'release:4242']);
+    });
+
+    it('says Ctrl+C was sent only when its helper printed so', async () => {
+      sharedConsole(false);
+      mocks.helperCallbacks.length = 0;
+      const killGroup = await killGroupFor('win32');
+      const answers: boolean[] = [];
+      killGroup(fakeChild(4242), 'SIGTERM', (sent) => answers.push(sent));
+      const script =
+        mocks.helpers.find((h) => h.file === POWERSHELL) &&
+        mocks.execFileCalls.find((c) => c.file === POWERSHELL)?.args.at(-1);
+      expect(script).toContain("Write-Output 'sent'");
+      mocks.helperCallbacks.at(0)?.(null, 'sent\r\n');
+      killGroup(fakeChild(5353), 'SIGTERM', (sent) => answers.push(sent));
+      mocks.helperCallbacks.at(1)?.(new Error('exit code 1'), '');
+      expect(answers).toEqual([true, false]);
+    });
+
+    it('sends nothing but the soft taskkill to a shared console, at once', async () => {
+      sharedConsole(true);
+      const killGroup = await killGroupFor('win32');
+      const answers: boolean[] = [];
+      killGroup(fakeChild(4242), 'SIGTERM', (sent) => answers.push(sent));
+      expect(answers).toEqual([true]);
     });
 
     it('logs a Ctrl+C helper that cannot launch, and still closes the windows', async () => {

@@ -81,8 +81,13 @@ function rootExits(child: EventEmitter | undefined, code: number): void {
 
 vi.mock('../src/process/spawn.js', async (importActual) => ({
   ...(await importActual<typeof import('../src/process/spawn.js')>()),
-  killGroup: (child: EventEmitter, signal: string) => {
+  killGroup: (
+    child: EventEmitter,
+    signal: string,
+    onSent?: (sent: boolean) => void,
+  ) => {
     mocks.signals.push(signal);
+    onSent?.(true);
     if (signal === 'SIGTERM' && mocks.rootObeys)
       queueMicrotask(() => rootExits(child, 1));
     return null;

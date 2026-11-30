@@ -39,6 +39,8 @@ export function stopTree(
   job: WindowsJob | null,
   /** Already forced down (the session end): nothing is sent, only waited. */
   forced = false,
+  /** How the logs name it. */
+  name = `pid ${String(child.pid)}`,
 ): Promise<StopResult> {
   return new Promise((resolve) => {
     let settled = false;
@@ -51,33 +53,40 @@ export function stopTree(
       if (child.pid != null) releaseSoftKill(child.pid);
       resolve(result);
     };
-    timers.push(
-      setTimeout(() => {
-        if (job) job.terminate();
-        else if (!forced) killGroup(child, 'SIGKILL');
-      }, STOP_GRACE_MS),
+    const force = (): void => {
+      if (job) job.terminate();
+      else if (!forced) killGroup(child, 'SIGKILL');
+    };
+    /** The forced stop `after` ms from now (at once for 0), and the give-up
+     *  a second and a half after it. */
+    const escalate = (after: number): void => {
+      if (after === 0) force();
+      else timers.push(setTimeout(force, after));
       // Both kill attempts failed: resolve instead of hanging until the
       // shutdown deadline — the caller sees the failure, and the log line
       // from killGroup says why.
-      setTimeout(
-        () =>
-          finish({ ok: false, error: 'child still alive after forced kill' }),
-        STOP_GIVE_UP_MS,
-      ),
-    );
+      timers.push(
+        setTimeout(
+          () =>
+            finish({ ok: false, error: 'child still alive after forced kill' }),
+          after + STOP_GIVE_UP_MS - STOP_GRACE_MS,
+        ),
+      );
+    };
     if (job)
       timers.push(
         // Only once its root's exit was told too: the exit handler must run
-        // first, or what it reports (an action's `done`) would be lost.
+        // first, or what it reports (an action's `done`) would be lost. A
+        // job let go of meanwhile (another stop settled it) counts as empty.
         setInterval(() => {
-          if (rootExited(child) && job.empty() === true) finish({ ok: true });
+          if (rootExited(child) && job.empty() !== false) finish({ ok: true });
         }, JOB_POLL_MS),
       );
     if (rootExited(child)) {
       // The root is gone, and its pid may be another process's by now:
       // only the job can still be reached, and nothing in it is asked.
       if (!job) finish({ ok: true });
-      else job.terminate();
+      else escalate(0);
       return;
     }
     // The root's exit ends the stop unless its job still holds processes
@@ -87,8 +96,15 @@ export function stopTree(
       if (child.pid != null) releaseSoftKill(child.pid);
       if (job?.empty() !== false) finish({ ok: true });
     });
-    if (forced) return; // no Ctrl+C helper racing the forced kill
-    const error = killGroup(child, 'SIGTERM');
+    // No Ctrl+C helper racing the forced kill: only the wait.
+    if (forced) return escalate(STOP_GRACE_MS);
+    // The grace counts from the moment Ctrl+C was actually sent.
+    const error = killGroup(child, 'SIGTERM', (sent) => {
+      if (settled) return;
+      if (sent || rootExited(child)) return escalate(STOP_GRACE_MS);
+      console.warn(`Ctrl+C did not reach ${name}: forcing its stop`);
+      escalate(0);
+    });
     if (error) finish({ ok: false, error: error.message });
   });
 }

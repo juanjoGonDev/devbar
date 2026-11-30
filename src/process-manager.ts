@@ -442,7 +442,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // «Deteniendo…» until every process of it is gone: no stop or start
     // meanwhile.
     this.setState(id, { status: 'stopping' });
-    const stopping = stopTree(child, ...this.jobs.stopPlan(child)).then(
+    const stopping = stopTree(child, ...this.jobs.stopPlan(child), id).then(
       (result) => this.settleStop(id, child, result),
     );
     this.stops.set(child, stopping);
