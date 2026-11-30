@@ -46,7 +46,7 @@ vi.mock('../src/process/windows-job.js', () => ({
     return () => ({
       empty: () => {
         job.reads += 1;
-        return job.empty;
+        return job.closed > 0 ? null : job.empty; // a closed job says nothing
       },
       terminate: () => {
         job.terminated += 1;
@@ -180,6 +180,23 @@ describe('src/process-manager.ts — Windows service jobs', () => {
       lastError: null,
     });
     expect(pm.getState(CMD).lastFinishedAt).not.toBeNull();
+  });
+
+  it('lets a retry end when the drain wait settled the service first', async () => {
+    const pm = manager();
+    pm.start(CMD);
+    const first = pm.stop(CMD);
+    await vi.advanceTimersByTimeAsync(6_500); // gave up: the drain wait runs
+    await first;
+    await vi.advanceTimersByTimeAsync(850);
+    const retry = pm.stop(CMD); // its own check runs every 200 ms from here
+    await vi.advanceTimersByTimeAsync(100);
+    if (mocks.job) mocks.job.empty = true;
+    // The drain wait (each second since the give-up) sees it first, settles
+    // and lets go of the job; the retry then reads a closed job as drained.
+    await vi.advanceTimersByTimeAsync(300);
+    await expect(retry).resolves.toEqual({ ok: true });
+    expect(pm.getState(CMD).status).toBe('stopped');
   });
 
   it('settles a command whose root exited on its own, leaving its job alone', () => {
