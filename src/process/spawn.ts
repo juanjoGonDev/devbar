@@ -155,9 +155,12 @@ export function killGroup(
     if (signal === 'SIGKILL') return forceKillTree(child.pid);
     // An npm/pnpm `.cmd` service makes cmd.exe ask «Terminate batch job
     // (Y/N)?» on stdin after Ctrl+C: an ended stdin answers it with EOF
-    // instead of leaving it waiting for the forced stop.
-    child.stdin?.end();
-    return softKillTree(child.pid, onSent);
+    // instead of leaving it waiting for the forced stop. Only once the
+    // Ctrl+C attempt settled: an EOF before it could end the service early.
+    return softKillTree(child.pid, (sent) => {
+      child.stdin?.end();
+      onSent(sent);
+    });
   }
   try {
     process.kill(-child.pid, signal);

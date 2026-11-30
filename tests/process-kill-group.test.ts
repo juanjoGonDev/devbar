@@ -308,6 +308,23 @@ describe('src/process/spawn.ts — killGroup', () => {
         stdin: { end },
       } as unknown as ChildProcessWithoutNullStreams;
       killGroup(child, 'SIGTERM');
+      // Not before the Ctrl+C attempt settles: an EOF first could end the
+      // service before it got the event.
+      expect(end).not.toHaveBeenCalled();
+      mocks.helpers.find((h) => h.file === POWERSHELL)?.print('sent\r\n');
+      expect(end).toHaveBeenCalledTimes(1);
+    });
+
+    it('ends the stdin of a service sharing the console at once', async () => {
+      sharedConsole(true);
+      const killGroup = await killGroupFor('win32');
+      const end = vi.fn();
+      const child = {
+        pid: 4242,
+        kill: () => true,
+        stdin: { end },
+      } as unknown as ChildProcessWithoutNullStreams;
+      killGroup(child, 'SIGTERM');
       expect(end).toHaveBeenCalledTimes(1);
     });
 
