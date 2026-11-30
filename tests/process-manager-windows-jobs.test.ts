@@ -28,6 +28,8 @@ const mocks = vi.hoisted(() => ({
     empty: boolean | null;
     terminated: number;
     closed: number;
+    /** How often it was asked whether it is empty. */
+    reads: number;
   },
 }));
 
@@ -42,7 +44,10 @@ vi.mock('../src/process/windows-job.js', () => ({
     const job = mocks.job;
     if (!job) return null;
     return () => ({
-      empty: () => job.empty,
+      empty: () => {
+        job.reads += 1;
+        return job.empty;
+      },
       terminate: () => {
         job.terminated += 1;
       },
@@ -115,7 +120,7 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     mocks.children.length = 0;
     mocks.signals.length = 0;
     mocks.rootObeys = true;
-    mocks.job = { empty: false, terminated: 0, closed: 0 };
+    mocks.job = { empty: false, terminated: 0, closed: 0, reads: 0 };
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -230,6 +235,32 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     });
     // Let go of, never ended: the daemon it left is the user's.
     expect(mocks.job).toMatchObject({ closed: 1, terminated: 0 });
+  });
+
+  it('keeps a service whose job never drains through stopAll, then stops waiting on it', async () => {
+    const pm = manager();
+    pm.start(CMD);
+    const stopped = pm.stop(CMD);
+    await vi.advanceTimersByTimeAsync(6_500); // gave up: dead root, live job
+    await stopped;
+    // stopAll gives up on it again, and must not forget the live job.
+    const all = pm.stopAll();
+    await vi.advanceTimersByTimeAsync(6_500);
+    await expect(all).resolves.toMatchObject({ ok: false, failed: [CMD] });
+    expect(pm.getState(CMD).status).toBe('stopping');
+    expect(pm.getState(CMD).child).not.toBeNull();
+    // Once another stop settles it, the old wait lets go and stops asking.
+    if (mocks.job) mocks.job.empty = true;
+    const last = pm.stop(CMD);
+    await vi.advanceTimersByTimeAsync(200);
+    await expect(last).resolves.toEqual({ ok: true });
+    expect(pm.getState(CMD).status).toBe('stopped');
+    if (mocks.job) mocks.job.empty = false; // what the old wait would see
+    await vi.advanceTimersByTimeAsync(1_000);
+    const reads = mocks.job?.reads;
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(mocks.job?.reads).toBe(reads);
+    expect(mocks.job?.closed).toBeGreaterThan(0);
   });
 
   it('lets go of the job of an action that finished, or never started', () => {

@@ -96,8 +96,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     let buffer = this.logs.get(id);
     if (!buffer) this.logs.set(id, (buffer = []));
     const seq = this.getLogSeq(id) + 1;
-    this.logSeqs.set(id, seq);
-    entry.seq = seq;
+    this.logSeqs.set(id, (entry.seq = seq));
     buffer.push(entry);
     const limit = this.getLogLimit(id);
     if (buffer.length > limit) buffer.shift();
@@ -116,8 +115,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       return;
     }
     const seq = this.getLogSeq(id) + 1;
-    this.logSeqs.set(id, seq);
-    entry.seq = seq;
+    this.logSeqs.set(id, (entry.seq = seq));
     entry.replaces = previous.seq;
     buffer[buffer.length - 1] = entry;
     this.emit('log', { id, entry });
@@ -367,7 +365,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         killed || code === 0 ? null : `exited with code ${code}`;
       const ended = { lastError, lastFinishedAt: Date.now(), child: null };
       const end = (): void => {
-        if (this.states.get(processId)?.child !== child) return;
+        if (!this.owns(processId, child)) return;
         // Its job is let go of, never ended: what the root left running on
         // its own (a turbo or Gradle daemon) is the user's to keep.
         this.jobs.close(child);
@@ -408,17 +406,15 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    * survives for a later stop() to retry/escalate.
    */
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
-    const running = [...this.states]
-      .filter(([, state]) => live(state.status) && state.child)
-      .map(([id]) => id);
+    const ids = this.runningIds();
     const results = await Promise.all(
-      running.map(async (id) => ({ id, result: await this.stop(id) })),
+      ids.map(async (id) => ({ id, result: await this.stop(id) })),
     );
     const failed = results.filter((r) => !r.result.ok).map((r) => r.id);
     // Confirmed-stopped entries (including earlier stopped ones) release
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
-      if (state.status !== 'running' || !state.child) {
+      if (!live(state.status) || !state.child) {
         this.states.delete(id);
         this.logs.delete(id);
       }
@@ -449,6 +445,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     void stopping.finally(() => this.stops.delete(child));
     return stopping;
   }
+  /** Whether `id`'s current run is still `child`'s. */
+  private owns(id: string, child: object): boolean {
+    return this.states.get(id)?.child === child;
+  }
   private settleStop(
     id: string,
     child: ChildProcessWithoutNullStreams,
@@ -460,21 +460,23 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // a reused pid.
     if (child.pid != null) this.killRequested.delete(child.pid);
     // Left by its root's exit: settles it as stopped (an action as done).
-    const end = this.jobs.takeEnding(child);
-    const ours = this.states.get(id)?.child === child;
-    if (result.ok) {
-      // Its exit still to be told settles it from the exit handler.
-      if (end) end();
-      else if (rootExited(child)) {
-        this.jobs.close(child); // its root exited before this stop began
-        if (ours) this.setState(id, { status: 'stopped', child: null });
-      }
-    } else if (ours && end) {
+    // A root that exited before this stop began left none (already taken).
+    const end =
+      this.jobs.takeEnding(child) ??
+      (() => {
+        this.jobs.close(child);
+        if (this.owns(id, child))
+          this.setState(id, { status: 'stopped', child: null });
+      });
+    const ours = this.owns(id, child);
+    // A stop succeeds only once its root's exit was told (stopTree).
+    if (result.ok) end();
+    else if (!result.ok && ours && rootExited(child)) {
       // Its root is gone but something of it is not: never `running` again
       // (a later stop reaches the job only); stopped once the job drains.
       this.setState(id, { lastError: result.error ?? null });
-      this.jobs.whenDrained(child, end);
-    } else if (ours)
+      this.jobs.whenDrained(child, end, () => this.owns(id, child));
+    } else if (!result.ok && ours)
       // Failed stop (kill error or the give-up) with the root alive: keep
       // it RUNNING with its handle so a later start() cannot launch a
       // duplicate on the same port — its exit settles it when it dies.

@@ -62,18 +62,21 @@ export class ServiceJobs {
 
   /**
    * Runs `end` once `child`'s job holds no process: now, when it has no
-   * job or cannot be read, or else once a slow poll sees it empty.
+   * job or cannot be read, or else once a slow poll sees it empty. Stops
+   * waiting — and lets go of the job — once the service no longer `owns`
+   * that child (another stop settled it, or it was removed).
    */
-  whenDrained(child: object, end: () => void): void {
+  whenDrained(child: object, end: () => void, owns: () => boolean): void {
     const job = this.jobs.get(child);
     if (job?.empty() !== false) {
       end();
       return;
     }
     const poll = setInterval(() => {
-      if (job.empty() === false) return;
+      if (owns() && job.empty() === false) return;
       clearInterval(poll);
-      end();
+      if (owns()) end();
+      else job.close();
     }, DRAIN_POLL_MS);
   }
 }
