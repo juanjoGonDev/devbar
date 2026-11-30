@@ -8,7 +8,12 @@
  * function, or an open window would keep showing what the config said an hour
  * ago.
  */
-import { canRun, groupDotClass, isRunning } from '../log-status.js';
+import {
+  canRun,
+  groupDotClass,
+  isRunning,
+  stuckStopping,
+} from '../log-status.js';
 import { PIPELINE_LOG_GROUP_ID } from '../../src/pipeline-labels.js';
 import { toggleRunById } from './header.js';
 import { openScope, selectLog } from './scope.js';
@@ -185,14 +190,18 @@ export function paintSideItem(row: HTMLElement, item: LogListItem): void {
   if (run) {
     const runnable = canRun(item);
     run.style.display = runnable ? '' : 'none';
-    const running = isRunning(item);
-    const glyph = running ? 'square' : 'play';
+    // As the header: a stop that gave up may be asked for again; one under
+    // way may not, nor may it read as «Arrancar».
+    const running = isRunning(item) || stuckStopping(item);
+    const stopping = item.status === 'stopping' && !running;
+    run.disabled = stopping;
+    const glyph = running || stopping ? 'square' : 'play';
     // Repainted every second: only swap the glyph when the state flipped.
     if (run.dataset.icon !== glyph) {
       run.dataset.icon = glyph;
       run.replaceChildren(icon(glyph));
     }
-    run.title = running ? 'Parar' : 'Arrancar';
+    run.title = stopping ? 'Deteniendo…' : running ? 'Parar' : 'Arrancar';
     run.setAttribute('aria-label', run.title);
     run.classList.toggle('on', running);
   }

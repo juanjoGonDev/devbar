@@ -123,6 +123,22 @@ describe('renderer/logs/sidebar-rows.ts', () => {
       expect(dot(item({ status: 'stopped', errorCount: 3 }))).toBe('dot');
     });
 
+    it('shows a stop under way as a disabled «Deteniendo…», and one that gave up as a stop to retry', () => {
+      const run = (shown: LogListItem): HTMLButtonElement =>
+        buildRow(shown).getElementsByClassName('s-run')[0] as HTMLButtonElement;
+      const stopping = run(item({ status: 'stopping' }));
+      expect(stopping.disabled).toBe(true);
+      expect(stopping.title).toBe('Deteniendo…');
+      expect(stopping.getAttribute('aria-label')).toBe('Deteniendo…');
+      expect(stopping.dataset.icon).toBe('square');
+      const stuck = run(item({ status: 'stopping', lastError: 'queda algo' }));
+      expect(stuck.disabled).toBe(false);
+      expect(stuck.title).toBe('Parar');
+      expect(stuck.dataset.icon).toBe('square');
+      expect(run(item({ status: 'running' })).disabled).toBe(false);
+      expect(run(item({ status: 'stopped' })).title).toBe('Arrancar');
+    });
+
     it('dims a stopped service', () => {
       expect(buildRow(item({ status: 'stopped' })).classList).toContain(
         'stopped',
