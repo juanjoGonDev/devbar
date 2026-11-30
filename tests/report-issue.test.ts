@@ -470,6 +470,14 @@ describe('secret redaction at the export boundary', () => {
       '1a://:'.repeat(KIB64 / 6),
       '.a://:@'.repeat(KIB64 / 7),
       `a://u:${'x'.repeat(300)}@`.repeat(KIB64 / 310),
+      // origin/main's userinfo shape, linear here: URLs with no `@`, a
+      // user as long as the line, a scheme run as long as the line.
+      'x://u:p'.repeat(KIB64 / 7),
+      `1a://${'u'.repeat(KIB64)}:p@h`,
+      `${'a1'.repeat(KIB64 / 2)}://u:p@h`,
+      // key=value pairs back to back, and a CLI flag before each.
+      '{"session":true},'.repeat(KIB64 / 17),
+      '--token a,'.repeat(KIB64 / 10),
     ]) {
       // The home dir too: its leading separators met every slash of a run.
       for (const home of ['/Users/jo', 'C:\\Users\\jo']) {

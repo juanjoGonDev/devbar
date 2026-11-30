@@ -77,7 +77,7 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['token="sk_live_XYZ987654321"', 'token=[redacted]'],
   ['"password":"secret-value-001"', '"password":[redacted]'],
   ["--secret 'otro-valor-999'", '--secret [redacted]'],
-  ['{"api_key":"json-key-424242"}', '{"api_key":[redacted]'],
+  ['{"api_key":"json-key-424242"}', '{"api_key":[redacted]}'],
   ['Authorization: Basic dXNlcjpwYXNz', 'Authorization: [redacted]'],
   ['--auth Basic Ym9iOnNlY3JldDEyMzQ=', '--auth [redacted]'],
   ['token: Bearer eyhbGciOiJIUzI1NiJ9.xx.yy', 'token: [redacted]'],
@@ -144,8 +144,8 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['token=abc,def123456', 'token=[redacted]'],
   ['Server=db;Password=p@ss,w0rd;', 'Server=db;Password=[redacted]'],
   ['password="abc\\" next', 'password=[redacted] next'],
-  ['{"authorization":["Bearer short1"]}', '{"authorization":[redacted]'],
-  ['Authorization: ["Basic dXNlcjpwYXNz"]', 'Authorization: [redacted]'],
+  ['{"authorization":["Bearer short1"]}', '{"authorization":[redacted]]}'],
+  ['Authorization: ["Basic dXNlcjpwYXNz"]', 'Authorization: [redacted]]'],
   [
     "headers: { authorization: [ 'Bearer abc.def' ] }",
     'headers: { authorization: [redacted] [redacted] ] }',
@@ -162,7 +162,7 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['{"private_key":{"password":"pw"}}', '{"private_key":[redacted]}'],
   ['{"credential":{"client_secret":"cs"}}', '{"credential":[redacted]}'],
   ['{"session":{"csrfSecret":"abc"}}', '{"session":[redacted]}'],
-  ['{"auth":[{"token":"x"}]}', '{"auth":[redacted]'],
+  ['{"auth":[{"token":"x"}]}', '{"auth":[redacted]]}'],
   ['password={Hunter2!}', 'password=[redacted]'],
   ['DB_PASSWORD=Kx{9fQ2z', 'DB_PASSWORD=[redacted]'],
   ['PGPASSWORD=ab[cd]ef', 'PGPASSWORD=[redacted]'],
@@ -227,13 +227,13 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   // Two pairs in a row: the first value never takes the second's separator.
   [
     '{"session":null,"token":"SECRETX9"}',
-    '{"session":[redacted],"token":[redacted]',
+    '{"session":[redacted],"token":[redacted]}',
   ],
   ['api_key: null,token: SECRETX9', 'api_key: [redacted] [redacted]'],
   // A value opening with two brackets is a value, not a JSON object.
   ['password={{SECRETX9}}', 'password=[redacted]'],
   ['api_key: {[SECRETX9', 'api_key: [redacted]'],
-  ['--token = {{x}}', '--token = [redacted]'],
+  ['--token = {{x}}', '--token [redacted] [redacted]'],
   // A scheme right after an ANSI colour code, a digit or a dot.
   [
     '\x1b[32mpostgres://user:SECRETX9@db:5432/app\x1b[0m',

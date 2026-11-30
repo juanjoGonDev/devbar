@@ -266,7 +266,195 @@ const WORD = `[^\\s\\\\/"']+(?:'[^\\s\\\\/"']+)*`;
 const BARE_WORD = `[^\\s\\\\/"'()]+(?:'[^\\s\\\\/"'()]+)*`;
 const HOME_USER = `(?:${WORD}(?: ${WORD}){0,3}(?=[\\\\/])|${BARE_WORD})`;
 
-const REDACTIONS: [RegExp, string][] = [
+/**
+ * key=value / key: value secrets, with optional quotes on key and/or value:
+ * password=hunter2, token="x", "password":"x" (JSON), URL query parameters
+ * (?token=x, &api_key=x — the ';' delimiter also covers HTML-escaped &amp;)
+ * and CLI assignment (--api-key=x). The 'auth' prefix also covers
+ * Authorization headers. An Authorization scheme (Basic/Bearer) is consumed
+ * WITH its credential — stopping at the space would redact the scheme and
+ * leave the credential behind.
+ *
+ * origin/main's rule, verbatim; see `redactCredentials`.
+ */
+const MAIN_KEY_VALUE =
+  /((?:^|[\s{[;,?&])["']?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}["']?\s*[=:]+\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi;
+
+/**
+ * More keys (cookie, session, credentials, private_key, passphrase, Azure's
+ * AccountKey and SharedAccessKey; pwd, pass and a SAS `sig` only as whole
+ * words: MYSQL_PWD, never passenger, bypass or design) and more shapes:
+ * escaped JSON (`{\\"password\\":\\"x\\"}`, an escaped quote inside too), a
+ * `#access_token=` fragment, Ruby's `=>` (`:password => "x"`), a scheme of
+ * `token`, a value in a list (`"authorization":["Bearer x"]`), a whole
+ * object or list (`"token": {"value": "x"}`, bounded, on one line), or a
+ * quote cut off by the end of the line. An unquoted value may hold braces
+ * (`Kx{9fQ2z`, `{{x}}`) but not open a JSON one (`{"`), and never takes the
+ * `,` `;` `&` or `},{` that starts the next pair
+ * (`"session":null,"token":"x"`), nor a line break after its separator
+ * (a YAML parent's child is the next match's). A placeholder an earlier rule
+ * left (`[redacted]`, `[clave de Stripe]`) is done.
+ */
+const KEY_VALUE =
+  /((?:^|[\s{[;,?&#\\])(?:\\?["']|:)?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|passphrase|password|secret|token|cookie|session|credentials?|private[_-]?key|account[_-]?key|sharedaccesskey)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass|sig))(?:\\?["'])?[ \t]*(?:=>|[=:]+)[ \t]*(?!\[(?:redacted|JWT|(?:token|clave|webhook)(?: de)? [a-z ]{2,20})\])(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;&}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;&}\]"']|$)|\\"(?:\\\\\\"|[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])(?:[^\s'",;&}\]]|[}\]](?![,;&\s]*[{[])|[,;&](?!\s*(?:\\?["'{[]|[a-z0-9._$-]+\s*(?:=>|[=:]))))+|"[^"\n]*|'[^'\n]*)/gi;
+
+/**
+ * URLs with userinfo: ANY scheme, not just the web ones — a service log's
+ * most likely secret is a connection string (postgres://, mysql://,
+ * redis://, mongodb+srv://, amqp://) carrying its own password. The user
+ * may be empty (`redis://:pw@`) or long, and the password hold a `/`
+ * (`u:ab/cd@db`) or `@`s (`user:p@ss@db`: up to the last one). A port
+ * followed by a path with an `@` (`host:8080/x@y`) is over-redacted: safer
+ * than leaving a password behind. A scheme starts only where no letter
+ * precedes it — so after a digit, a dot or an ANSI colour code
+ * (`\x1b[32mpostgres://`) too — and is bounded, as is each part of the
+ * password, the user only by its own separators: a long run of letters or
+ * `a://:` repeats must not make the scan quadratic.
+ */
+const USERINFO =
+  /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]*:(?:[^\s@]{0,256}@)*[^\s@]{0,256}(?=@)/gi;
+
+/**
+ * A password too long for the bounds above, `@`s and all: it goes up to
+ * its last `@` (or, without one, host included) rather than staying. First:
+ * the rule above would take only the part before a long run. At most 8
+ * short `@` parts before the long one: unbounded, every URL start would
+ * scan to the end of the line.
+ */
+const LONG_USERINFO =
+  /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]*:(?:[^\s@]{0,256}@){0,8}[^\s@]{257,}(?:(?:@[^\s@]*)*(?=@))?/gi;
+
+/**
+ * origin/main's userinfo rule, `([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s@]+@`,
+ * made linear: its scheme tried only from the start of a run of scheme
+ * characters (the leftmost start it took too), and its password bounded —
+ * one longer is LONG_USERINFO's, which hides more.
+ */
+const MAIN_USERINFO =
+  /((?<![a-z0-9+.-])[0-9+.-]*[a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s@]{1,256}(?=@)/gi;
+
+/**
+ * A Cookie / Set-Cookie header is credentials from end to end: every
+ * `name=value;` pair in it, not just the first a key=value rule takes.
+ */
+const COOKIE_HEADER = /(\b(?:set-)?cookie\s*[:=]\s*)[^\n]*/gi;
+
+/**
+ * CLI style: --api-key VALUE — flag and value as separate words.
+ * origin/main's rule, verbatim.
+ */
+const MAIN_CLI_FLAG =
+  /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi;
+
+/**
+ * The same flag, but a value an earlier rule already replaced
+ * (`[clave de Stripe]`) goes whole, not its first word; any other bracket is
+ * part of the value (`[a]SECRET`). `--token = x` is a key=value rule's.
+ */
+const CLI_FLAG =
+  /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?![=:])(?:(?:Bearer|Basic)\s+)?(?:\[(?:redacted|JWT|(?:token|clave|webhook)(?: de)? [a-z ]{2,20})\](?=[\s,;}\]"']|$)|"[^"]*"|'[^']*'|[^\s'"]+)/gi;
+
+/**
+ * Bare `key value`, the shape of a credentials file or CLI output
+ * (`aws_secret_access_key wJalr…`). The value must LOOK like key material —
+ * at least 20 characters of key alphabet — because a plain "key word" rule
+ * would turn "token expired" into "token [redacted]" and strip the log of
+ * the words that explain the failure. origin/main's rule, verbatim.
+ */
+const BARE_KEY_VALUE =
+  /((?:^|\s)[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)([A-Za-z0-9+/=_-]{20,})/gi;
+
+/** A rule of `redactCredentials`, and how many leading groups it keeps. */
+type ValueRule = readonly [RegExp, number];
+
+/** origin/main's, in its order: each ran on what the last left. */
+const MAIN_VALUE_RULES: readonly ValueRule[] = [
+  [MAIN_USERINFO, 1],
+  [MAIN_KEY_VALUE, 1],
+  [MAIN_CLI_FLAG, 2],
+  [BARE_KEY_VALUE, 1],
+];
+const VALUE_RULES: readonly ValueRule[] = [
+  [LONG_USERINFO, 1],
+  [USERINFO, 1],
+  [KEY_VALUE, 1],
+  [COOKIE_HEADER, 1],
+  [CLI_FLAG, 2],
+  [BARE_KEY_VALUE, 1],
+];
+
+/**
+ * Which characters of `text` the rules, run in order (each over what the
+ * last left, a match's value — what follows the groups it keeps — becoming
+ * `[redacted]`), hide in the end.
+ */
+function hiddenBy(rules: readonly ValueRule[], text: string): boolean[] {
+  let current = text;
+  // Where each character of `current` came from in `text`; -1: a placeholder.
+  let from = Array.from(text, (_, index) => index);
+  for (const [rule, kept] of rules) {
+    let next = '';
+    const nextFrom: number[] = [];
+    let at = 0;
+    for (const match of current.matchAll(rule)) {
+      let start = match.index;
+      for (let group = 1; group <= kept; group += 1)
+        start += match[group]?.length ?? 0;
+      const end = match.index + match[0].length;
+      if (end <= start) continue;
+      next += `${current.slice(at, start)}[redacted]`;
+      for (let index = at; index < start; index += 1)
+        nextFrom.push(from[index] ?? -1);
+      for (let index = 0; index < '[redacted]'.length; index += 1)
+        nextFrom.push(-1);
+      at = end;
+    }
+    next += current.slice(at);
+    for (let index = at; index < current.length; index += 1)
+      nextFrom.push(from[index] ?? -1);
+    current = next;
+    from = nextFrom;
+  }
+  const hidden = Array.from(text, () => true);
+  for (const index of from) if (index >= 0) hidden[index] = false;
+  return hidden;
+}
+
+/**
+ * Credentials in URLs, key=value pairs, Cookie headers and CLI flags.
+ * origin/main's rules and this branch's each run in their own order over
+ * the SAME text, and what either hides is hidden: one `[redacted]` per run
+ * of hidden characters. Run after one another, one rule's placeholder could
+ * take the boundary or the key another needs; this way none undoes another.
+ *
+ * What that proves, by construction: on this text, whatever origin/main's
+ * key=value, CLI and bare-key rules (verbatim) hid stays hidden, and its
+ * userinfo rule's too up to a 256-character password (MAIN_USERINFO; a
+ * longer one is LONG_USERINFO's). What runs before this step (vendor
+ * tokens, a superset of origin/main's) and after it (hex runs, home paths)
+ * is only checked, by tests/report-redaction-oracle.test.ts.
+ */
+function redactCredentials(text: string): string {
+  const main = hiddenBy(MAIN_VALUE_RULES, text);
+  const ours = hiddenBy(VALUE_RULES, text);
+  let out = '';
+  let index = 0;
+  while (index < text.length) {
+    if (main[index] || ours[index]) {
+      out += '[redacted]';
+      while (index < text.length && (main[index] || ours[index])) index += 1;
+    } else {
+      out += text[index];
+      index += 1;
+    }
+  }
+  return out;
+}
+
+/** A rule and its replacement, or a whole step of its own. */
+type Redaction = [RegExp, string] | ((text: string) => string);
+
+const REDACTIONS: Redaction[] = [
   // GitHub tokens: classic ghp_/gho_/ghu_/ghs_/ghr_ and fine-grained.
   [
     /gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}/g,
@@ -307,63 +495,9 @@ const REDACTIONS: [RegExp, string][] = [
   ],
   // OpenAI / Anthropic style API keys: sk-…, sk-proj-…, sk-ant-….
   [/\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}/g, '[clave de API]'],
-  // URLs with userinfo: ANY scheme, not just the web ones — a service log's
-  // most likely secret is a connection string (postgres://, mysql://,
-  // redis://, mongodb+srv://, amqp://) carrying its own password. The user
-  // may be empty (`redis://:pw@`) and the password hold a `/` (`u:ab/cd@db`)
-  // or `@`s (`user:p@ss@db`: up to the last one). A port followed by a path
-  // with an `@` (`host:8080/x@y`) is over-redacted: safer than leaving a
-  // password behind. Every part is bounded, and a scheme starts only where
-  // no letter precedes it — so after a digit, a dot or an ANSI colour code
-  // (`\x1b[32mpostgres://`) too: a long run of letters or `a://:` repeats
-  // must not make the scan quadratic.
-  //
-  // A password too long for the bounds below, `@`s and all: it goes up to
-  // its last `@` (or, without one, host included) rather than staying.
-  // First: the rule below would take only the part before a long run. At
-  // most 8 short `@` parts before the long one: unbounded, every URL start
-  // would scan to the end of the line.
-  [
-    /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@){0,8}[^\s@]{257,}(?:(?:@[^\s@]*)*(?=@))?/gi,
-    '$1[redacted]',
-  ],
-  [
-    /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@)+/gi,
-    '$1[redacted]@',
-  ],
-  // key=value secrets beyond what origin/main's rule (below) knew. More
-  // keys (cookie, session, credentials, private_key, passphrase,
-  // Azure's AccountKey and SharedAccessKey; pwd, pass and a SAS `sig` only
-  // as whole words: MYSQL_PWD, never passenger, bypass or design) and more
-  // shapes: escaped JSON (`{\"password\":\"x\"}`, an escaped quote inside
-  // too), a `#access_token=` fragment, Ruby's `=>` (`:password => "x"`), a
-  // scheme of `token`, a value in a list (`"authorization":["Bearer x"]`),
-  // a whole object or list (`"token": {"value": "x"}`, bounded, on one
-  // line), or a quote cut off by the end of the line. An unquoted value may hold braces
-  // (`Kx{9fQ2z`, `{{x}}`) but not open a JSON one (`{"`), and never takes a
-  // `,` `;` or `&` that starts the next pair (`"session":null,"token":"x"`):
-  // that pair is the next match's. A placeholder an earlier rule left
-  // (`[redacted]`, `[clave de Stripe]`) is done. First, and separator-safe:
-  // it only redacts, never takes the boundary a later pair starts with.
-  [
-    /((?:^|[\s{[;,?&#\\])(?:\\?["']|:)?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|passphrase|password|secret|token|cookie|session|credentials?|private[_-]?key|account[_-]?key|sharedaccesskey)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass|sig))(?:\\?["'])?\s*(?:=>|[=:]+)\s*(?!\[(?:redacted|JWT|(?:token|clave|webhook)(?: de)? [a-z ]{2,20})\])(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;&}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;&}\]"']|$)|\\"(?:\\\\\\"|[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])(?:[^\s'",;&]|[,;&](?!\s*(?:\\?["']|[a-z0-9._$-]+\s*(?:=>|[=:]))))+|"[^"\n]*|'[^'\n]*)/gi,
-    '$1[redacted]',
-  ],
-  // key=value / key: value secrets, with optional quotes on key and/or
-  // value: password=hunter2, token="x", "password":"x" (JSON), URL query
-  // parameters (?token=x, &api_key=x — the ';' delimiter also covers
-  // HTML-escaped &amp;) and CLI assignment (--api-key=x). The 'auth'
-  // prefix also covers Authorization headers. An Authorization scheme
-  // (Basic/Bearer) is consumed WITH its credential — stopping at the
-  // space would redact the scheme and leave the credential behind.
-  // origin/main's rule, verbatim: what it hid stays hidden
-  // (tests/report-redaction-oracle.test.ts). After the rule above, which
-  // left it nothing to swallow: given `api_key: null,token: x` it would
-  // take `null,token:` as one value and leave `x`.
-  [
-    /((?:^|[\s{[;,?&])["']?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}["']?\s*[=:]+\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
-    '$1[redacted]',
-  ],
+  // Credentials in URLs, key=value pairs, Cookie headers and CLI flags:
+  // see `redactCredentials`.
+  redactCredentials,
   // camelCase `…Pass` keys (smtpPass, dbPassword): case-sensitive, so
   // `bypass` or `compass` stay.
   [
@@ -373,27 +507,6 @@ const REDACTIONS: [RegExp, string][] = [
   // PowerShell: $env:API_TOKEN = "x".
   [
     /(\$env:[a-z0-9_]{0,32}(?:token|secret|passw(?:or)?d|pwd|pass|key)[a-z0-9_]{0,16}\s*=\s*)(?:"[^"]*"|'[^']*'|\S+)/gi,
-    '$1[redacted]',
-  ],
-  // A Cookie / Set-Cookie header is credentials from end to end: every
-  // `name=value;` pair in it, not just the first the rule above took, so
-  // all of it goes (after that rule, which would re-wrap a placeholder).
-  [/(\b(?:set-)?cookie\s*[:=]\s*)[^\n]*/gi, '$1[redacted]'],
-  // CLI style: --api-key VALUE — flag and value as separate words. A value
-  // an earlier rule already replaced (`[clave de Stripe]`) goes whole, not
-  // its first word; `[a]SECRET` is one value. `--token = x` is the rule
-  // above's: its `=` is no value.
-  [
-    /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?![=:])(?:(?:Bearer|Basic)\s+)?(?:\[[^\]\n]{0,64}\](?=[\s,;}\]"']|$)|"[^"]*"|'[^']*'|[^\s'"]+)/gi,
-    '$1$2[redacted]',
-  ],
-  // Bare `key value`, the shape of a credentials file or CLI output
-  // (`aws_secret_access_key wJalr…`). The value must LOOK like key
-  // material — at least 20 characters of key alphabet — because a plain
-  // "key word" rule would turn "token expired" into "token [redacted]"
-  // and strip the log of the words that explain the failure.
-  [
-    /((?:^|\s)[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)([A-Za-z0-9+/=_-]{20,})/gi,
     '$1[redacted]',
   ],
   // Any long hex run: hashes, digests, raw key material.
@@ -442,8 +555,9 @@ function redactHome(text: string, home: string | undefined): string {
 /** Home paths and known secret shapes out of a text about to leave. */
 export function redactSecrets(text: string, home?: string): string {
   let out = redactHome(text, home);
-  for (const [pattern, replacement] of REDACTIONS)
-    out = out.replace(pattern, replacement);
+  for (const step of REDACTIONS)
+    out =
+      typeof step === 'function' ? step(out) : out.replace(step[0], step[1]);
   return out;
 }
 
