@@ -198,6 +198,22 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['--token [a]SECRETX9', '--token [redacted]'],
   ['--password [Pa55]w0rdTail', '--password [redacted]'],
   ['Authorization: Bearer [x]tail', 'Authorization: [redacted]'],
+  // A scheme right after an ANSI colour code, a digit or a dot.
+  [
+    '\x1b[32mpostgres://user:SECRETX9@db:5432/app\x1b[0m',
+    '\x1b[32mpostgres://[redacted]@db:5432/app\x1b[0m',
+  ],
+  ['1postgres://user:SECRETX9@db/app', '1postgres://[redacted]@db/app'],
+  ['.redis://:SECRETX9@cache:6379', '.redis://[redacted]@cache:6379'],
+  // A password too long for the bounds, with `@`s before or after its run.
+  [
+    `postgres://u:${'A'.repeat(260)}@SECRETX9@db/x`,
+    'postgres://[redacted]@db/x',
+  ],
+  [
+    `postgres://u:p@${'A'.repeat(260)}SECRETX9@db/x`,
+    'postgres://[redacted]@db/x',
+  ],
 ];
 
 describe('src/report-issue.ts — redaction regressions', () => {

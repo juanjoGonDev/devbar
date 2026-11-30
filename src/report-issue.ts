@@ -314,17 +314,22 @@ const REDACTIONS: [RegExp, string][] = [
   // or `@`s (`user:p@ss@db`: up to the last one). A port followed by a path
   // with an `@` (`host:8080/x@y`) is over-redacted: safer than leaving a
   // password behind. Every part is bounded, and a scheme starts only where
-  // no scheme character precedes it: a long run of letters, hex or `a://:`
-  // repeats must not make the scan quadratic.
+  // no letter precedes it — so after a digit, a dot or an ANSI colour code
+  // (`\x1b[32mpostgres://`) too: a long run of letters or `a://:` repeats
+  // must not make the scan quadratic.
+  //
+  // A password too long for the bounds below, `@`s and all: it goes up to
+  // its last `@` (or, without one, host included) rather than staying.
+  // First: the rule below would take only the part before a long run. At
+  // most 8 short `@` parts before the long one: unbounded, every URL start
+  // would scan to the end of the line.
   [
-    /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@)+/gi,
-    '$1[redacted]@',
-  ],
-  // A password too long for the bounds above: everything after the user,
-  // host included, goes rather than the secret staying.
-  [
-    /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:[^\s@]{257,}/gi,
+    /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@){0,8}[^\s@]{257,}(?:(?:@[^\s@]*)*(?=@))?/gi,
     '$1[redacted]',
+  ],
+  [
+    /(?<![a-z])([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{0,128}:(?:[^\s@]{0,256}@)+/gi,
+    '$1[redacted]@',
   ],
   // key=value / key: value secrets, with optional quotes on key and/or
   // value: password=hunter2, token="x", "password":"x" (JSON), URL query

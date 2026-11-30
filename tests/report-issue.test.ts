@@ -465,6 +465,11 @@ describe('secret redaction at the export boundary', () => {
       'ab12'.repeat(KIB64 / 4),
       'abcd'.repeat(KIB64 / 4),
       'a://:'.repeat(KIB64 / 5),
+      // A scheme may start after a digit or a dot now, and a long password
+      // run is looked for in every URL.
+      '1a://:'.repeat(KIB64 / 6),
+      '.a://:@'.repeat(KIB64 / 7),
+      `a://u:${'x'.repeat(300)}@`.repeat(KIB64 / 310),
     ]) {
       // The home dir too: its leading separators met every slash of a run.
       for (const home of ['/Users/jo', 'C:\\Users\\jo']) {
