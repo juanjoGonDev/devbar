@@ -1,8 +1,10 @@
 /**
- * Windows job objects: every process a service starts — children,
- * `start /b` detached ones, grandchildren that ignore Ctrl+C — stays in the
- * job its root was put in, even once that root has exited. So the stop can
- * wait until the job is EMPTY, and the forced stop ends all of it at once.
+ * Windows job objects, for services only: every process a service starts —
+ * children, `start /b` detached ones, grandchildren that ignore Ctrl+C —
+ * stays in the job its root was put in, even once that root has exited. So
+ * the stop can wait until the job is EMPTY, and the forced stop ends all of
+ * it at once. Actions and pre-scripts get none: what they launch (`code .`,
+ * `start <app>`) is meant to outlive them.
  *
  * Reached through koffi (an FFI to kernel32), loaded lazily and only on
  * Windows. When it cannot load, services are stopped by their root process
@@ -10,10 +12,11 @@
  *
  * This job does not kill its processes when its last handle closes (no
  * JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), but libuv already puts every child
- * it spawns in a kill-on-close job of its own, and ours nests inside it
- * with no breakaway allowed. So every process of a service — not only its
- * root, as before — ends when DevBar does: a crash, Task Manager, a
- * session end.
+ * it spawns in a kill-on-close job of its own. That one lets their own
+ * children break away silently — which is how an action's `start <app>`
+ * outlives DevBar — but a service's job nests inside it with no breakaway
+ * allowed. So every process of a service ends when DevBar does: a crash,
+ * Task Manager, a session end.
  */
 import { createRequire } from 'node:module';
 import { isWin } from '../platform.js';

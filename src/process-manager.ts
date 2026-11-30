@@ -268,7 +268,9 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         : buildCmdline(target.command, target.args),
       spawnSpec = buildSpawnArgs(cmdline);
     const spawnEnv = resolveSpawnEnv(resolved);
-    const makeJob = this.jobs.factory();
+    // Only services get a job: what an action or a pre-script launches
+    // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
+    const makeJob = kind === 'command' ? this.jobs.factory() : null;
     let child: ChildProcessWithoutNullStreams;
     try {
       child = spawn(spawnSpec.file, spawnSpec.args, {
@@ -378,8 +380,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         });
         this.emit('action:done', { processId, code, group, target });
       };
-      // A stop under way settles it, once its job is empty too.
-      if (this.stops.has(child)) return this.jobs.holdEnding(child, end);
+      // A stop under way settles a service once its job is empty too.
+      if (this.stops.has(child) && this.jobs.holdEnding(child, end)) return;
       end();
     });
     return { ok: true };
@@ -459,8 +461,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // replaced state and never delete it — a stale entry could then match
     // a reused pid.
     if (child.pid != null) this.killRequested.delete(child.pid);
-    // Left by its root's exit: settles it as stopped (an action as done).
-    // A root that exited before this stop began left none (already taken).
+    // Left by a service's root exit, settled once its job is empty (with
+    // no job, its exit already settled it).
     const end =
       this.jobs.takeEnding(child) ??
       (() => {

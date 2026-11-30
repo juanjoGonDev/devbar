@@ -91,7 +91,6 @@ vi.mock('../src/process/spawn.js', async (importActual) => ({
 }));
 
 const { ProcessManager } = await import('../src/process-manager.js');
-const { runOne } = await import('../src/pre-script/run-one.js');
 
 const GROUP: Group = normalizeGroup({
   id: 'g1',
@@ -130,79 +129,6 @@ describe('src/process-manager.ts — Windows service jobs', () => {
   it('loads the job API before the first spawn', () => {
     manager().start(CMD);
     expect(mocks.order).toEqual(['load', 'spawn']);
-  });
-
-  it('keeps a stopped action stopping until its job drains, then reports it done', async () => {
-    const pm = manager();
-    const done: string[] = [];
-    pm.on('action:done', ({ processId }) => done.push(processId));
-    pm.start(ACT);
-    const stopped = pm.stop(ACT);
-    await vi.advanceTimersByTimeAsync(300); // the root exited; a child not
-    expect(pm.getState(ACT).status).toBe('stopping');
-    expect(done).toEqual([]);
-    expect(pm.start(ACT).ok).toBe(false); // its port is not free yet
-    if (mocks.job) mocks.job.empty = true;
-    await vi.advanceTimersByTimeAsync(200);
-    await expect(stopped).resolves.toEqual({ ok: true });
-    expect(pm.getState(ACT).status).toBe('done');
-    expect(done).toEqual([ACT]);
-    // A new run is its own: it runs, and its own exit is reported.
-    expect(pm.start(ACT).ok).toBe(true);
-    expect(pm.getState(ACT)).toMatchObject({ status: 'running' });
-    rootExits(mocks.children[1], 0);
-    expect(done).toEqual([ACT, ACT]);
-    expect(pm.getState(ACT).status).toBe('done');
-  });
-
-  it('still reports an action done when its job empties before its exit is told', async () => {
-    mocks.rootObeys = false;
-    const pm = manager();
-    const done: string[] = [];
-    pm.on('action:done', ({ processId }) => done.push(processId));
-    pm.start(ACT);
-    const stopped = pm.stop(ACT);
-    if (mocks.job) mocks.job.empty = true; // Windows emptied the job…
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(pm.getState(ACT).status).toBe('stopping');
-    rootExits(mocks.children[0], 1); // …and node tells the exit afterwards
-    await expect(stopped).resolves.toEqual({ ok: true });
-    expect(pm.getState(ACT).status).toBe('done');
-    expect(done).toEqual([ACT]);
-  });
-
-  it('ends a pre-script stopped by its timeout', async () => {
-    mocks.rootObeys = false;
-    const pm = manager();
-    const ran = runOne(
-      { groupId: 'g1', scriptId: 's1' },
-      {
-        runId: 1,
-        aggregatorId: 'pre:agg',
-        cancelled: false,
-        childPids: new Set(),
-        doneScripts: 0,
-        totalScripts: 1,
-        status: 'running',
-        _timedOutScripts: new Set(),
-      },
-      {
-        processManager: pm,
-        configStore: {
-          getGroup: () => GROUP,
-          getPipeline: () => ({ blocks: [], edges: [] }),
-        },
-        pushAggregatorLog: () => undefined,
-        pushScriptLog: () => undefined,
-        confirmScript: undefined,
-      },
-    );
-    await vi.advanceTimersByTimeAsync(1_000); // timed out: stopped
-    if (mocks.job) mocks.job.empty = true;
-    await vi.advanceTimersByTimeAsync(400);
-    rootExits(mocks.children[0], 1);
-    await vi.advanceTimersByTimeAsync(200);
-    await expect(ran).resolves.toMatchObject({ ok: false, code: 1 });
   });
 
   it('never makes a dead root «running» again when its stop gives up', async () => {
@@ -263,13 +189,22 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job?.closed).toBeGreaterThan(0);
   });
 
-  it('lets go of the job of an action that finished, or never started', () => {
+  it('gives actions and pre-scripts no job: what they launch outlives them', async () => {
     const pm = manager();
+    const done: string[] = [];
+    pm.on('action:done', ({ processId }) => done.push(processId));
     pm.start(ACT);
-    rootExits(mocks.children[0], 0);
-    expect(mocks.job?.closed).toBe(1);
+    const stopped = pm.stop(ACT);
+    await vi.advanceTimersByTimeAsync(0); // its root exits on the soft stop
+    await expect(stopped).resolves.toEqual({ ok: true });
+    expect(done).toEqual([ACT]); // done at its root's exit, job or not
+    expect(mocks.job).toMatchObject({ terminated: 0, closed: 0 });
+  });
+
+  it('lets go of the job of a service that never started', () => {
+    const pm = manager();
     pm.start(CMD);
-    mocks.children[1]?.emit('error', new Error('spawn ENOENT'));
-    expect(mocks.job?.closed).toBe(2);
+    mocks.children[0]?.emit('error', new Error('spawn ENOENT'));
+    expect(mocks.job?.closed).toBe(1);
   });
 });

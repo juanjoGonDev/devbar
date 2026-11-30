@@ -53,8 +53,12 @@ Todas las novedades relevantes de DevBar. El formato sigue
   reciben Ctrl+C y tienen hasta 5 segundos para cerrarse solos (por ejemplo,
   para terminar de escribir en una base de datos); después se cierra el grupo
   entero, sin dejar ninguno atrás. Mientras tanto aparecen como
-  «Deteniendo…». En Windows, si DevBar se cierra de golpe, sus servicios se
-  cierran con él.
+  «Deteniendo…». Si DevBar se cierra de golpe, sus servicios se cierran con
+  él. Las acciones y los pre-scripts no cambian: lo que abren (un editor, una
+  aplicación) sigue abierto aunque terminen. Limitación conocida: un servicio
+  que abre el navegador (por ejemplo con `--open`) cuando el navegador está
+  cerrado lo cerrará al pararse o al cerrar DevBar; con el navegador ya
+  abierto no pasa.
 - **Apagar o cerrar sesión para los servicios y guarda lo que estaba en
   marcha** para recuperarlo al volver (en Windows se fuerzan, porque el
   sistema no da tiempo a esperar), y al salir se cancelan las descargas de

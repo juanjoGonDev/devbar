@@ -48,9 +48,14 @@ export class ServiceJobs {
     return children.filter((child) => !this.jobs.has(child));
   }
 
-  /** Its root exited during a stop: the stop's settlement runs `end`. */
-  holdEnding(child: object, end: () => void): void {
+  /**
+   * Its root exited during a stop: the stop's settlement runs `end` once
+   * the job is empty. False for a child with no job: nothing to wait for.
+   */
+  holdEnding(child: object, end: () => void): boolean {
+    if (!this.jobs.has(child)) return false;
     this.endings.set(child, end);
+    return true;
   }
 
   /** The ending a root's exit left for the stop, taken once. */
