@@ -388,35 +388,45 @@ const VALUE_RULES: readonly ValueRule[] = [
  * last left, a match's value — what follows the groups it keeps — becoming
  * `[redacted]`), hide in the end.
  */
-function hiddenBy(rules: readonly ValueRule[], text: string): boolean[] {
+function hiddenBy(rules: readonly ValueRule[], text: string): Uint8Array {
+  const placeholder = '[redacted]';
   let current = text;
-  // Where each character of `current` came from in `text`; -1: a placeholder.
-  let from = Array.from(text, (_, index) => index);
+  // Where each UTF-16 unit of `current` came from in `text`; -1: a
+  // placeholder's.
+  let from = new Int32Array(text.length);
+  for (let index = 0; index < text.length; index += 1) from[index] = index;
   for (const [rule, kept] of rules) {
-    let next = '';
-    const nextFrom: number[] = [];
-    let at = 0;
+    const cuts: Array<[number, number]> = [];
+    let size = current.length;
     for (const match of current.matchAll(rule)) {
       let start = match.index;
       for (let group = 1; group <= kept; group += 1)
         start += match[group]?.length ?? 0;
       const end = match.index + match[0].length;
       if (end <= start) continue;
-      next += `${current.slice(at, start)}[redacted]`;
-      for (let index = at; index < start; index += 1)
-        nextFrom.push(from[index] ?? -1);
-      for (let index = 0; index < '[redacted]'.length; index += 1)
-        nextFrom.push(-1);
+      cuts.push([start, end]);
+      size += placeholder.length - (end - start);
+    }
+    if (cuts.length === 0) continue; // the usual case: nothing to rebuild
+    let next = '';
+    const nextFrom = new Int32Array(size);
+    let at = 0;
+    let written = 0;
+    for (const [start, end] of cuts) {
+      next += `${current.slice(at, start)}${placeholder}`;
+      nextFrom.set(from.subarray(at, start), written);
+      written += start - at;
+      nextFrom.fill(-1, written, written + placeholder.length);
+      written += placeholder.length;
       at = end;
     }
     next += current.slice(at);
-    for (let index = at; index < current.length; index += 1)
-      nextFrom.push(from[index] ?? -1);
+    nextFrom.set(from.subarray(at), written);
     current = next;
     from = nextFrom;
   }
-  const hidden = Array.from(text, () => true);
-  for (const index of from) if (index >= 0) hidden[index] = false;
+  const hidden = new Uint8Array(text.length).fill(1);
+  for (const index of from) if (index >= 0) hidden[index] = 0;
   return hidden;
 }
 
@@ -437,16 +447,16 @@ function hiddenBy(rules: readonly ValueRule[], text: string): boolean[] {
 function redactCredentials(text: string): string {
   const main = hiddenBy(MAIN_VALUE_RULES, text);
   const ours = hiddenBy(VALUE_RULES, text);
+  const hidden = (index: number): boolean => !!(main[index] || ours[index]);
   let out = '';
   let index = 0;
   while (index < text.length) {
-    if (main[index] || ours[index]) {
-      out += '[redacted]';
-      while (index < text.length && (main[index] || ours[index])) index += 1;
-    } else {
-      out += text[index];
-      index += 1;
-    }
+    const shown = index;
+    while (index < text.length && !hidden(index)) index += 1;
+    out += text.slice(shown, index);
+    if (index === text.length) break;
+    out += '[redacted]';
+    while (index < text.length && hidden(index)) index += 1;
   }
   return out;
 }

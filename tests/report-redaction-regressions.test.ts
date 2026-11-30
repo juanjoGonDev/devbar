@@ -224,6 +224,9 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['$env:GITHUB_TOKEN="SECRETX9"', '$env:GITHUB_TOKEN=[redacted]'],
   ["$env:DB_PASSWORD = 'SECRETX9'", '$env:DB_PASSWORD = [redacted]'],
   ['{\\"password\\":\\"a\\\\\\"SECRETX9\\"}', '{\\"password\\":[redacted]}'],
+  // Characters beyond the BMP before a secret move nothing out of place.
+  ['😀 password=hunter2 😀 fin', '😀 password=[redacted] 😀 fin'],
+  ['🚀🚀 postgres://u:pw@db 🚀', '🚀🚀 postgres://[redacted]@db 🚀'],
   // Two pairs in a row: the first value never takes the second's separator.
   [
     '{"session":null,"token":"SECRETX9"}',
