@@ -61,6 +61,8 @@ export interface AppWindows {
 export function createAppWindows(deps: AppWindowsDeps): AppWindows {
   const { registry } = deps;
   let forceCloseConfig = false;
+  /** The quit's cleanup began: no config window, however new, may veto it. */
+  let quitting = false;
 
   /**
    * Over every other app: an accessory (menu-bar) app's `focus()` does not
@@ -129,7 +131,7 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
       });
     }
     win.on('close', (event) => {
-      if (forceCloseConfig) return;
+      if (forceCloseConfig || quitting) return;
       event.preventDefault();
       win.webContents.send('config:closeRequested');
     });
@@ -148,7 +150,7 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
     ensureConfigWindow,
 
     releaseConfigCloseGuard(): void {
-      forceCloseConfig = true;
+      quitting = true;
     },
 
     confirmCloseConfig(): void {

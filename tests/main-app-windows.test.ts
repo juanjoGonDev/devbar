@@ -189,6 +189,22 @@ describe('src/main/app-windows.ts', () => {
       expect(prevented).toBe(false);
     });
 
+    it('lets a window reopened during the quit close without asking', () => {
+      const h = harness();
+      h.appWindows.ensureConfigWindow();
+      h.appWindows.releaseConfigCloseGuard();
+      h.windows[0]?.emit('closed');
+      h.appWindows.ensureConfigWindow(); // a tray click while it quits
+      let prevented = false;
+      h.windows[1]?.emit('close', {
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      expect(prevented).toBe(false);
+      expect(h.windows[1]?.sent).toEqual([]);
+    });
+
     it('clears the registry entry when the window goes', () => {
       const h = harness();
       h.appWindows.ensureConfigWindow();
