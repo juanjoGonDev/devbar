@@ -127,7 +127,9 @@ runBtn.addEventListener('click', () => {
 
 restartBtn.addEventListener('click', () => {
   const item = currentItem();
-  if (item?.type === 'command' && isRunning(item)) void restart(item.id);
+  // The same test that shows the control: a stop that gave up is retried.
+  if (item?.type === 'command' && (isRunning(item) || stuckStopping(item)))
+    void restart(item.id);
 });
 
 /**

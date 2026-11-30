@@ -241,6 +241,25 @@ describe('renderer/logs/header.ts', () => {
       expect(dom.argsFor('startProcess')).toEqual([['api']]);
     });
 
+    it('restarts a command whose stop gave up, as its shown control says', async () => {
+      showing({ status: 'stopping', lastError: 'queda algún proceso' });
+      header.renderHeaderRunState();
+      expect(elements.restartBtn.hidden).toBe(false);
+      elements.restartBtn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dom.calls.map((call) => call.name)).toEqual([
+        'stopProcess',
+        'startProcess',
+      ]);
+    });
+
+    it('does nothing while a stop is under way', async () => {
+      showing({ status: 'stopping' });
+      elements.restartBtn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dom.calls).toEqual([]);
+    });
+
     it('does nothing once the command is no longer running', async () => {
       showing({ status: 'stopped' });
       elements.restartBtn.click();
