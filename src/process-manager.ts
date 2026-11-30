@@ -365,26 +365,24 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       });
       const lastError =
         killed || code === 0 ? null : `exited with code ${code}`;
-      const ended = {
-        lastError,
-        lastExitCode: code,
-        lastFinishedAt: Date.now(),
-        child: null,
-      };
+      const ended = { lastError, lastFinishedAt: Date.now(), child: null };
       const end = (): void => {
         if (this.states.get(processId)?.child !== child) return;
-        this.jobs.close(child); // every process of it is gone
+        // Its job is let go of, never ended: what the root left running on
+        // its own (a turbo or Gradle daemon) is the user's to keep.
+        this.jobs.close(child);
         if (kind === 'command')
           return void this.setState(processId, { ...ended, status: 'stopped' });
-        this.setState(processId, { ...ended, status: 'done' });
+        this.setState(processId, {
+          ...ended,
+          status: 'done',
+          lastExitCode: code,
+        });
         this.emit('action:done', { processId, code, group, target });
       };
       // A stop under way settles it, once its job is empty too.
       if (this.stops.has(child)) return this.jobs.holdEnding(child, end);
-      // A command whose root left processes running (a wrapper that started
-      // its server and exited) still runs; an action is done with its root.
-      if (kind === 'command') this.jobs.whenDrained(child, end);
-      else end();
+      end();
     });
     return { ok: true };
   }

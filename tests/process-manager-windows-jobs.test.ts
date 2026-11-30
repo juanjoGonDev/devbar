@@ -6,9 +6,9 @@ import { makeActionId, makeCommandId } from '../src/compound-id.js';
 import type { GlobalSettings, Group } from '../src/domain-types.js';
 
 /**
- * A Windows service lives as long as its JOB holds a process, not as long
- * as its root: a stop waits for the job, a wrapper that exits leaves its
- * service running, and a dead root's pid is never signalled again.
+ * A Windows stop waits until the service's JOB is empty, not just for its
+ * root, and a dead root's pid is never signalled again. A root that exits
+ * on its own settles the service, leaving whatever it started alone.
  */
 type FakeChild = EventEmitter & {
   stdout: PassThrough;
@@ -168,30 +168,17 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job?.closed).toBeGreaterThan(0);
   });
 
-  it('keeps a command running while what its root started still runs', async () => {
+  it('settles a command whose root exited on its own, leaving its job alone', () => {
     const pm = manager();
     pm.start(CMD);
-    rootExits(mocks.children[0], 0); // a wrapper that started its server
-    expect(pm.getState(CMD).status).toBe('running');
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(pm.getState(CMD).status).toBe('running');
-    if (mocks.job) mocks.job.empty = true; // the server exited too
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(pm.getState(CMD).status).toBe('stopped');
-    expect(mocks.job?.closed).toBe(1);
-  });
-
-  it('stops such a command through its job alone', async () => {
-    const pm = manager();
-    pm.start(CMD);
-    rootExits(mocks.children[0], 0);
-    const stopped = pm.stop(CMD);
-    expect(mocks.signals).toEqual([]);
-    expect(mocks.job?.terminated).toBe(1);
-    if (mocks.job) mocks.job.empty = true;
-    await vi.advanceTimersByTimeAsync(200);
-    await expect(stopped).resolves.toEqual({ ok: true });
-    expect(pm.getState(CMD).status).toBe('stopped');
+    rootExits(mocks.children[0], 3); // a wrapper that started a daemon
+    expect(pm.getState(CMD)).toMatchObject({
+      status: 'stopped',
+      lastError: 'exited with code 3',
+      lastExitCode: null,
+    });
+    // Let go of, never ended: the daemon it left is the user's.
+    expect(mocks.job).toMatchObject({ closed: 1, terminated: 0 });
   });
 
   it('lets go of the job of an action that finished, or never started', () => {
