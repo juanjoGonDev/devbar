@@ -3,7 +3,6 @@ import { EventEmitter } from 'node:events';
 import { isWin } from './platform.js';
 import { expandTilde } from './path-helper.js';
 import { buildCmdline, buildCmdlineWindows } from './parse-command.js';
-import { parseProcessId } from './compound-id.js';
 import { matchesPattern, stripAnsi } from './process/log-filters.js';
 import { readLines } from './process/line-splitter.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
@@ -25,6 +24,7 @@ import {
   type ProcessEntry,
   type ProcessManagerEvents,
   type ResolvedTarget,
+  resolveTarget,
   sysLine,
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
@@ -132,21 +132,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     this.states.delete(id);
   }
   resolveTarget(processId: unknown): ResolvedTarget | null {
-    const parsed = parseProcessId(processId);
-    if (parsed.kind === 'unknown' || parsed.kind === 'preAggregator')
-      return null;
-    const group = this.configStore.getGroup(parsed.groupId);
-    if (!group) return null;
-    if (parsed.kind === 'command') {
-      const target = group.commands.find((c) => c.id === parsed.commandId);
-      return target ? { group, target, kind: 'command' } : null;
-    }
-    if (parsed.kind === 'action') {
-      const target = group.actions.find((a) => a.id === parsed.actionId);
-      return target ? { group, target, kind: 'action' } : null;
-    }
-    const target = group.preScripts.find((s) => s.id === parsed.scriptId);
-    return target ? { group, target, kind: 'prescript' } : null;
+    return resolveTarget(this.configStore, processId);
   }
   recount(id: string): void {
     const state = this.states.get(id);

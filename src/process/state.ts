@@ -13,6 +13,7 @@ import type {
   PreScript,
   ProcessState,
 } from '../domain-types.js';
+import { parseProcessId } from '../compound-id.js';
 
 export const DEFAULT_LOG_BUFFER_LIMIT = 2000;
 
@@ -94,4 +95,25 @@ export function publicState(state: InternalState): ProcessState {
     lastExitCode,
     lastFinishedAt,
   };
+}
+
+/** The group and command, action or pre-script a process id names. */
+export function resolveTarget(
+  configStore: Pick<ConfigStoreLike, 'getGroup'>,
+  processId: unknown,
+): ResolvedTarget | null {
+  const parsed = parseProcessId(processId);
+  if (parsed.kind === 'unknown' || parsed.kind === 'preAggregator') return null;
+  const group = configStore.getGroup(parsed.groupId);
+  if (!group) return null;
+  if (parsed.kind === 'command') {
+    const target = group.commands.find((c) => c.id === parsed.commandId);
+    return target ? { group, target, kind: 'command' } : null;
+  }
+  if (parsed.kind === 'action') {
+    const target = group.actions.find((a) => a.id === parsed.actionId);
+    return target ? { group, target, kind: 'action' } : null;
+  }
+  const target = group.preScripts.find((s) => s.id === parsed.scriptId);
+  return target ? { group, target, kind: 'prescript' } : null;
 }
