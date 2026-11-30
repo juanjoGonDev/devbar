@@ -21,11 +21,20 @@ minimumReleaseAge: 4320
 # runs (it installs the git hooks). esbuild works from its platform package
 # without its postinstall, and electron-winstaller's 7-Zip pick is for
 # Squirrel installers this repo does not build (Windows ships NSIS). The
-# Electron binary for `pnpm start` comes from `pnpm fetch-electron`.
+# Electron binary for `pnpm start` comes from `pnpm fetch-electron`. koffi
+# loads its prebuilt @koromix/koffi-<os>-<cpu> binary without its script.
 allowBuilds:
   lefthook: true
   esbuild: false
   electron-winstaller: false
+  koffi: false
+
+# ── Platform packages ─────────────────────────────────────────────────
+# The Windows release builds x64 and arm64 on one x64 runner, so both koffi
+# Windows binaries must be installed for the arm64 build to ship its own.
+supportedArchitectures:
+  os: [current, win32]
+  cpu: [current, x64, arm64]
 
 # ── Lockfile reproducibility / store integrity ────────────────────────
 # Use the committed lockfile as-is when it's in sync; only re-resolve when
