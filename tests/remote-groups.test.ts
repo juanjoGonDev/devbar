@@ -295,6 +295,21 @@ describe('renderer/remote/groups-tab.ts', () => {
 
       expect(h.callsTo('stopAll')).toHaveLength(1);
       expect(text('toast')).toBe('2 servicios detenidos');
+      expect(byId('toast').classList.contains('is-error')).toBe(false);
+    });
+
+    it('says how many of them stopped, as an error, when some would not', async () => {
+      const h = await startLinked();
+      h.answer('stopAll', {
+        status: 200,
+        body: { ok: false, stopped: 2, failed: 1 },
+      });
+
+      tapId('stop-all');
+      await settle();
+
+      expect(text('toast')).toBe('2 de 3 servicios detenidos');
+      expect(byId('toast').classList.contains('is-error')).toBe(true);
     });
 
     it('opens the logs of a service', async () => {

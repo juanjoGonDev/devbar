@@ -122,7 +122,7 @@ describe('renderer/remote/api.ts', () => {
       let stops = 0;
       runtime.actions.stopAll = () => {
         stops += 1;
-        return Promise.resolve({ ok: true, stopped: 0 });
+        return Promise.resolve({ ok: true, stopped: 0, failed: 0 });
       };
       const { h, phone } = await setup(runtime);
       let forge = false;

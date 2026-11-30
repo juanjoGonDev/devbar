@@ -59,7 +59,7 @@ export function fakeRuntime(): RemoteControlRuntime {
       startProcess: () => Promise.resolve({ ok: true }),
       stopProcess: () => Promise.resolve({ ok: true }),
       runAction: () => Promise.resolve({ ok: true, processId: 'x' }),
-      stopAll: () => Promise.resolve({ ok: true, stopped: 0 }),
+      stopAll: () => Promise.resolve({ ok: true, stopped: 0, failed: 0 }),
       runWorkflow: () => Promise.resolve(null),
       stopWorkflow: () => ({ ok: true }),
       listBranches: () => Promise.resolve({ ok: true, branches: [] }),

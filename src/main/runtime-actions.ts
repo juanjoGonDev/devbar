@@ -60,7 +60,8 @@ export interface RuntimeActions {
   startProcess(processId: string): Promise<Outcome & { cancelled?: boolean }>;
   stopProcess(processId: string): Promise<Outcome>;
   /** Stops every running command service; one broadcast at the end. */
-  stopAll(): Promise<{ ok: boolean; stopped: number }>;
+  /** How many of the running services stopped, and how many did not. */
+  stopAll(): Promise<{ ok: boolean; stopped: number; failed: number }>;
   /** A manual run: it asks first when the workflow says so. */
   runWorkflow(workflowId: string): Promise<unknown>;
   stopWorkflow(workflowId: string): Outcome;
@@ -192,7 +193,8 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         ids.map((pid) => processManager.stop(pid)),
       );
       broadcast();
-      return { ok: results.every((r) => r.ok), stopped: ids.length };
+      const failed = results.filter((r) => !r.ok).length;
+      return { ok: failed === 0, stopped: ids.length - failed, failed };
     },
 
     runWorkflow: (workflowId) => deps.workflowRunner.run(workflowId, 'manual'),

@@ -359,8 +359,15 @@ export function createGroupsTab(
     )
       return;
     void ctx.run('stopAll').then((answer) => {
-      const stopped = answer?.body.stopped;
-      if (answer?.status === 200 && typeof stopped === 'number')
+      const { stopped, failed } = answer?.body ?? {};
+      if (answer?.status !== 200 || typeof stopped !== 'number') return;
+      // Some would not stop: how many did, of all, as an error.
+      if (typeof failed === 'number' && failed > 0)
+        ctx.toast(
+          `${String(stopped)} de ${plural(stopped + failed, 'servicio detenido', 'servicios detenidos')}`,
+          'error',
+        );
+      else
         ctx.toast(
           `${plural(stopped, 'servicio detenido', 'servicios detenidos')}`,
         );

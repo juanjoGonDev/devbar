@@ -74,7 +74,7 @@ function harness(overrides: Partial<ControlApiDeps> = {}) {
             Promise.resolve({ ok: false, processId: 'x', error: 'boom' })),
       stopAll: () => {
         calls.push('stopAll');
-        return Promise.resolve({ ok: true, stopped: 2 });
+        return Promise.resolve({ ok: true, stopped: 2, failed: 0 });
       },
       runWorkflow: (id) => hold(`workflow:${id}`),
       stopWorkflow: (id) => {
@@ -351,7 +351,7 @@ describe('src/main/remote/control-api.ts', () => {
 
       await expect(h.post('/api/stop-all')).resolves.toEqual({
         status: 200,
-        body: { ok: true, stopped: 2 },
+        body: { ok: true, stopped: 2, failed: 0 },
       });
     });
   });

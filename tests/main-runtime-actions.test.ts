@@ -18,6 +18,8 @@ import {
  */
 
 function harness(groups: Group[]) {
+  /** Services whose stop fails. */
+  const failing = new Set<string>();
   const calls: string[] = [];
   const states = new Map<string, ProcessState>();
   const deps: RuntimeActionsDeps = {
@@ -32,7 +34,7 @@ function harness(groups: Group[]) {
       },
       stop: (pid) => {
         calls.push(`stop:${pid}`);
-        return Promise.resolve({ ok: true });
+        return Promise.resolve({ ok: !failing.has(pid) });
       },
       getState: (id) => states.get(id) ?? makeState({ id }),
     },
@@ -61,7 +63,7 @@ function harness(groups: Group[]) {
     broadcast: () => calls.push('broadcast'),
     branchesChanged: vi.fn(),
   };
-  return { runtime: createRuntimeActions(deps), calls, states };
+  return { runtime: createRuntimeActions(deps), calls, states, failing };
 }
 
 const guarded = makeGroup({
@@ -109,8 +111,21 @@ describe('src/main/runtime-actions.ts', () => {
 
       const result = await runtime.stopAll();
 
-      expect(result).toEqual({ ok: true, stopped: 1 });
+      expect(result).toEqual({ ok: true, stopped: 1, failed: 0 });
       expect(calls).toEqual(['stop:cmd:g1:web', 'broadcast']);
+    });
+
+    it('counts the stops that worked apart from those that did not', async () => {
+      const { runtime, states, failing } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      states.set('cmd:g1:api', makeState({ status: 'running' }));
+      failing.add('cmd:g1:api');
+
+      await expect(runtime.stopAll()).resolves.toEqual({
+        ok: false,
+        stopped: 1,
+        failed: 1,
+      });
     });
   });
 
