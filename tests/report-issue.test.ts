@@ -523,6 +523,20 @@ describe('secret redaction at the export boundary', () => {
     );
   });
 
+  it('redacts a whole cookie header, every pair of it', () => {
+    const text = redactSecrets(
+      [
+        'Cookie: _ga=GA1.1; connect.sid=s%3AabcSECRETvalue',
+        'cookie: theme=dark; sid=SECRETVALUE',
+        'Set-Cookie: session=SECRET2; Path=/; HttpOnly',
+        'next line stays',
+      ].join('\n'),
+    );
+    expect(text).not.toMatch(/SECRET/);
+    expect(text).toContain('Cookie: [redacted]');
+    expect(text).toContain('next line stays');
+  });
+
   it('leaves ordinary log lines untouched', () => {
     const log = '12:00 start pnpm -v\nexit 0\nreintentando servicio web';
     const report = prepareIssueReport(ctx, log);

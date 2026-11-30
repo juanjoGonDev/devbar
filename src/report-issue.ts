@@ -337,6 +337,10 @@ const REDACTIONS: [RegExp, string][] = [
     /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|[^\s'"]+|"[^"\n]*|'[^'\n]*)/gi,
     '$1[redacted]',
   ],
+  // A Cookie / Set-Cookie header is credentials from end to end: every
+  // `name=value;` pair in it, not just the first the rule above took, so
+  // all of it goes (after that rule, which would re-wrap a placeholder).
+  [/(\b(?:set-)?cookie\s*[:=]\s*)[^\n]*/gi, '$1[redacted]'],
   // CLI style: --api-key VALUE — flag and value as separate words.
   [
     /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
