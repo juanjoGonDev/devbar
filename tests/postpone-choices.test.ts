@@ -14,9 +14,9 @@ describe('renderer/postpone-choices.ts', () => {
     expect(postponeAt('tonight', at(28, 23))).toEqual(at(29, 22));
   });
 
-  it('puts «Mañana» at 09:00 the next day, even after midnight', () => {
+  it('puts «Mañana» at the next 09:00: this morning’s, after midnight', () => {
     expect(postponeAt('tomorrow', at(28, 12))).toEqual(at(29, 9));
-    expect(postponeAt('tomorrow', at(28, 2))).toEqual(at(29, 9));
+    expect(postponeAt('tomorrow', at(28, 2))).toEqual(at(28, 9));
   });
 
   it('puts «Otra hora» at its next occurrence', () => {

@@ -248,6 +248,19 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(choice('tonight').textContent).toContain('Esta noche');
     });
 
+    it('calls «Mañana» «Esta mañana» after midnight, at the coming 09:00', async () => {
+      await openInstall();
+      vi.setSystemTime(new Date(2026, 10, 28, 2, 0));
+      byId('pc-btn-later').click();
+      expect(choice('tomorrow').textContent).toContain('Esta mañana');
+      expect(choice('tomorrow').textContent).toContain('09:00');
+      byId('pc-btn-back').click();
+      vi.setSystemTime(now);
+      byId('pc-btn-later').click();
+      expect(choice('tomorrow').textContent).toContain('Mañana');
+      expect(choice('tomorrow').textContent).not.toContain('Esta mañana');
+    });
+
     it('moves the focus into the choices, and back to «Posponer…»', async () => {
       await openInstall();
       byId('pc-btn-later').click();

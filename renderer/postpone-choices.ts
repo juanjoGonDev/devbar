@@ -30,12 +30,9 @@ export function postponeAt(
       return new Date(now.getTime() + 60 * 60 * 1000);
     case 'tonight':
       return nextOccurrence(now, 22, 0);
-    case 'tomorrow': {
-      const at = new Date(now);
-      at.setDate(at.getDate() + 1);
-      at.setHours(9, 0, 0, 0);
-      return at;
-    }
+    case 'tomorrow':
+      // The next 09:00: after midnight that is this morning's, not the next.
+      return nextOccurrence(now, 9, 0);
     case 'other': {
       const match = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(other);
       return match

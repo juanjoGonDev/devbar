@@ -167,11 +167,19 @@ function showPostpone(open: boolean): void {
     const time = button.querySelector('[data-postpone-time]');
     const at = postponeAt(button.dataset.postpone as PostponeChoice, now);
     if (time && at) time.textContent = clockLabel(at);
-    // Past 22:00, «tonight» is tomorrow's: say so.
+    // Past 22:00, «tonight» is tomorrow's; past midnight, «tomorrow
+    // morning» is today's: say so.
     const label = button.querySelector('[data-postpone-label]');
+    const today = at?.getDate() === now.getDate();
     if (label && at)
       label.textContent =
-        at.getDate() === now.getDate() ? 'Esta noche' : 'Mañana por la noche';
+        button.dataset.postpone === 'tonight'
+          ? today
+            ? 'Esta noche'
+            : 'Mañana por la noche'
+          : today
+            ? 'Esta mañana'
+            : 'Mañana';
   }
   // Into the group, on its tab stop: the checked choice, or the first.
   (choices.find((b) => b.tabIndex === 0) ?? choices[0])?.focus();
