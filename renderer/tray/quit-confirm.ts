@@ -12,17 +12,26 @@
  */
 import type { GroupState } from '../../src/ipc-contract.js';
 import { byId } from '../dom.js';
+import { stuckStopping } from '../log-status.js';
 import { wireModal } from '../modal.js';
 
 /** Room kept around the dialog so it never touches the popover's edges. */
 const POPOVER_MARGIN_PX = 16;
 
-/** Services quitting would stop: commands up or on their way up, any group. */
+/**
+ * Services quitting would stop: commands up or on their way up, any group,
+ * and those whose stop gave up — something of them still runs.
+ */
 function runningServices(states: readonly GroupState[]): number {
   let running = 0;
   for (const gs of states)
     for (const cs of gs.commands)
-      if (cs.status === 'running' || cs.status === 'starting') running++;
+      if (
+        cs.status === 'running' ||
+        cs.status === 'starting' ||
+        stuckStopping(cs)
+      )
+        running++;
   return running;
 }
 
