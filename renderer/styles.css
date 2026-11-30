@@ -3071,6 +3071,17 @@ button.port-menu-item .icon {
   background: var(--running);
   opacity: 1;
 }
+.detail-status.is-stopping .detail-status-dot {
+  opacity: 1;
+}
+.detail-status.is-stuck {
+  background: var(--badge-error-bg);
+  color: var(--badge-error-fg);
+}
+.detail-status.is-stuck .detail-status-dot {
+  background: var(--error);
+  opacity: 1;
+}
 .detail-menu-host {
   position: relative;
   flex-shrink: 0;
@@ -3444,8 +3455,14 @@ button.sub-add-btn:focus-visible {
   border-radius: 50%;
   background: var(--running);
 }
-.sub-item-row.is-running .sub-running-dot {
+.sub-item-row:is(.is-running, .is-stopping, .is-stuck) .sub-running-dot {
   display: inline-block;
+}
+.sub-item-row.is-stopping .sub-running-dot {
+  background: var(--muted);
+}
+.sub-item-row.is-stuck .sub-running-dot {
+  background: var(--error);
 }
 /* Row actions appear on hover or keyboard focus — and stay while their
    menu is open, or the menu would vanish with them. Hidden ones keep their

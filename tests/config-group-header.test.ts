@@ -152,7 +152,8 @@ describe('renderer/config/group-header.ts', () => {
         state('group-api', { commands: [['cmd-web', 'stopping']] }),
       ]);
       expect(pill().textContent).toBe('Deteniendo…');
-      expect(pill().classList.contains('is-running')).toBe(true);
+      expect(pill().classList.contains('is-running')).toBe(false);
+      expect(pill().classList.contains('is-stopping')).toBe(true);
     });
 
     it('reads «No se pudo detener» once a stop gave up', async () => {
@@ -163,6 +164,8 @@ describe('renderer/config/group-header.ts', () => {
         }),
       ]);
       expect(pill().textContent).toBe('No se pudo detener');
+      expect(pill().classList.contains('is-stuck')).toBe(true);
+      expect(pill().classList.contains('is-running')).toBe(false);
     });
 
     it('follows live updates even while the pane has unsaved edits', async () => {

@@ -1,5 +1,6 @@
 import { icon, iconButton, userIcon, type IconName } from '../icon.js';
 import type { MenuEntry } from './remote-device-menu.js';
+import type { Activity } from './group-runtime.js';
 import type { Schedule } from '../../src/domain-types.js';
 import { describeSchedule, shortSchedule } from '../../src/schedule-plan.js';
 
@@ -14,7 +15,7 @@ export interface SubRowSpec {
   fallbackIcon: IconName;
   /** Compact tags at the trailing edge (Auto, the schedule). */
   tags: HTMLElement[];
-  running: boolean;
+  activity: Activity | null;
   /** Extra buttons placed before «Editar», e.g. the auto-start toggle. */
   extraActions: HTMLElement[];
   edit(): void;
@@ -32,7 +33,6 @@ export function buildSubRow(spec: SubRowSpec, className: string): HTMLElement {
   const row = document.createElement('div');
   row.className = `${className} drag-row`;
   row.dataset.id = spec.id;
-  row.classList.toggle('is-running', spec.running);
 
   const handle = document.createElement('span');
   handle.className = 'drag-handle';
@@ -66,8 +66,8 @@ export function buildSubRow(spec: SubRowSpec, className: string): HTMLElement {
   tags.className = 'sub-tags';
   const dot = document.createElement('span');
   dot.className = 'sub-running-dot';
-  dot.title = 'En marcha';
   tags.append(...spec.tags, dot);
+  paintActivity(row, spec.activity);
 
   const actions = document.createElement('div');
   actions.className = 'sub-actions';
@@ -136,4 +136,21 @@ export function scheduleTag(
     'schedule',
     tip,
   );
+}
+
+const ACTIVITY_TITLE: Readonly<Record<Activity, string>> = {
+  running: 'En marcha',
+  stopping: 'Deteniendo…',
+  stuck: 'No se pudo detener',
+};
+
+/**
+ * A row's dot: green while it runs, neutral while it stops, red once its
+ * stop gave up — and none while it is settled.
+ */
+export function paintActivity(row: HTMLElement, activity: Activity | null) {
+  for (const each of ['running', 'stopping', 'stuck'] as const)
+    row.classList.toggle(`is-${each}`, activity === each);
+  const dot = row.querySelector<HTMLElement>('.sub-running-dot');
+  if (dot) dot.title = activity ? ACTIVITY_TITLE[activity] : '';
 }

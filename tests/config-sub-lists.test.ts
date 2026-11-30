@@ -399,7 +399,8 @@ describe('renderer/config/sub-lists.ts', () => {
         },
       ]);
       const row = itemRows('command')[1];
-      expect(row.classList.contains('is-running')).toBe(true);
+      expect(row.classList.contains('is-running')).toBe(false);
+      expect(row.classList.contains('is-stopping')).toBe(true);
       expect(tipOf(row.querySelector('.sub-running-dot'))).toBe('Deteniendo…');
     });
 
@@ -416,7 +417,8 @@ describe('renderer/config/sub-lists.ts', () => {
         },
       ]);
       const row = itemRows('command')[1];
-      expect(row.classList.contains('is-running')).toBe(true);
+      expect(row.classList.contains('is-running')).toBe(false);
+      expect(row.classList.contains('is-stuck')).toBe(true);
       expect(tipOf(row.querySelector('.sub-running-dot'))).toBe(
         'No se pudo detener',
       );

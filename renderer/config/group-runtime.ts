@@ -18,23 +18,22 @@ export interface GroupRuntime {
   stuckCount(groupId: string): number;
   /** The folder's checked-out branch, or null when main reports none. */
   branch(groupId: string): string | null;
-  /** Starting, running or stopping: not settled yet. */
-  isRunning(groupId: string, itemId: string): boolean;
-  isStopping(groupId: string, itemId: string): boolean;
-  isStuck(groupId: string, itemId: string): boolean;
+  /** What an item is doing now; null when it is settled. */
+  activity(groupId: string, itemId: string): Activity | null;
   /** The ports a command listens on now, primary first; [] when none. */
   ports(groupId: string, commandId: string): readonly DetectedPort[];
 }
 
 type Status = ProcessStatus | 'idle' | undefined;
 
+/** Running (or starting), on its way out, or stuck there: its stop gave up. */
+export type Activity = 'running' | 'stopping' | 'stuck';
+
 function inProgress(status: Status): boolean {
   return status === 'running' || status === 'starting';
 }
 
 const stopping = (status: Status): boolean => status === 'stopping';
-const unsettled = (status: Status): boolean =>
-  inProgress(status) || stopping(status);
 
 export function createGroupRuntime(): GroupRuntime {
   const byGroup = new Map<string, GroupState>();
@@ -67,11 +66,11 @@ export function createGroupRuntime(): GroupRuntime {
     stoppingCount: (groupId) => idsWhere(groupId, stopping).length,
     stuckCount: (groupId) => stuckIds(groupId).length,
     branch: (groupId) => byGroup.get(groupId)?.currentBranch ?? null,
-    isRunning: (groupId, itemId) =>
-      idsWhere(groupId, unsettled).includes(itemId),
-    isStopping: (groupId, itemId) =>
-      idsWhere(groupId, stopping).includes(itemId),
-    isStuck: (groupId, itemId) => stuckIds(groupId).includes(itemId),
+    activity: (groupId, itemId) => {
+      if (idsWhere(groupId, inProgress).includes(itemId)) return 'running';
+      if (stuckIds(groupId).includes(itemId)) return 'stuck';
+      return idsWhere(groupId, stopping).includes(itemId) ? 'stopping' : null;
+    },
     ports: (groupId, commandId) =>
       byGroup
         .get(groupId)
