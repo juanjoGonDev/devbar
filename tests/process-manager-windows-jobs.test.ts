@@ -144,9 +144,15 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     await vi.advanceTimersByTimeAsync(6_500); // the job never emptied
     await expect(stopped).resolves.toMatchObject({ ok: false });
     expect(pm.getState(CMD).status).toBe('stopping');
+    expect(pm.getState(CMD).lastError).not.toBeNull(); // stuck: retry offered
     // A later stop reaches the job only: the dead root's pid may be reused.
     mocks.signals.length = 0;
     void pm.stop(CMD);
+    // A retry under way reads «Deteniendo…», not the stuck state.
+    expect(pm.getState(CMD)).toMatchObject({
+      status: 'stopping',
+      lastError: null,
+    });
     expect(mocks.signals).toEqual([]);
     expect(mocks.job?.terminated).toBe(2); // at the grace, and now
     if (mocks.job) mocks.job.empty = true;

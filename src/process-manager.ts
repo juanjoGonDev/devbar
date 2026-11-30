@@ -441,7 +441,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     if (isWin && child.pid != null) this.killRequested.add(child.pid);
     // «Deteniendo…» until every process of it is gone: no stop or start
     // meanwhile.
-    this.setState(id, { status: 'stopping' });
+    this.setState(id, { status: 'stopping', lastError: null });
     const stopping = stopTree(child, ...this.jobs.stopPlan(child), id).then(
       (result) => this.settleStop(id, child, result),
     );
