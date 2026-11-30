@@ -27,9 +27,12 @@ function handle(): RunHandle {
 }
 
 describe('src/pre-script/run-one.ts', () => {
-  it.each(['running', 'stopping'])(
-    'turns a script that is still %s away as already running',
-    async (status) => {
+  it.each([
+    ['running', 'Ya se está ejecutando (¿en otro workflow?)'],
+    ['stopping', 'Todavía se está deteniendo'],
+  ])(
+    'turns a script that is still %s away, saying %j',
+    async (status, reason) => {
       const start = vi.fn(() => ({ ok: true }));
       const result = await runOne({ groupId: 'g1', scriptId: 's1' }, handle(), {
         processManager: {
@@ -48,7 +51,11 @@ describe('src/pre-script/run-one.ts', () => {
         pushScriptLog: () => undefined,
         confirmScript: undefined,
       });
-      expect(result).toMatchObject({ ok: false, error: 'already_running' });
+      expect(result).toMatchObject({
+        ok: false,
+        error: 'already_running',
+        reason,
+      });
       expect(start).not.toHaveBeenCalled();
     },
   );

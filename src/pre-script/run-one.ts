@@ -193,9 +193,13 @@ export async function runOne(
   // Still stopping counts too: its earlier run has not let go yet.
   const status = processManager.getState?.(pid).status;
   if (status === 'running' || status === 'stopping')
-    return refuse('Ya se está ejecutando (¿en otro workflow?)', 'error', {
-      error: 'already_running',
-    });
+    return refuse(
+      status === 'stopping'
+        ? 'Todavía se está deteniendo'
+        : 'Ya se está ejecutando (¿en otro workflow?)',
+      'error',
+      { error: 'already_running' },
+    );
   handle.childPids.add(pid);
   const matchers = warnMatchers(group);
   let warned = false;
