@@ -198,6 +198,32 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['--token [a]SECRETX9', '--token [redacted]'],
   ['--password [Pa55]w0rdTail', '--password [redacted]'],
   ['Authorization: Bearer [x]tail', 'Authorization: [redacted]'],
+  // Keys and shapes origin/main never knew, in rules of their own.
+  ['ssh passphrase=SECRETX9 ok', 'ssh passphrase=[redacted] ok'],
+  ['GPG_PASSPHRASE: "SECRETX9"', 'GPG_PASSPHRASE: [redacted]'],
+  ['smtpPass=SECRETX9', 'smtpPass=[redacted]'],
+  ['{"dbPass":"SECRETX9","host":"db"}', '{"dbPass":[redacted],"host":"db"}'],
+  ['bypass=on compass: north', 'bypass=on compass: north'],
+  ['design=flat signal=ok', 'design=flat signal=ok'],
+  [
+    'DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=SECRETX9==;EndpointSuffix=core.windows.net',
+    'DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=[redacted];EndpointSuffix=core.windows.net',
+  ],
+  [
+    'https://acme.blob.core.windows.net/c?sv=2022-11-02&se=2025&sig=SECRETX9%3D',
+    'https://acme.blob.core.windows.net/c?sv=2022-11-02&se=2025&sig=[redacted]',
+  ],
+  [
+    'https://app.example/cb#access_token=SECRETX9&state=x',
+    'https://app.example/cb#access_token=[redacted]&state=x',
+  ],
+  [
+    '{ :password => "SECRETX9", :user => "jo" }',
+    '{ :password => [redacted], :user => "jo" }',
+  ],
+  ['$env:GITHUB_TOKEN="SECRETX9"', '$env:GITHUB_TOKEN=[redacted]'],
+  ["$env:DB_PASSWORD = 'SECRETX9'", '$env:DB_PASSWORD = [redacted]'],
+  ['{\\"password\\":\\"a\\\\\\"SECRETX9\\"}', '{\\"password\\":[redacted]}'],
   // Two pairs in a row: the first value never takes the second's separator.
   [
     '{"session":null,"token":"SECRETX9"}',

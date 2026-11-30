@@ -332,9 +332,12 @@ const REDACTIONS: [RegExp, string][] = [
     '$1[redacted]@',
   ],
   // key=value secrets beyond what origin/main's rule (below) knew. More
-  // keys (cookie, session, credentials, private_key; pwd and pass only as
-  // whole words: MYSQL_PWD, never passenger or bypass) and more shapes:
-  // escaped JSON (`{\"password\":\"x\"}`), a scheme of `token`, a value in a list (`"authorization":["Bearer x"]`),
+  // keys (cookie, session, credentials, private_key, passphrase,
+  // Azure's AccountKey and SharedAccessKey; pwd, pass and a SAS `sig` only
+  // as whole words: MYSQL_PWD, never passenger, bypass or design) and more
+  // shapes: escaped JSON (`{\"password\":\"x\"}`, an escaped quote inside
+  // too), a `#access_token=` fragment, Ruby's `=>` (`:password => "x"`), a
+  // scheme of `token`, a value in a list (`"authorization":["Bearer x"]`),
   // a whole object or list (`"token": {"value": "x"}`, bounded, on one
   // line), or a quote cut off by the end of the line. An unquoted value may hold braces
   // (`Kx{9fQ2z`, `{{x}}`) but not open a JSON one (`{"`), and never takes a
@@ -343,7 +346,7 @@ const REDACTIONS: [RegExp, string][] = [
   // (`[redacted]`, `[clave de Stripe]`) is done. First, and separator-safe:
   // it only redacts, never takes the boundary a later pair starts with.
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?!\[(?:redacted|JWT|(?:token|clave|webhook)(?: de)? [a-z ]{2,20})\])(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;&}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;&}\]"']|$)|\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])(?:[^\s'",;&]|[,;&](?!\s*(?:\\?["']|[a-z0-9._$-]+\s*[=:])))+|"[^"\n]*|'[^'\n]*)/gi,
+    /((?:^|[\s{[;,?&#\\])(?:\\?["']|:)?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|passphrase|password|secret|token|cookie|session|credentials?|private[_-]?key|account[_-]?key|sharedaccesskey)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass|sig))(?:\\?["'])?\s*(?:=>|[=:]+)\s*(?!\[(?:redacted|JWT|(?:token|clave|webhook)(?: de)? [a-z ]{2,20})\])(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;&}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;&}\]"']|$)|\\"(?:\\\\\\"|[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])(?:[^\s'",;&]|[,;&](?!\s*(?:\\?["']|[a-z0-9._$-]+\s*(?:=>|[=:]))))+|"[^"\n]*|'[^'\n]*)/gi,
     '$1[redacted]',
   ],
   // key=value / key: value secrets, with optional quotes on key and/or
@@ -359,6 +362,17 @@ const REDACTIONS: [RegExp, string][] = [
   // take `null,token:` as one value and leave `x`.
   [
     /((?:^|[\s{[;,?&])["']?(?:--)?[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}["']?\s*[=:]+\s*)(?:(?:Bearer|Basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s'"]+)/gi,
+    '$1[redacted]',
+  ],
+  // camelCase `…Pass` keys (smtpPass, dbPassword): case-sensitive, so
+  // `bypass` or `compass` stay.
+  [
+    /((?:^|[\s{[;,?&])["']?[a-z][a-zA-Z0-9]{0,24}Pass(?:word)?["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s'",;&]+)/g,
+    '$1[redacted]',
+  ],
+  // PowerShell: $env:API_TOKEN = "x".
+  [
+    /(\$env:[a-z0-9_]{0,32}(?:token|secret|passw(?:or)?d|pwd|pass|key)[a-z0-9_]{0,16}\s*=\s*)(?:"[^"]*"|'[^']*'|\S+)/gi,
     '$1[redacted]',
   ],
   // A Cookie / Set-Cookie header is credentials from end to end: every
