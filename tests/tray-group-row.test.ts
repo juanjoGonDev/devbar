@@ -403,7 +403,8 @@ describe('renderer/tray/group-row.ts', () => {
         }),
       );
       const toggle = q(el, '.stop-btn') as HTMLButtonElement;
-      expect(toggle.getAttribute('aria-label')).toBe('Detener');
+      expect(toggle.getAttribute('aria-label')).toBe('Forzar la detención');
+      expect(toggle.title).toBe('Forzar la detención');
       expect(toggle.disabled).toBe(false);
       click(toggle);
       expect(api.stopProcess).toHaveBeenCalledWith('g1:c1');

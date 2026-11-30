@@ -320,7 +320,13 @@ function buildCommandSubRow(
   toggle.type = 'button';
   toggle.className = `ghost cmd-sub-btn ${isRunning || stopping ? 'stop-btn' : 'start-btn'}`;
   toggle.append(icon(isRunning || stopping ? 'square' : 'play'));
-  toggle.title = stopping ? 'Deteniendo…' : isRunning ? 'Detener' : 'Iniciar';
+  toggle.title = stopping
+    ? 'Deteniendo…'
+    : stuckStopping(cs)
+      ? 'Forzar la detención'
+      : isRunning
+        ? 'Detener'
+        : 'Iniciar';
   toggle.disabled = stopping;
   toggle.setAttribute('aria-label', toggle.title);
   toggle.addEventListener('click', async (e) => {

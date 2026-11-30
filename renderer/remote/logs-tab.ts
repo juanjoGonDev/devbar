@@ -155,11 +155,15 @@ export function createLogsTab(
   }
 
   function paintActions(): void {
+    const current = target();
+    // A text button: its words are its accessible name.
     els.toggle.textContent = stopping()
       ? 'Deteniendo…'
-      : running()
-        ? 'Detener'
-        : 'Iniciar';
+      : current && stuckStopping(current)
+        ? 'Forzar la detención'
+        : running()
+          ? 'Detener'
+          : 'Iniciar';
     els.toggle.classList.toggle('is-danger', running() || stopping());
     els.restart.disabled = selected === null || stopping();
     els.toggle.disabled = selected === null || stopping();

@@ -30,6 +30,13 @@ import { createProbeNoise } from './ports/probe-noise.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 
+/** A line DevBar itself writes into a service's log. */
+function sysLine(line: string, level: LogLevel | null = null): LogEntry {
+  return { ts: Date.now(), stream: 'sys', level, line };
+}
+/** What a service's log says when its stop gave up. */
+const STOP_GAVE_UP =
+  '■ No se pudo detener del todo: queda algún proceso. Pulsa Detener para forzarlo.';
 /** Running, or still on its way out after a stop. */
 const live = (status: string): boolean =>
   status === 'running' || status === 'stopping';
@@ -302,12 +309,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       child,
       logLimit,
     });
-    this.pushLog(processId, {
-      ts: Date.now(),
-      stream: 'sys',
-      level: null,
-      line: `▶ start: ${spawnSpec.description}  (cwd=${cwd})`,
-    });
+    this.pushLog(
+      processId,
+      sysLine(`▶ start: ${spawnSpec.description}  (cwd=${cwd})`),
+    );
     this.emit('change', this.getState(processId));
     const lines = {
       warnRegex,
@@ -334,12 +339,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     readLines(child.stdout, outputLines('stdout', lines));
     readLines(child.stderr, outputLines('stderr', lines));
     child.on('error', (error) => {
-      this.pushLog(processId, {
-        ts: Date.now(),
-        stream: 'sys',
-        level: 'error',
-        line: `✕ spawn error: ${error.message}`,
-      });
+      this.pushLog(
+        processId,
+        sysLine(`✕ spawn error: ${error.message}`, 'error'),
+      );
       this.jobs.close(child);
       this.setState(processId, {
         status: 'stopped',
@@ -354,17 +357,15 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         signal === 'SIGTERM' ||
         signal === 'SIGKILL' ||
         (child.pid != null && this.killRequested.delete(child.pid));
-      this.pushLog(processId, {
-        ts: Date.now(),
-        stream: 'sys',
-        level: killed ? null : code !== 0 ? 'error' : null,
-        // On Windows the kill arrives via taskkill with a NULL signal (the
-        // killRequested set is win-only, so a signalless killed exit can
-        // only be a taskkill) — label it instead of logging "(null)".
-        line: killed
-          ? `■ stopped (${signal ?? 'taskkill'})`
-          : `■ exited with code ${code}`,
-      });
+      // On Windows the kill arrives via taskkill with a NULL signal (the
+      // killRequested set is win-only, so a signalless killed exit can
+      // only be a taskkill) — label it instead of logging "(null)".
+      this.pushLog(
+        processId,
+        killed
+          ? sysLine(`■ stopped (${signal ?? 'taskkill'})`)
+          : sysLine(`■ exited with code ${code}`, code !== 0 ? 'error' : null),
+      );
       const lastError =
         killed || code === 0 ? null : `exited with code ${code}`;
       const ended = { lastError, lastFinishedAt: Date.now(), child: null };
@@ -473,6 +474,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
           this.setState(id, { status: 'stopped', child: null });
       });
     const ours = this.owns(id, child);
+    // Said in the service's own log too: the control alone does not say why.
+    if (!result.ok && ours) this.pushLog(id, sysLine(STOP_GAVE_UP));
     // A stop succeeds only once its root's exit was told (stopTree).
     if (result.ok) end();
     else if (!result.ok && ours && rootExited(child)) {

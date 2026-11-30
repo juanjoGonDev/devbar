@@ -166,7 +166,7 @@ describe('renderer/remote/groups-tab.ts', () => {
       h.source().emit('state', next);
       h.answer('process.stop', { status: 200, body: { ok: true } });
 
-      const toggle = buttonNamed('Detener API');
+      const toggle = buttonNamed('Forzar la detención de API');
       expect(toggle.disabled).toBe(false);
       tap(toggle);
       await settle();

@@ -201,7 +201,13 @@ export function paintSideItem(row: HTMLElement, item: LogListItem): void {
       run.dataset.icon = glyph;
       run.replaceChildren(icon(glyph));
     }
-    run.title = stopping ? 'Deteniendo…' : running ? 'Parar' : 'Arrancar';
+    run.title = stopping
+      ? 'Deteniendo…'
+      : stuckStopping(item)
+        ? 'Forzar la detención'
+        : running
+          ? 'Parar'
+          : 'Arrancar';
     run.setAttribute('aria-label', run.title);
     run.classList.toggle('on', running);
   }

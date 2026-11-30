@@ -161,6 +161,18 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(mocks.job?.closed).toBeGreaterThan(0);
   });
 
+  it('says in the service log that its stop gave up, and how to force it', async () => {
+    const pm = manager();
+    pm.start(CMD);
+    const stopped = pm.stop(CMD);
+    await vi.advanceTimersByTimeAsync(6_500); // the job never emptied
+    await expect(stopped).resolves.toMatchObject({ ok: false });
+    expect(pm.getLogs(CMD).at(-1)).toMatchObject({
+      stream: 'sys',
+      line: '■ No se pudo detener del todo: queda algún proceso. Pulsa Detener para forzarlo.',
+    });
+  });
+
   it('settles a service as its exit said when a second stop ends what the first could not', async () => {
     const pm = manager();
     pm.start(CMD);

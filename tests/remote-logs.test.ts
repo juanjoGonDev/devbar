@@ -362,7 +362,7 @@ describe('renderer/remote/logs-tab.ts', () => {
       });
     h.source().emit('state', stuck);
     h.answer('process.stop', { status: 200, body: { ok: true } });
-    expect(text('log-toggle')).toBe('Detener');
+    expect(text('log-toggle')).toBe('Forzar la detención');
     tapId('log-toggle');
     await settle();
     expect(h.callsTo('process.stop')).toHaveLength(1);

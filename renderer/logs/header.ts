@@ -92,7 +92,13 @@ function renderRunControls(item: LogListItem | null): void {
       runBtn.dataset.glyph = glyph;
       runBtn.replaceChildren(icon(glyph));
     }
-    runBtn.title = stopping ? 'Deteniendo…' : running ? 'Parar' : 'Iniciar';
+    runBtn.title = stopping
+      ? 'Deteniendo…'
+      : item && stuckStopping(item)
+        ? 'Forzar la detención'
+        : running
+          ? 'Parar'
+          : 'Iniciar';
     runBtn.setAttribute('aria-label', runBtn.title);
     runBtn.classList.toggle('on', running);
   }

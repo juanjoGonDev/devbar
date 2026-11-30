@@ -133,7 +133,8 @@ describe('renderer/logs/sidebar-rows.ts', () => {
       expect(stopping.dataset.icon).toBe('square');
       const stuck = run(item({ status: 'stopping', lastError: 'queda algo' }));
       expect(stuck.disabled).toBe(false);
-      expect(stuck.title).toBe('Parar');
+      expect(stuck.title).toBe('Forzar la detención');
+      expect(stuck.getAttribute('aria-label')).toBe('Forzar la detención');
       expect(stuck.dataset.icon).toBe('square');
       expect(run(item({ status: 'running' })).disabled).toBe(false);
       expect(run(item({ status: 'stopped' })).title).toBe('Arrancar');

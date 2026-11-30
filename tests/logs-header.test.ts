@@ -146,7 +146,10 @@ describe('renderer/logs/header.ts', () => {
       });
       header.renderHeaderRunState();
       expect(elements.runBtn.disabled).toBe(false);
-      expect(elements.runBtn.title).toBe('Parar');
+      expect(elements.runBtn.title).toBe('Forzar la detención');
+      expect(elements.runBtn.getAttribute('aria-label')).toBe(
+        'Forzar la detención',
+      );
     });
 
     it('offers to start a stopped one, and nothing to restart', () => {

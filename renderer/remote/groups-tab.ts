@@ -141,7 +141,9 @@ export function createGroupsTab(
       `square-button ${up || stopping || retry ? 'is-danger' : 'is-go'}`,
       stopping
         ? `${command.name} se está deteniendo`
-        : `${up || retry ? 'Detener' : 'Iniciar'} ${command.name}`,
+        : retry
+          ? `Forzar la detención de ${command.name}`
+          : `${up ? 'Detener' : 'Iniciar'} ${command.name}`,
       () =>
         void send(
           command.processId,
