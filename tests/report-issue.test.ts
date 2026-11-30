@@ -9,9 +9,9 @@ import {
   MAX_URL_CHARS_WINDOWS,
   maxUrlCharsFor,
   prepareIssueReport,
-  redactSecrets,
   reviewedIssueUrl,
 } from '../src/report-issue.js';
+import { redactSecrets } from '../src/report-redaction.js';
 
 const ctx = {
   version: '0.9.3',

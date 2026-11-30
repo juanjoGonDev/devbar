@@ -43,9 +43,9 @@ import { resolvedThemeIsDark, themeWindowBackground } from './theme.js';
 import {
   issueTitle,
   prepareIssueReport,
-  redactSecrets,
   reviewedIssueUrl,
 } from '../report-issue.js';
+import { redactSecrets } from '../report-redaction.js';
 import {
   createGhIssue,
   GH_ISSUES_URL,

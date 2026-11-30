@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactSecrets } from '../src/report-issue.js';
+import { redactSecrets } from '../src/report-redaction.js';
 import { multiKeyInputs } from './helpers/redaction-inputs.js';
 
 /**
@@ -146,7 +146,7 @@ function urlInputs(): string[] {
   return inputs;
 }
 
-describe('src/report-issue.ts — redaction property', () => {
+describe('src/report-redaction.ts — redaction property', () => {
   it('never lets a marked secret through', () => {
     const inputs = [...keyValueInputs(), ...urlInputs(), ...multiKeyInputs()];
     expect(inputs.length).toBeGreaterThan(10_000);

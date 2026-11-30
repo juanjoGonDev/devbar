@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactSecrets } from '../src/report-issue.js';
+import { redactSecrets } from '../src/report-redaction.js';
 
 /**
  * Every input the report redaction must keep handling, with its exact
@@ -224,6 +224,11 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['$env:GITHUB_TOKEN="SECRETX9"', '$env:GITHUB_TOKEN=[redacted]'],
   ["$env:DB_PASSWORD = 'SECRETX9'", '$env:DB_PASSWORD = [redacted]'],
   ['{\\"password\\":\\"a\\\\\\"SECRETX9\\"}', '{\\"password\\":[redacted]}'],
+  // A user name with parens or quotes in it: origin/main hid it whole.
+  ['cwd C:\\Users\\Juan(Work) exited', 'cwd ~ exited'],
+  ['at /Users/jo"hn/app.js', 'at ~/app.js'],
+  ['/home/"bob"/x', '~/x'],
+  ["/Users/'bob/x", '~/x'],
   // Characters beyond the BMP before a secret move nothing out of place.
   ['😀 password=hunter2 😀 fin', '😀 password=[redacted] 😀 fin'],
   ['🚀🚀 postgres://u:pw@db 🚀', '🚀🚀 postgres://[redacted]@db 🚀'],
@@ -271,7 +276,7 @@ const HOME_CASES: ReadonlyArray<readonly [string, string, string]> = [
   ['cwd=/srv/me password={{SECRETX9}}', '/srv/me', 'cwd=~ password=[redacted]'],
 ];
 
-describe('src/report-issue.ts — redaction regressions', () => {
+describe('src/report-redaction.ts — redaction regressions', () => {
   it.each(CASES)('redacts %j as %j', (input, expected) => {
     expect(redactSecrets(input)).toBe(expected);
   });

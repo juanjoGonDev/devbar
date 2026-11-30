@@ -161,6 +161,12 @@ function fuzzAtom(pick: <T>(list: readonly T[]) => T, random: () => number) {
       `/home/${MARKER}/x`,
       `/Users/${MARKER}/x`,
       `C:\\Users\\${MARKER}\\x`,
+      // Parens and quotes inside a user name.
+      ` /Users/jo"${MARKER}/x`,
+      ` /home/"${MARKER}"/x`,
+      ` /Users/'${MARKER}/x`,
+      ` C:\\Users\\${MARKER}(Work)\\x`,
+      ` /home/a(${MARKER})/x`,
       `${pick(FUZZ_KEYS)}:`,
     ]);
   return pick(FUZZ_STRUCTURE);
