@@ -16,7 +16,6 @@ import {
   serviceSpawnOptions,
   STOP_GIVE_UP_MS,
   STOP_GRACE_MS,
-  softStop,
 } from './process/spawn.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
@@ -46,8 +45,6 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   // may already have run against a replaced state) could match a REUSED
   // pid and mislabel an unrelated process's natural exit as "stopped".
   private readonly killRequested = new Set<number>();
-  /** A stopped service's reap: until it ends, it still counts as running. */
-  private readonly reaping = new WeakMap<object, Promise<void>>();
   /** Port detection mutes its own probe's echo here (src/ports/probe-noise). */
   readonly probeNoise = createProbeNoise();
   constructor(private readonly configStore: ConfigStoreLike) {
@@ -368,15 +365,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         this.emit('action:done', { processId, code, group, target });
         return;
       }
-      // Running until the descendants that outlived it are gone too: a new
-      // start meanwhile would find its port still held.
-      const settle = (): void => {
-        if (this.states.get(processId)?.child === child)
-          this.setState(processId, { ...ended, status: 'stopped' });
-      };
-      const reaped = this.reaping.get(child);
-      if (reaped) void reaped.then(settle);
-      else settle();
+      this.setState(processId, { ...ended, status: 'stopped' });
     });
     return { ok: true };
   }
@@ -434,43 +423,38 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       const finish = (ok: boolean, error?: string) => {
         if (settled) return;
         settled = true;
-        // Drop the pid BEFORE resolving: the 6.5 s give-up path settles
-        // while the child is still alive, so its later exit may run
-        // against a replaced state and never delete it — a stale entry
-        // could then match a reused pid.
-        // Its Ctrl+C helper is done; descendants that outlived it are not:
-        // the stop settles once they are reaped too.
-        if (child.pid != null) this.killRequested.delete(child.pid);
-        const reaped = releaseSoftKill(child.pid);
-        this.reaping.set(child, reaped);
+        // Drop the pid BEFORE resolving: the give-up path settles while the
+        // child is still alive, so its later exit may run against a
+        // replaced state and never delete it — a stale entry could then
+        // match a reused pid. Its Ctrl+C helper has nothing left to do.
+        if (child.pid != null) {
+          this.killRequested.delete(child.pid);
+          releaseSoftKill(child.pid);
+        }
         for (const timer of timers) clearTimeout(timer);
-        // Failed stop (kill error or the 6.5 s give-up): the child may
-        // still be alive. Keep it tracked as RUNNING with its handle so
-        // a later start() cannot launch a duplicate on the same port —
-        // the exit handler settles it to stopped when it actually dies.
+        // Failed stop (kill error or the give-up): the child may still be
+        // alive. Keep it tracked as RUNNING with its handle so a later
+        // start() cannot launch a duplicate on the same port — the exit
+        // handler settles it to stopped when it actually dies.
         if (!ok && error) this.setState(id, { lastError: error });
-        // An exit's own handler marks it stopped, once reaped (`reaping`).
-        void reaped.then(() => resolve(ok ? { ok } : { ok, error }));
+        if (ok) this.setState(id, { status: 'stopped', child: null });
+        resolve(ok ? { ok } : { ok, error });
       };
-      // Ahead of start()'s exit handler: the reap must be known to it.
-      child.prependOnceListener('exit', () => finish(true));
-      // The grace counts from the moment the soft stop is actually sent.
-      void softStop(child, state.startedAt, () => settled).then((error) => {
-        if (error) return finish(false, error.message);
-        if (settled) return;
-        timers.add(
-          setTimeout(() => killGroup(child, 'SIGKILL'), STOP_GRACE_MS),
-        );
-        // Both kill attempts failed to reap the child: resolve instead of
-        // hanging until the shutdown deadline — the caller sees the
-        // failure, and the log line from killGroup says why.
-        timers.add(
-          setTimeout(
-            () => finish(false, 'child still alive after forced kill'),
-            STOP_GIVE_UP_MS,
-          ),
-        );
-      });
+      timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), STOP_GRACE_MS));
+      // Both kill attempts failed: resolve instead of hanging until the
+      // shutdown deadline — the caller sees the failure, and the log line
+      // from killGroup says why.
+      timers.add(
+        setTimeout(
+          () => finish(false, 'child still alive after forced kill'),
+          STOP_GIVE_UP_MS,
+        ),
+      );
+      // After start()'s exit handler, which reads `killRequested` to log
+      // the exit as a stop.
+      child.once('exit', () => finish(true));
+      const error = killGroup(child, 'SIGTERM');
+      if (error) finish(false, error.message);
     });
   }
 }

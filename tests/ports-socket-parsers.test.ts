@@ -4,10 +4,7 @@ import {
   parseLsof,
   parseNetstat,
   parsePidTable,
-  parseProcessTable,
-  descendantsSince,
   parseSs,
-  WINDOWS_PID_TABLE_ARGS,
 } from '../src/ports/socket-parsers.js';
 
 /** `lsof -nP -iTCP -sTCP:LISTEN -a -p … -F pn` on macOS. */
@@ -125,65 +122,6 @@ describe('src/ports/socket-parsers.ts', () => {
         [11, 10],
       ]);
       expect([...descendantsOf(10, cyclic)].sort()).toEqual([10, 11]);
-    });
-  });
-  describe('parseProcessTable / descendantsSince', () => {
-    // 4242 is the service root, created at 1000. 777 names 4242 as parent
-    // but was created before it: its real parent died and the pid was reused.
-    const table = parseProcessTable(
-      [
-        '4 0 0',
-        '4242 1 1000',
-        '500 4242 2000',
-        '501 500 3000',
-        '777 4242 500',
-        '778 777 600',
-        '900 1 4000',
-        'junk',
-      ].join('\n'),
-    );
-
-    it('reads a "pid ppid created" table', () => {
-      expect(table.get(501)).toEqual({ parent: 500, created: 3000 });
-      expect(table.size).toBe(7);
-    });
-
-    it('follows only children created after their parent', () => {
-      expect([...descendantsSince(4242, table)].sort()).toEqual([
-        [500, 2000],
-        [501, 3000],
-      ]);
-    });
-
-    it('finds nothing below a root the table does not know', () => {
-      expect(descendantsSince(9999, table).size).toBe(0);
-    });
-
-    it('reads creation times in Unix milliseconds, as Windows prints them', () => {
-      // Captured shape: `pid ppid ms-since-1970`, real-sized values.
-      const real = parseProcessTable(
-        [
-          '0 0 0',
-          '4 0 1764316800123',
-          '8124 6012 1764320412345',
-          '9300 8124 1764320412987',
-        ].join('\r\n'),
-      );
-      expect(real.get(9300)).toEqual({ parent: 8124, created: 1764320412987 });
-      expect([...descendantsSince(8124, real)]).toEqual([
-        [9300, 1764320412987],
-      ]);
-    });
-
-    it('never mistakes a FILETIME-sized value for a creation time', () => {
-      // ~1.3e17 is past a safe integer: such a row cannot be trusted.
-      const table = parseProcessTable('9300 8124 134089940129870000');
-      expect(table.size).toBe(0);
-      expect(String(WINDOWS_PID_TABLE_ARGS)).not.toContain('ToFileTime');
-    });
-
-    it('keeps the two-column reader working on the three-column table', () => {
-      expect(parsePidTable('500 4242 2000').get(500)).toBe(4242);
     });
   });
 });

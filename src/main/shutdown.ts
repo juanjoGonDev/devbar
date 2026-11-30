@@ -4,7 +4,6 @@ import type {
   RunningSet,
 } from '../session-resume.js';
 import { errorMessage } from './ipc-validators.js';
-import { reapsSettled } from '../process/spawn.js';
 
 /**
  * Never orphan a service. A service that outlives DevBar keeps its port and
@@ -88,8 +87,6 @@ export interface ShutdownDeps {
   appQuit: () => void;
   processExit: (code: number) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
-  /** Windows' reaps of leftover descendants, finished or `ms` gone by. */
-  reapsSettled?: (ms: number) => Promise<void>;
   now?: () => number;
   stopAllDeadlineMs?: number;
   forceExitDelayMs?: number;
@@ -132,7 +129,6 @@ export function createShutdownController(
   const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 8000;
   const forceExitDelayMs = deps.forceExitDelayMs ?? 4000;
   const now = deps.now ?? Date.now;
-  const reaped = deps.reapsSettled ?? reapsSettled;
 
   let phase: ShutdownPhase = 'idle';
   // The in-flight cleanup, shared by every caller that arrives while it is
@@ -208,7 +204,6 @@ export function createShutdownController(
       // walks the manager's own state, not just the configured commands. Each
       // stop escalates to SIGKILL / taskkill /F after 5 s; the overall deadline
       // keeps one wedged service from holding the quit hostage.
-      const deadline = now() + stopAllDeadlineMs;
       const stopped = await withDeadline(
         deps.processManager.stopAll(),
         stopAllDeadlineMs,
@@ -217,9 +212,6 @@ export function createShutdownController(
         console.error(`shutdown cleanup: ${errorMessage(err)}`);
         return { ok: false, failed: deps.processManager.runningIds() };
       });
-      // A reap that outran its stop's budget still kills what would keep a
-      // port: it gets whatever the deadline leaves.
-      await reaped(Math.max(0, deadline - now()));
       if (!stopped.ok) {
         // Best effort: the quit still proceeds, but log WHAT survived — a
         // wedged child left running after quit is an "address in use" bomb.

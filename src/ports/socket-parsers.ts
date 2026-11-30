@@ -77,18 +77,12 @@ export function parseNetstat(stdout: string): ListenSocket[] {
   return sockets;
 }
 
-/**
- * PowerShell arguments printing Windows' `pid ppid created` table, `created`
- * in Unix milliseconds (0 when Windows does not say): a FILETIME (~1.3e17)
- * is past a safe integer, and would make every row unreadable. The date
- * subtraction works on Windows PowerShell 5.1. `parsePidTable` reads only
- * the first two columns.
- */
+/** PowerShell arguments printing Windows' `pid ppid` table. */
 export const WINDOWS_PID_TABLE_ARGS = [
   '-NoProfile',
   '-NonInteractive',
   '-Command',
-  '$epoch = [datetime]\'1970-01-01\'; Get-CimInstance Win32_Process | ForEach-Object { $c = if ($_.CreationDate) { [long](($_.CreationDate.ToUniversalTime() - $epoch).TotalMilliseconds) } else { 0 }; "$($_.ProcessId) $($_.ParentProcessId) $c" }',
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
 ];
 
 /** A `pid ppid` table (`ps -A -o pid=,ppid=`, or the Windows equivalent). */
@@ -101,63 +95,6 @@ export function parsePidTable(stdout: string): Map<number, number> {
     if (pid !== null && parent !== null) table.set(pid, parent);
   }
   return table;
-}
-
-/** A Windows process: its parent pid and when it was created. */
-export interface ProcessEntry {
-  parent: number;
-  created: number;
-}
-
-/** The `pid ppid created` table `WINDOWS_PID_TABLE_ARGS` prints. */
-export function parseProcessTable(stdout: string): Map<number, ProcessEntry> {
-  const table = new Map<number, ProcessEntry>();
-  for (const line of stdout.split(/\r?\n/)) {
-    const [rawPid, rawParent, rawCreated] = line.trim().split(/\s+/);
-    const pid = toInt(rawPid);
-    const parent = toInt(rawParent);
-    const created = toInt(rawCreated);
-    if (pid !== null && parent !== null && created !== null)
-      table.set(pid, { parent, created });
-  }
-  return table;
-}
-
-/**
- * Every process below `root` (root excluded), with its creation time;
- * `rootCreated` (Unix ms) stands in for a root the table no longer shows.
- * Windows keeps a dead parent's pid in its children's ppid, and reuses pids:
- * a process that names a reused pid as parent (explorer.exe naming its long
- * gone userinit) was created BEFORE that pid's current owner, so an edge is
- * followed only to a child created no earlier than its parent.
- */
-export function descendantsSince(
-  root: number,
-  table: ReadonlyMap<number, ProcessEntry>,
-  rootCreated?: number,
-): Map<number, number> {
-  const children = new Map<number, number[]>();
-  for (const [pid, { parent }] of table) {
-    const siblings = children.get(parent) ?? [];
-    siblings.push(pid);
-    children.set(parent, siblings);
-  }
-  const found = new Map<number, number>();
-  // A root already gone: its creation time as recorded at spawn instead.
-  const created = table.get(root)?.created || rootCreated;
-  if (!created) return found;
-  const queue: Array<[number, number]> = [[root, created]];
-  for (let next = queue.pop(); next; next = queue.pop()) {
-    const [pid, created] = next;
-    for (const child of children.get(pid) ?? []) {
-      const childCreated = table.get(child)?.created ?? 0;
-      if (child === root || found.has(child) || childCreated < created)
-        continue;
-      found.set(child, childCreated);
-      queue.push([child, childCreated]);
-    }
-  }
-  return found;
 }
 
 /** `root` and every process whose ancestry reaches it. */

@@ -192,13 +192,13 @@ jobs:
           tests/self-update-staging.test.ts
           tests/process-kill-group.test.ts
           tests/process-manager-stop.test.ts
+          tests/process-manager-windows-stop.test.ts
           tests/process-manager-windows-tree.test.ts
           tests/prescript-confirm-window.test.ts
           tests/main-confirm-queue.test.ts
           tests/main-startup.test.ts
           tests/postpone-choices.test.ts
           tests/gh-issue.test.ts
-          tests/process-manager-reap.test.ts
 
       - name: Build and verify macOS release
         if: matrix.os == 'macos'
