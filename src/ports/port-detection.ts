@@ -144,6 +144,8 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
     onState(state) {
       if (!isCommand(state.id)) return;
       const current = runs.get(state.id);
+      // On its way out it still holds its ports: kept until it is gone.
+      if (state.status === 'stopping') return;
       if (state.status !== 'running') {
         if (!current) return;
         runs.delete(state.id);

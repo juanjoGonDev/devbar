@@ -127,6 +127,27 @@ describe('src/ports/port-detection.ts', () => {
     expect(published.get(ID)).toEqual([]);
   });
 
+  it('keeps the ports of a command still stopping, until it is gone', async () => {
+    const { detection, published, start, probe } = setup({
+      'http://localhost:3000/': 'web',
+    });
+    start();
+    detection.onScan(ID, [{ pid: 1, host: '*', port: 3000 }]);
+    await flush();
+    const before = published.get(ID);
+    expect(before).toHaveLength(1);
+    const probes = probe.mock.calls.length;
+    detection.onState({ id: ID, status: 'stopping', startedAt: 1 });
+    expect(published.get(ID)).toBe(before);
+    // Still the same run: a scan meanwhile probes nothing again.
+    detection.onScan(ID, [{ pid: 1, host: '*', port: 3000 }]);
+    await flush();
+    expect(published.get(ID)).toEqual(before);
+    expect(probe.mock.calls.length).toBe(probes);
+    detection.onState({ id: ID, status: 'stopped', startedAt: 1 });
+    expect(published.get(ID)).toEqual([]);
+  });
+
   it('never tracks actions or pre-scripts', () => {
     const { detection, published, nudge } = setup();
     detection.onState({ id: 'act:g:seed', status: 'running', startedAt: 1 });
