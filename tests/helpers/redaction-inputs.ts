@@ -6,7 +6,7 @@
 export const MARKER = 'SECRETX9';
 
 /** Keys a secret sits under, origin/main's and this branch's. */
-export const SECRET_KEYS = [
+const SECRET_KEYS = [
   'api_key',
   'apikey',
   'auth',
