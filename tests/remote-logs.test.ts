@@ -343,6 +343,31 @@ describe('renderer/remote/logs-tab.ts', () => {
     expect(text('log-toggle')).toBe('Iniciar');
   });
 
+  it('holds a process still stopping, and lets a stop that gave up retry', async () => {
+    const h = await startLinked();
+    await openLogs(h);
+    const next = state();
+    const api = next.groups[0]?.commands[0];
+    if (api) Object.assign(api, { status: 'stopping' });
+    h.source().emit('state', next);
+    expect(text('log-toggle')).toBe('Deteniendo…');
+    expect(byId<HTMLButtonElement>('log-toggle').disabled).toBe(true);
+
+    const stuck = state();
+    const same = stuck.groups[0]?.commands[0];
+    if (same)
+      Object.assign(same, {
+        status: 'stopping',
+        lastError: 'child still alive after forced kill',
+      });
+    h.source().emit('state', stuck);
+    h.answer('process.stop', { status: 200, body: { ok: true } });
+    expect(text('log-toggle')).toBe('Detener');
+    tapId('log-toggle');
+    await settle();
+    expect(h.callsTo('process.stop')).toHaveLength(1);
+  });
+
   it('runs an action again from «Reiniciar»', async () => {
     const h = await startLinked();
     await openLogs(h);

@@ -7,6 +7,7 @@ import type { PanelElements } from './elements.js';
 import { clockTime } from './format.js';
 import { queueCollapsing, replacedIndex } from '../../src/log-replace.js';
 import { el } from './view.js';
+import { stuckStopping } from '../log-status.js';
 
 /**
  * «Logs»: one process at a time. Opening it reads the tail (300 lines) and
@@ -33,6 +34,7 @@ interface Target {
   id: string;
   kind: 'command' | 'action';
   status: string;
+  lastError: string | null;
 }
 
 export interface LogsTab {
@@ -64,6 +66,7 @@ function targets(state: RemoteStateView | null): Target[] {
       id: c.id,
       kind: 'command' as const,
       status: c.status,
+      lastError: c.lastError,
     })),
     ...group.actions.map((a) => ({
       processId: a.processId,
@@ -71,6 +74,7 @@ function targets(state: RemoteStateView | null): Target[] {
       id: a.id,
       kind: 'action' as const,
       status: a.status,
+      lastError: null,
     })),
   ]);
 }
@@ -96,10 +100,18 @@ export function createLogsTab(
 
   const target = (): Target | undefined =>
     targets(ctx.state()).find((t) => t.processId === selected);
+  /** Running — or stuck stopping after a stop gave up: stoppable again. */
   const running = (): boolean => {
-    const status = target()?.status ?? 'stopped';
-    return status === 'running' || status === 'starting';
+    const current = target();
+    const status = current?.status ?? 'stopped';
+    return (
+      status === 'running' ||
+      status === 'starting' ||
+      (!!current && stuckStopping(current))
+    );
   };
+  /** On its way out: nothing to press until it is gone. */
+  const stopping = (): boolean => target()?.status === 'stopping' && !running();
 
   function emptyText(shown: number): string {
     if (failed) return 'No se pudieron leer los logs.';
@@ -143,10 +155,14 @@ export function createLogsTab(
   }
 
   function paintActions(): void {
-    els.toggle.textContent = running() ? 'Detener' : 'Iniciar';
-    els.toggle.classList.toggle('is-danger', running());
-    els.restart.disabled = selected === null;
-    els.toggle.disabled = selected === null;
+    els.toggle.textContent = stopping()
+      ? 'Deteniendo…'
+      : running()
+        ? 'Detener'
+        : 'Iniciar';
+    els.toggle.classList.toggle('is-danger', running() || stopping());
+    els.restart.disabled = selected === null || stopping();
+    els.toggle.disabled = selected === null || stopping();
   }
 
   function fillSelect(state: RemoteStateView): void {
