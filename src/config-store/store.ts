@@ -401,9 +401,9 @@ export function setScheduleLastRun(processId: string, iso: string): void {
 }
 
 /**
- * The pinned tray popover (see src/main/pinned-popover.ts), read through
- * normalizePinnedPopover so a hand-edited record means "not pinned" rather
- * than a popover restored to NaN. Null deletes the key: anchored again.
+ * The update install the user scheduled, read through
+ * normalizeScheduledInstall so a hand-edited record means "none scheduled".
+ * Null deletes the key.
  */
 export function getScheduledInstall(): ScheduledInstall | null {
   return normalizeScheduledInstall(store.get('scheduledInstall'));
@@ -413,6 +413,11 @@ export function saveScheduledInstall(value: ScheduledInstall | null): void {
   else store.delete('scheduledInstall');
 }
 
+/**
+ * The pinned tray popover (see src/main/pinned-popover.ts), read through
+ * normalizePinnedPopover so a hand-edited record means "not pinned" rather
+ * than a popover restored to NaN. Null deletes the key: anchored again.
+ */
 export function getTrayPopover(): PinnedPopover | null {
   return normalizePinnedPopover(store.get('trayPopover'));
 }

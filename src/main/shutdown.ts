@@ -171,9 +171,9 @@ export function createShutdownController(
    * 'session-end' arrives still come back. Only that end reads it.
    */
   let noticed: { services: readonly string[]; at: number } | null = null;
-  /** A logoff was announced moments ago, and may still go ahead. */
   /** The one-shot re-track a pending notice armed. */
   let retrack: unknown = null;
+  /** A logoff was announced moments ago, and may still go ahead. */
   const noticePending = (): boolean =>
     noticed !== null && now() - noticed.at <= NOTICE_TTL_MS;
 
