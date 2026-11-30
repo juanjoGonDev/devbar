@@ -617,6 +617,16 @@ describe('src/main/shutdown.ts', () => {
       expect(track).not.toHaveBeenCalled();
     });
 
+    it('merges what each window’s notice saw, never dropping the first', () => {
+      const { h, setRunning } = noticed(); // the first window: web and api
+      setRunning(['cmd:g1:web']); // Windows stopped api meanwhile
+      h.controller.onSessionEndNotice(); // the second window's notice
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web', 'cmd:g1:api']);
+      h.blockStopAll(new Promise(() => undefined));
+      h.controller.onSessionEnd(true);
+      expect(h.flushes.at(-1)?.ids).toEqual(['cmd:g1:web', 'cmd:g1:api']);
+    });
+
     it('forgets a notice older than a minute: that logoff was cancelled', () => {
       const { h, setRunning, later } = noticed();
       setRunning(['cmd:g1:web']); // the user stopped api meanwhile

@@ -344,7 +344,11 @@ export function createShutdownController(
       // An update on its way writes its own snapshot.
       if (pendingExitReason === 'update') return;
       const tracker = deps.smokeMode ? null : deps.sessionResume();
-      noticed = { services: deps.runningSet().services, at: now() };
+      // Every window hears the notice: a later one adds to what the first
+      // saw (Windows may have stopped services in between), never drops it.
+      const before = noticePending() ? (noticed?.services ?? []) : [];
+      const services = [...new Set([...before, ...deps.runningSet().services])];
+      noticed = { services, at: now() };
       // Tracking goes on: the user may still cancel the logoff.
       tracker?.snapshot('kill', noticed.services, {
         actions: [],
