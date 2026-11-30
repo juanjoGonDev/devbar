@@ -1,9 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { looksLikeWindowsExe, main } from '../scripts/verify-win-release.js';
+import {
+  KOFFI_BINARIES,
+  looksLikeWindowsExe,
+  main,
+} from '../scripts/verify-win-release.js';
 
 const temporaryDirectories: string[] = [];
 
@@ -82,6 +86,7 @@ describe('scripts/verify-win-release.ts', () => {
      */
     async function artifactSet(
       overrides: Record<string, Buffer> = {},
+      omitted: readonly string[] = [],
     ): Promise<string> {
       const directory = await mkdtemp(path.join(tmpdir(), 'devbar-win-set-'));
       temporaryDirectories.push(directory);
@@ -90,6 +95,13 @@ describe('scripts/verify-win-release.ts', () => {
           path.join(directory, name),
           overrides[name] ?? peFixture(),
         );
+      }
+      for (const binary of KOFFI_BINARIES) {
+        if (omitted.includes(binary)) continue;
+        await mkdir(path.dirname(path.join(directory, binary)), {
+          recursive: true,
+        });
+        await writeFile(path.join(directory, binary), peFixture());
       }
       return directory;
     }
@@ -120,8 +132,20 @@ describe('scripts/verify-win-release.ts', () => {
         'ok: DevBar-1.0.0-win-x64-portable.exe (MZ header)',
         'ok: DevBar-1.0.0-win-arm64-setup.exe (MZ header)',
         'ok: DevBar-1.0.0-win-arm64-portable.exe (MZ header)',
+        ...KOFFI_BINARIES.map((binary) => `ok: ${binary}`),
       ]);
     });
+
+    it.each(KOFFI_BINARIES)(
+      'rejects a build without koffi’s binary (%s)',
+      async (binary) => {
+        const directory = await artifactSet({}, [binary]);
+        captureLogs();
+        await expect(main({ directory, version: VERSION })).rejects.toThrow(
+          `koffi's binary is missing from the build: ${binary}`,
+        );
+      },
+    );
 
     it('rejects a set in which one artifact is not a PE executable', async () => {
       // A downloaded error page is non-empty, so the artifact-set contract
