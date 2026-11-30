@@ -5,11 +5,7 @@ import { normalizeGroup } from '../src/groups-model.js';
 import type { Group, GlobalSettings } from '../src/domain-types.js';
 import { ProcessManager } from '../src/process-manager.js';
 import { windowsTool } from '../src/path-helper.js';
-import {
-  descendantsOf,
-  parsePidTable,
-  WINDOWS_PID_TABLE_ARGS,
-} from '../src/ports/socket-parsers.js';
+import { descendantsOf, parsePidTable } from '../src/ports/socket-parsers.js';
 
 /**
  * Windows only (the CI Windows step runs it): a real `cmd /c` service with a
@@ -44,15 +40,29 @@ const store = {
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The tree below `root` right now, root included. */
-function tree(root: number): number[] {
-  const table = parsePidTable(
-    execFileSync(windowsTool('powershell.exe'), WINDOWS_PID_TABLE_ARGS, {
-      encoding: 'utf8',
-      windowsHide: true,
-    }),
-  );
-  return [...descendantsOf(root, table)];
+/** Windows' `pid ppid name` table. */
+const NAMED_TABLE_ARGS = [
+  '-NoProfile',
+  '-NonInteractive',
+  '-Command',
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }',
+];
+
+/** The tree below `root` right now (root included), and its node.exe. */
+function tree(root: number): { pids: number[]; node: number | null } {
+  const stdout = execFileSync(windowsTool('powershell.exe'), NAMED_TABLE_ARGS, {
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  const pids = [...descendantsOf(root, parsePidTable(stdout))];
+  const node = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .find(
+      ([pid, , name]) =>
+        /^node\.exe$/i.test(name ?? '') && pids.includes(Number(pid)),
+    )?.[0];
+  return { pids, node: node === undefined ? null : Number(node) };
 }
 
 function alive(pid: number): boolean {
@@ -64,15 +74,21 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Waits until the service has its tree up: root, both pings and the node. */
-async function startedTree(pm: ProcessManager, id: string): Promise<number[]> {
+/**
+ * Waits until the service has its tree up — root, pings, and the node that
+ * ignores Ctrl+C, found by its name — and answers it.
+ */
+async function startedTree(
+  pm: ProcessManager,
+  id: string,
+): Promise<{ pids: number[]; node: number }> {
   pm.start(id);
   const deadline = Date.now() + 10_000;
   while (Date.now() < deadline) {
     const root = pm.getState(id).child?.pid;
     if (root !== undefined) {
-      const pids = tree(root);
-      if (pids.length >= 4) return pids;
+      const { pids, node } = tree(root);
+      if (node !== null && pids.length >= 4) return { pids, node };
     }
     await sleep(250);
   }
@@ -110,17 +126,22 @@ describe.skipIf(process.platform !== 'win32')(
     it('leaves no process of the tree behind after stop()', async () => {
       const pm = new ProcessManager(store);
       const id = makeCommandId('g1', 'c1');
-      leftover = await startedTree(pm, id);
+      const { pids, node } = await startedTree(pm, id);
+      leftover = pids;
       await pm.stop(id);
-      expect(await gone(leftover)).toEqual([]);
+      // The node ignores Ctrl+C: only the service's job ends it.
+      expect(await gone([node]), 'the Ctrl+C-proof node').toEqual([]);
+      expect(await gone(pids)).toEqual([]);
     }, 30_000);
 
     it('leaves no process of the tree behind after forceKillAll()', async () => {
       const pm = new ProcessManager(store);
       const id = makeCommandId('g1', 'c1');
-      leftover = await startedTree(pm, id);
+      const { pids, node } = await startedTree(pm, id);
+      leftover = pids;
       pm.forceKillAll();
-      expect(await gone(leftover)).toEqual([]);
+      expect(await gone([node]), 'the Ctrl+C-proof node').toEqual([]);
+      expect(await gone(pids)).toEqual([]);
     }, 30_000);
   },
 );
