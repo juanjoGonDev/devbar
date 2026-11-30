@@ -49,11 +49,13 @@ Todas las novedades relevantes de DevBar. El formato sigue
   cuando una copia anterior sigue abierta (por el instalador o el antivirus):
   DevBar reutiliza la copia ya verificada o la prepara en otra carpeta.
 - **Los servicios se paran de forma ordenada en Windows.** Antes se mataban en
-  seco; ahora reciben Ctrl+C y solo se fuerzan si no han parado tras unos
-  segundos, para que terminen de escribir (por ejemplo en una base de datos).
-- **Apagar o cerrar sesión pasa por el mismo cierre ordenado** que salir de
-  DevBar o actualizar, y al salir se cancelan las descargas de actualización
-  en curso.
+  seco; ahora reciben Ctrl+C y tienen hasta 5 segundos para cerrarse solos
+  (por ejemplo, para terminar de escribir en una base de datos) antes de
+  forzarlos. Mientras tanto aparecen como «Deteniendo…».
+- **Apagar o cerrar sesión para los servicios y guarda lo que estaba en
+  marcha** para recuperarlo al volver (en Windows se fuerzan, porque el
+  sistema no da tiempo a esperar), y al salir se cancelan las descargas de
+  actualización en curso.
 
 ## [0.16.1] - 2026-11-28
 
