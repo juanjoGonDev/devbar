@@ -12,14 +12,18 @@ import {
 } from '../src/ports/socket-parsers.js';
 
 /**
- * Windows only (the CI Windows step runs it): a real `cmd /c` service whose
- * `start /b` ping is not a direct target of the stop. Neither a stop nor the
- * session-end forced stop may leave any process of the tree behind — one
- * would keep the service's port. The root still runs when the forced kill
- * comes, so `taskkill /T /F` reaches its whole tree.
+ * Windows only (the CI Windows step runs it): a real `cmd /c` service with a
+ * `start /b` ping and a `start /b` node that IGNORES Ctrl+C. The root may
+ * well exit on Ctrl+C before them; neither a stop nor the session-end forced
+ * stop may leave any process of the service behind — one would keep its
+ * port. The service's job object is what reaches them all.
  */
-const COMMAND =
-  'start /b ping -n 3600 127.0.0.1 >nul & ping -n 3600 127.0.0.1 >nul';
+const STUBBORN = "process.on('SIGINT',()=>{});setInterval(()=>{},1e6)";
+const COMMAND = [
+  'start /b ping -n 3600 127.0.0.1 >nul',
+  `start /b "" "${process.execPath}" -e "${STUBBORN}"`,
+  'ping -n 3600 127.0.0.1 >nul',
+].join(' & ');
 
 const GROUP: Group = normalizeGroup({
   id: 'g1',
@@ -60,7 +64,7 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Waits until the service has its tree up: root, cmd's ping, `start /b` ping. */
+/** Waits until the service has its tree up: root, both pings and the node. */
 async function startedTree(pm: ProcessManager, id: string): Promise<number[]> {
   pm.start(id);
   const deadline = Date.now() + 10_000;
@@ -68,7 +72,7 @@ async function startedTree(pm: ProcessManager, id: string): Promise<number[]> {
     const root = pm.getState(id).child?.pid;
     if (root !== undefined) {
       const pids = tree(root);
-      if (pids.length >= 3) return pids;
+      if (pids.length >= 4) return pids;
     }
     await sleep(250);
   }
