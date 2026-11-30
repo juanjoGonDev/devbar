@@ -45,8 +45,6 @@ export interface LinuxUpdateDeps extends VerifiedDownloadDeps {
 export interface LinuxUpdateFlow {
   download: (update: AvailableUpdate) => Promise<ApplyUpdateResult>;
   install: (version: string) => Promise<ApplyUpdateResult>;
-  /** A verified .deb for `version` is waiting to be installed. */
-  hasPackage: (version: string) => boolean;
   /**
    * What the Updates pane's button does on Linux, where it drives each step:
    * install a verified .deb, keep pointing at a manual download, retry a
@@ -187,7 +185,6 @@ export function createLinuxUpdateFlow(
   return {
     download,
     install,
-    hasPackage: (version) => pending?.version === version,
     apply,
   };
 }
