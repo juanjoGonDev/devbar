@@ -199,6 +199,20 @@ describe('src/process-manager.ts — Windows service jobs', () => {
     expect(pm.getState(CMD).status).toBe('stopped');
   });
 
+  it('keeps one drain wait per service however many stops gave up', async () => {
+    const pm = manager();
+    pm.start(CMD);
+    for (let tries = 0; tries < 3; tries += 1) {
+      const stopping = pm.stop(CMD);
+      await vi.advanceTimersByTimeAsync(6_500); // each gives up
+      await stopping;
+    }
+    const reads = mocks.job?.reads ?? 0;
+    await vi.advanceTimersByTimeAsync(5_000);
+    // One read a second: a single wait, not one per failed stop.
+    expect((mocks.job?.reads ?? 0) - reads).toBe(5);
+  });
+
   it('settles a command whose root exited on its own, leaving its job alone', () => {
     const pm = manager();
     pm.start(CMD);

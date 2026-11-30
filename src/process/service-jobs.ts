@@ -18,6 +18,8 @@ export class ServiceJobs {
   private readonly jobs = new WeakMap<object, WindowsJob>();
   /** What settles each service once it is gone: set when its root exits. */
   private readonly endings = new WeakMap<object, () => void>();
+  /** The one drain wait of each child (see `holdUntilDrained`). */
+  private readonly drains = new WeakMap<object, NodeJS.Timeout>();
   /** Children the session end already forced down: their stops only wait. */
   private readonly forced = new WeakSet<object>();
 
@@ -41,6 +43,7 @@ export class ServiceJobs {
 
   /** The service is gone: its handle is let go of (a no-op twice). */
   close(child: object): void {
+    this.stopDrain(child);
     this.jobs.get(child)?.close();
   }
 
@@ -73,6 +76,7 @@ export class ServiceJobs {
 
   /** The ending a root's exit left for the stop, taken once. */
   takeEnding(child: object): (() => void) | undefined {
+    this.stopDrain(child);
     const end = this.endings.get(child);
     this.endings.delete(child);
     return end;
@@ -85,6 +89,7 @@ export class ServiceJobs {
    * lets go of the job — once the service no longer `owns` that child.
    */
   holdUntilDrained(child: object, end: () => void, owns: () => boolean): void {
+    this.stopDrain(child); // one wait per child, however many stops failed
     this.endings.set(child, end);
     const job = this.jobs.get(child);
     const drained = (): void => this.takeEnding(child)?.();
@@ -94,9 +99,15 @@ export class ServiceJobs {
     }
     const poll = setInterval(() => {
       if (owns() && job.empty() === false) return;
-      clearInterval(poll);
+      this.stopDrain(child);
       if (owns()) drained();
       else job.close();
     }, DRAIN_POLL_MS);
+    this.drains.set(child, poll);
+  }
+
+  private stopDrain(child: object): void {
+    clearInterval(this.drains.get(child));
+    this.drains.delete(child);
   }
 }
