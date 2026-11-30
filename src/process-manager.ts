@@ -219,11 +219,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   /**
    * Whether `id` ends with DevBar whatever happens: a Windows service in its
-   * job (see ./process/windows-job.ts).
+   * job (see ./process/windows-job.ts). A POSIX process group does not.
    */
   endsWithDevBar(id: string): boolean {
     const child = this.states.get(id)?.child;
-    return !!child && this.jobs.get(child) !== null;
+    return isWin && !!child && this.jobs.get(child) !== null;
   }
   /** Root pid of every running command: what a socket scan walks down from. */
   runningCommandRoots(): Array<{ id: string; pid: number }> {

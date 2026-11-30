@@ -610,7 +610,12 @@ describe('src/process-manager.ts — service output and exit', () => {
     });
 
     it('releases the state and buffer of everything it confirmed stopped', async () => {
-      vi.spyOn(process, 'kill').mockReturnValue(true);
+      // Its group is gone with its root: nothing of it is left to wait for.
+      vi.spyOn(process, 'kill').mockImplementation((_pid, signal) => {
+        if (signal === 0)
+          throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+        return true;
+      });
       const pm = manager();
       pm.start(CMD_ID);
       const child = lastChild();
@@ -619,6 +624,38 @@ describe('src/process-manager.ts — service output and exit', () => {
       await expect(stopping).resolves.toEqual({ ok: true, failed: [] });
       expect(pm.getLogs(CMD_ID)).toEqual([]);
       expect(pm.listLogBuffers()).toEqual([]);
+    });
+
+    it('waits for the whole process group, not only its root, and ends what is left at the grace', async () => {
+      vi.useFakeTimers();
+      try {
+        let groupAlive = true;
+        const signals: string[] = [];
+        vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+          if (signal === 0) {
+            if (groupAlive) return true;
+            throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+          }
+          signals.push(`${String(pid)}:${String(signal)}`);
+          if (signal === 'SIGKILL') groupAlive = false;
+          return true;
+        });
+        const pm = manager();
+        pm.start(CMD_ID);
+        const child = lastChild();
+        const stopped = pm.stop(CMD_ID);
+        // The root obeys SIGTERM; a member of its group does not.
+        Object.assign(child, { exitCode: null, signalCode: 'SIGTERM' });
+        child.emit('exit', null, 'SIGTERM');
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(pm.getState(CMD_ID).status).toBe('stopping');
+        await vi.advanceTimersByTimeAsync(4_500); // the grace
+        await expect(stopped).resolves.toEqual({ ok: true });
+        expect(signals).toContain(`-${String(child.pid)}:SIGKILL`);
+        expect(pm.getState(CMD_ID).status).toBe('stopped');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('keeps a service whose stop FAILED tracked as running', async () => {

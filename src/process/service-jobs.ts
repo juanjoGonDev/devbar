@@ -1,6 +1,7 @@
 /**
- * The Windows job of each running service (commands only), and what to do
- * once it drains. A STOP is done when the root has exited AND the job holds
+ * The job of each running service (commands only), and what to do once it
+ * drains: a Windows job object, or off Windows the service's own process
+ * group (it is spawned detached, the leader of a group of its own). A STOP is done when the root has exited AND the job holds
  * no process any more. A root that exits on its own settles the service at
  * once and the job is let go of, not ended: whatever it left running (a
  * wrapper's `start /b` server, a turbo or Gradle daemon) stays — a known
@@ -16,6 +17,34 @@ import {
 /** How often a service whose root left processes behind checks its job. */
 const DRAIN_POLL_MS = 1_000;
 
+/**
+ * POSIX: the process group a detached service leads stands in for a job —
+ * empty once no process of it is left (`kill(-pgid, 0)` answers ESRCH; EPERM
+ * means one still runs), ended with SIGKILL to all of it. Nothing to let go
+ * of. A group id is not reused while any member lives.
+ */
+export function processGroup(pgid: number): WindowsJob {
+  return {
+    empty: () => {
+      try {
+        process.kill(-pgid, 0);
+        return false;
+      } catch (error: unknown) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return code === 'ESRCH' ? true : code === 'EPERM' ? false : null;
+      }
+    },
+    terminate: () => {
+      try {
+        process.kill(-pgid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    },
+    close: () => undefined,
+  };
+}
+
 export class ServiceJobs {
   private readonly jobs = new WeakMap<object, WindowsJob>();
   /** What settles each service once it is gone: set when its root exits. */
@@ -30,7 +59,7 @@ export class ServiceJobs {
    * widen the window between the spawn and the job assignment.
    */
   factory(): JobFactory | null {
-    return isWin ? windowsJobs() : null;
+    return isWin ? windowsJobs() : processGroup;
   }
 
   /** Puts the just-spawned root `pid` of `child` in its own job. */
