@@ -448,9 +448,13 @@ describe('renderer/report-modal.ts', () => {
       await win?.settleNewest('reportPreview', { ok: true, text: report });
     };
     await publishWithGh(win, opened.dlg); // the report was 'REPORT'
-    await win.settle('reportIssue', { ok: true, ghUncertain: true });
+    await win.settle('reportIssue', {
+      ok: true,
+      bodyIncluded: true,
+      createdWithGh: true,
+    });
     await reopen('REPORT');
-    expect(status()).toContain('Puede que el issue se haya creado');
+    expect(status()).toContain('Issue creado');
     expect(github?.disabled).toBe(true);
     // Copying the same report starts nothing new: gh stays locked.
     opened.dlg.querySelector<HTMLButtonElement>('[data-copy]')?.click();
@@ -459,7 +463,30 @@ describe('renderer/report-modal.ts', () => {
     // A reopen with a different report is a new one.
     await reopen('REPORT, with a new error');
     expect(github?.disabled).toBe(false);
-    expect(status()).not.toContain('Puede que el issue');
+    expect(status()).not.toContain('Issue creado');
+  });
+
+  it('keeps gh locked for the session once it could not tell, whatever the report says next', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    await publishWithGh(win, opened.dlg);
+    await win.settle('reportIssue', { ok: true, ghUncertain: true });
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await win.settleNewest('reportGhAvailable', true);
+    // gh's own warning landed in app.log: the report changed.
+    await win.settleNewest('reportPreview', {
+      ok: true,
+      text: 'REPORT\n[report] gh no pudo crear el issue',
+    });
+    expect(github?.disabled).toBe(true);
+    expect(
+      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+    ).toContain('Puede que el issue se haya creado');
   });
 
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {

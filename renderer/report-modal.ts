@@ -37,6 +37,9 @@ let createdOutcome: Outcome | null = null;
  *  only a reopen with a different report may start a new issue. */
 let previewBody: string | null = null;
 let createdFrom: string | null = null;
+/** gh could not tell whether it created the issue: no other may start this
+ *  session — a changed preview (gh's own warning in app.log) is no proof. */
+let createdMaybe = false;
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
@@ -171,7 +174,12 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
     if (details) details.hidden = false;
     previewBody = res.ghBody ?? res.text ?? '';
     if (ghBody) ghBody.value = previewBody;
-    if (issueCreated && !publishing && previewBody !== createdFrom) {
+    if (
+      issueCreated &&
+      !createdMaybe &&
+      !publishing &&
+      previewBody !== createdFrom
+    ) {
       issueCreated = false; // a new report: gh may publish it
       createdOutcome = null;
       setStatus(dlg, null);
@@ -317,6 +325,7 @@ async function runAction(
     const outcome = success(res);
     if (res.createdWithGh || res.ghUncertain) {
       issueCreated = true;
+      createdMaybe ||= res.ghUncertain === true;
       createdOutcome = outcome;
       createdFrom = previewBody;
     }
