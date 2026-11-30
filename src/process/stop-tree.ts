@@ -81,6 +81,8 @@ export function stopTree(
     // The root's exit ends the stop unless its job still holds processes
     // (a job that cannot be read falls back to the root).
     child.once('exit', () => {
+      // Its Ctrl+C helper must not attach to a pid Windows may reuse now.
+      if (child.pid != null) releaseSoftKill(child.pid);
       if (job?.empty() !== false) finish({ ok: true });
     });
     const error = killGroup(child, 'SIGTERM');

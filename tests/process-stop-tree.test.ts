@@ -101,7 +101,15 @@ describe('src/process/stop-tree.ts', () => {
     await vi.advanceTimersByTimeAsync(200);
     await expect(stopping).resolves.toEqual({ ok: true });
     expect(job.state.terminated).toBe(0);
+    expect(mocks.released).toContain(4242);
+  });
+
+  it('ends the Ctrl+C helper as soon as the root exits, job or not', async () => {
+    const child = fakeChild();
+    const stopping = stopTree(child, fakeJob());
+    rootExits(child, 0); // a child of it still runs
     expect(mocks.released).toEqual([4242]);
+    expect(await settled(stopping)).toBe(false);
   });
 
   it('waits for the root’s exit to be told even when the job emptied first', async () => {

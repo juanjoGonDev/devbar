@@ -40,6 +40,10 @@ const mocks = vi.hoisted(() => ({
     exitCode: number | null;
     kill: () => boolean;
   }>,
+  /** Each Ctrl+C helper's callback, to settle it. */
+  helperCallbacks: [] as Array<(error: Error | null) => void>,
+  /** Holds on a service's pid, in order, with their releases. */
+  holds: [] as string[],
   /** What the next `spawnSync` calls return, in order (then success). */
   syncResults: [] as SyncResult[],
   syncCalls: [] as Array<{
@@ -47,6 +51,14 @@ const mocks = vi.hoisted(() => ({
     args: readonly string[];
     timeout: number | undefined;
   }>,
+}));
+
+vi.mock('../src/process/windows-job.js', () => ({
+  // The pid a Ctrl+C helper targets, held for as long as the helper runs.
+  holdProcess: (pid: number) => {
+    mocks.holds.push(`hold:${String(pid)}`);
+    return () => mocks.holds.push(`release:${String(pid)}`);
+  },
 }));
 
 vi.mock('node:child_process', () => ({
@@ -76,6 +88,7 @@ vi.mock('node:child_process', () => ({
       throw new Error('spawn powershell EMFILE');
     mocks.execFileCalls.push({ file, args });
     mocks.lastCallback = callback;
+    if (file.endsWith('powershell.exe')) mocks.helperCallbacks.push(callback);
     const helper = {
       file,
       timeout: options.timeout,
@@ -283,6 +296,19 @@ describe('src/process/spawn.ts — killGroup', () => {
       } as unknown as ChildProcessWithoutNullStreams;
       killGroup(child, 'SIGTERM');
       expect(end).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the service pid from before the Ctrl+C helper until it settles', async () => {
+      sharedConsole(false);
+      mocks.holds.length = 0;
+      const killGroup = await killGroupFor('win32');
+      killGroup(fakeChild(4242), 'SIGTERM');
+      const helper = mocks.helpers.find((h) => h.file === POWERSHELL);
+      expect(helper).toBeDefined();
+      expect(mocks.holds).toEqual(['hold:4242']);
+      mocks.helperCallbacks.at(0)?.(null); // the helper exited
+
+      expect(mocks.holds).toEqual(['hold:4242', 'release:4242']);
     });
 
     it('logs a Ctrl+C helper that cannot launch, and still closes the windows', async () => {

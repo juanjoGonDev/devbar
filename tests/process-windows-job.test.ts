@@ -130,6 +130,21 @@ describe('src/process/windows-job.ts', () => {
       expect(k.calls).toEqual(['terminate:1', 'close:job']);
     });
 
+    it('holds a pid only once kernel32 is loaded, and lets it go', async () => {
+      const { holdProcess, kernel32Jobs } = await load('win32');
+      expect(holdProcess(4242)).toBeNull(); // nothing loaded yet
+      const k = kernel32();
+      kernel32Jobs(fakeKoffi(k));
+      k.calls.length = 0;
+      const release = holdProcess(4242);
+      // SYNCHRONIZE only: enough to keep the pid from being reused.
+      expect(k.calls).toEqual(['open:1048576:0:4242']);
+      release?.();
+      expect(k.calls).toEqual(['open:1048576:0:4242', 'close:process']);
+      k.process = null; // already gone: nothing to hold
+      expect(holdProcess(4242)).toBeNull();
+    });
+
     it('gives no job when one cannot be created', async () => {
       const k = kernel32({ job: null });
       expect((await jobsFor(k))(4242)).toBeNull();

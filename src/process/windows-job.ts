@@ -32,6 +32,7 @@ export type JobFactory = (pid: number) => WindowsJob | null;
 
 const PROCESS_TERMINATE = 0x0001;
 const PROCESS_SET_QUOTA = 0x0100;
+const SYNCHRONIZE = 0x0010_0000;
 /** JOBOBJECTINFOCLASS JobObjectBasicAccountingInformation. */
 const BASIC_ACCOUNTING = 1;
 
@@ -71,6 +72,10 @@ export function kernel32Jobs(koffi: Koffi = requireKoffi()): JobFactory {
   );
   const closeHandle = kernel32.func('int CloseHandle(void *handle)');
   const size = koffi.sizeof(accounting);
+  holder = (pid) => {
+    const handle: unknown = openProcess(SYNCHRONIZE, 0, pid);
+    return handle ? () => void closeHandle(handle) : null;
+  };
 
   return (pid) => {
     const job: unknown = createJob(null, null);
@@ -105,6 +110,19 @@ export function kernel32Jobs(koffi: Koffi = requireKoffi()): JobFactory {
       },
     };
   };
+}
+
+/** Opens a handle to `pid`, once kernel32 is loaded; see `holdProcess`. */
+let holder: ((pid: number) => (() => void) | null) | null = null;
+
+/**
+ * Keeps `pid` from being handed to another process until the returned
+ * release runs: Windows does not reuse the pid of a process someone still
+ * holds a handle to. Null when job objects are unavailable (or `pid` is
+ * already gone).
+ */
+export function holdProcess(pid: number): (() => void) | null {
+  return holder?.(pid) ?? null;
 }
 
 /** The factory once loaded: null off Windows, or when koffi failed (said once). */

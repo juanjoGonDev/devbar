@@ -13,6 +13,7 @@ import {
 import { isWin, userShell } from '../platform.js';
 import { enhancedEnv, windowsTool } from '../path-helper.js';
 import { materializeEnv } from '../groups-model.js';
+import { holdProcess } from './windows-job.js';
 import type { ResolvedTarget } from './state.js';
 
 /**
@@ -287,6 +288,9 @@ function softKillTree(pid: number): Error | null {
 function sendCtrlC(pid: number): void {
   const launchFailed = (error: Error): void =>
     console.warn(`Ctrl+C helper for ${String(pid)} failed: ${error.message}`);
+  // Held until the helper settles: the service's pid cannot go to another
+  // process the helper would then attach to and Ctrl+C.
+  const release = holdProcess(pid);
   try {
     const helper = execFile(
       windowsTool('powershell.exe'),
@@ -294,6 +298,7 @@ function sendCtrlC(pid: number): void {
       // Under the 5 s grace: never alive past the forced kill.
       { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
       (error) => {
+        release?.();
         softKillHelpers.delete(pid);
         // A string code (ENOENT…) is a launch failure; an exit code is the
         // helper's own answer, refused when the console is already gone.
@@ -303,6 +308,7 @@ function sendCtrlC(pid: number): void {
     );
     softKillHelpers.set(pid, helper);
   } catch (error: unknown) {
+    release?.();
     launchFailed(error instanceof Error ? error : new Error(String(error)));
   }
 }
