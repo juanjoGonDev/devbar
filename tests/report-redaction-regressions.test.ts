@@ -198,6 +198,10 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['--token [a]SECRETX9', '--token [redacted]'],
   ['--password [Pa55]w0rdTail', '--password [redacted]'],
   ['Authorization: Bearer [x]tail', 'Authorization: [redacted]'],
+  // A value opening with two brackets is a value, not a JSON object.
+  ['password={{SECRETX9}}', 'password=[redacted]'],
+  ['api_key: {[SECRETX9', 'api_key: [redacted]'],
+  ['--token = {{x}}', '--token = [redacted]'],
   // A scheme right after an ANSI colour code, a digit or a dot.
   [
     '\x1b[32mpostgres://user:SECRETX9@db:5432/app\x1b[0m',

@@ -346,9 +346,10 @@ const REDACTIONS: [RegExp, string][] = [
   // the line (`"password":"hunter2`). A whole object or list under such a
   // key goes (`"token": {"value": "x"}`), on one line and bounded, when
   // the value ends there (`{a}SECRET` is one unquoted value); an unquoted
-  // value may hold braces (`Kx{9fQ2z`) but not open a JSON one.
+  // value may hold braces (`Kx{9fQ2z`, `{{x}}`, `{[x`) but not open a JSON
+  // one (`{"`, `[ '`).
   [
-    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;}\]"']|$)|\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'{[])[^\s'"]+|"[^"\n]*|'[^'\n]*)/gi,
+    /((?:^|[\s{[;,?&\\])(?:\\?["'])?(?:--)?(?:[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token|cookie|session|credentials?|private[_-]?key)[a-z0-9._-]{0,12}|(?:[a-z0-9.-]{0,24}[_-])?(?:pwd|pass))(?:\\?["'])?\s*[=:]+\s*(?:\[\s*)?)(?:(?:Bearer|Basic|token)\s+)?(?:\{[^{}\n]{0,512}\}(?=[\s,;}\]"']|$)|\[[^[\]\n]{0,512}\](?=[\s,;}\]"']|$)|\\"(?:[^"\\]|\\[^"])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|"[^"]*"|'[^']*'|(?![{[]\s*\\?["'])[^\s'"]+|"[^"\n]*|'[^'\n]*)/gi,
     '$1[redacted]',
   ],
   // A Cookie / Set-Cookie header is credentials from end to end: every
@@ -357,9 +358,10 @@ const REDACTIONS: [RegExp, string][] = [
   [/(\b(?:set-)?cookie\s*[:=]\s*)[^\n]*/gi, '$1[redacted]'],
   // CLI style: --api-key VALUE — flag and value as separate words. A value
   // an earlier rule already replaced (`[clave de Stripe]`) goes whole, not
-  // its first word; `[a]SECRET` is one value.
+  // its first word; `[a]SECRET` is one value. `--token = x` is the rule
+  // above's: its `=` is no value.
   [
-    /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?:(?:Bearer|Basic)\s+)?(?:\[[^\]\n]{0,64}\](?=[\s,;}\]"']|$)|"[^"]*"|'[^']*'|[^\s'"]+)/gi,
+    /(^|\s)(--[a-z0-9._-]{0,24}(?:api[_-]?key|apikey|auth|passwd|password|secret|token)[a-z0-9._-]{0,12}\s+)(?![=:])(?:(?:Bearer|Basic)\s+)?(?:\[[^\]\n]{0,64}\](?=[\s,;}\]"']|$)|"[^"]*"|'[^']*'|[^\s'"]+)/gi,
     '$1$2[redacted]',
   ],
   // Bare `key value`, the shape of a credentials file or CLI output
