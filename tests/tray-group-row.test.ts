@@ -395,6 +395,20 @@ describe('renderer/tray/group-row.ts', () => {
       expect(toggle.disabled).toBe(true);
     });
 
+    it('lets a stop that gave up be asked for again', () => {
+      const el = expandedWith(
+        withCommand({
+          status: 'stopping',
+          lastError: 'child still alive after forced kill',
+        }),
+      );
+      const toggle = q(el, '.stop-btn') as HTMLButtonElement;
+      expect(toggle.getAttribute('aria-label')).toBe('Detener');
+      expect(toggle.disabled).toBe(false);
+      click(toggle);
+      expect(api.stopProcess).toHaveBeenCalledWith('g1:c1');
+    });
+
     it('opens that command’s logs', () => {
       const el = expandedWith(withCommand());
       click(q(el, '.cmd-sub-btn'));

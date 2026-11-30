@@ -17,6 +17,7 @@ import type {
 } from '../../src/ipc-contract.js';
 import type { Action, Command } from '../../src/domain-types.js';
 import { spinPhase } from '../spin-phase.js';
+import { stuckStopping } from '../log-status.js';
 import { commandPorts, groupPorts } from './port-pill.js';
 
 // Expanded/collapsed state: groupId → boolean
@@ -312,9 +313,9 @@ function buildCommandSubRow(
   subRow.appendChild(autoStartBtn);
 
   // Start/stop button
-  const isRunning = cs.status === 'running';
-  // Asked to stop and not gone yet: nothing to press until it exits.
-  const stopping = cs.status === 'stopping';
+  // A stop that gave up may be asked for again; one under way may not.
+  const isRunning = cs.status === 'running' || stuckStopping(cs);
+  const stopping = cs.status === 'stopping' && !isRunning;
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = `ghost cmd-sub-btn ${isRunning || stopping ? 'stop-btn' : 'start-btn'}`;

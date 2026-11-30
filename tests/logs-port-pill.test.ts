@@ -73,6 +73,7 @@ function item(overrides: Partial<LogListItem> = {}): LogListItem {
     errorCount: 0,
     startedAt: 1,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 5000,
     ...overrides,
   };

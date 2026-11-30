@@ -22,6 +22,7 @@ function item(id: string): LogListItem {
     errorCount: 0,
     startedAt: null,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 100,
   };
 }

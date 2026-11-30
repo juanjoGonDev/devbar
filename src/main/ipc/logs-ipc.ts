@@ -302,6 +302,7 @@ export function registerLogsIpc(ipc: IpcRegistrar, deps: LogsIpcDeps): void {
         errorCount: state.errorCount,
         startedAt: state.startedAt,
         lastFinishedAt: state.lastFinishedAt,
+        lastError: state.lastError,
         logLimit: processManager.getLogLimit(id),
       };
     };

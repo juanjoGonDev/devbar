@@ -13,6 +13,7 @@ import { countdown, mmss, plural, uptime } from './format.js';
 import { glyph } from './glyphs.js';
 import { button, el } from './view.js';
 import { spinPhase } from '../spin-phase.js';
+import { stuckStopping } from '../log-status.js';
 
 /**
  * «Grupos»: the computer, the error and warning totals, the banners (a
@@ -132,22 +133,24 @@ export function createGroupsTab(
       ctx.openLogs(command.processId),
     );
     logs.append(glyph('logs'));
-    // Still on its way out: a stop glyph nobody can press yet.
-    const stopping = command.status === 'stopping';
+    // Still on its way out: a stop glyph nobody can press yet — unless the
+    // stop gave up, when it may be asked for again.
+    const retry = stuckStopping(command);
+    const stopping = command.status === 'stopping' && !retry;
     const toggle = button(
-      `square-button ${up || stopping ? 'is-danger' : 'is-go'}`,
+      `square-button ${up || stopping || retry ? 'is-danger' : 'is-go'}`,
       stopping
         ? `${command.name} se está deteniendo`
-        : `${up ? 'Detener' : 'Iniciar'} ${command.name}`,
+        : `${up || retry ? 'Detener' : 'Iniciar'} ${command.name}`,
       () =>
         void send(
           command.processId,
-          up ? 'process.stop' : 'process.start',
+          up || retry ? 'process.stop' : 'process.start',
           { processId: command.processId },
-          up ? undefined : PENDING,
+          up || retry ? undefined : PENDING,
         ),
     );
-    toggle.append(glyph(up || stopping ? 'stop' : 'play', 16));
+    toggle.append(glyph(up || stopping || retry ? 'stop' : 'play', 16));
     toggle.disabled = stopping || busy.has(command.processId);
     row.append(dot, textBox);
     if (port) row.append(portPill(command, port));

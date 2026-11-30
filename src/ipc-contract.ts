@@ -17,9 +17,11 @@ import type { CustomIconsApi } from './ipc-contract/custom-icons-api.js';
 import type { RemoteApi } from './ipc-contract/remote-api.js';
 import type { WorkflowsApi } from './ipc-contract/workflows-api.js';
 import type { McpApi } from './ipc-contract/mcp-api.js';
+import type { LogListGroup } from './ipc-contract/logs-list.js';
 
 export type { UpdatePhase } from './update-phase-types.js';
 export type { UpdateStatus } from './ipc-contract/updates-api.js';
+export type { LogListGroup, LogListItem } from './ipc-contract/logs-list.js';
 export type {
   CustomIconAddResult,
   CustomIconUploadResult,
@@ -96,28 +98,6 @@ interface GroupLogsSnapshot {
   lines: SourcedLogEntry[];
   /** Per source, how far its count had got — the snapshot/stream boundary. */
   seqs: Record<string, number>;
-}
-export interface LogListItem {
-  id: string;
-  type: 'command' | 'action' | 'prescript' | 'pipeline';
-  name: string;
-  icon: string | null;
-  iconColor: string | null;
-  lineCount: number;
-  status: ProcessStatus;
-  warnCount: number;
-  errorCount: number;
-  startedAt: number | null;
-  lastFinishedAt: number | null;
-  /** What main actually retains for this item, frozen at start. */
-  logLimit: number;
-}
-export interface LogListGroup {
-  groupId: string;
-  groupName: string;
-  groupIcon: string;
-  groupIconColor: string | null;
-  items: LogListItem[];
 }
 /** One pickable icon: a Lucide name (what Group/Command/Action.icon store)
  *  and the search tags it is found by. */

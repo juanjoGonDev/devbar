@@ -154,6 +154,27 @@ describe('renderer/remote/groups-tab.ts', () => {
   });
 
   describe('starting and stopping', () => {
+    it('lets a stop that gave up be asked for again', async () => {
+      const h = await startLinked();
+      const next = state();
+      const api = next.groups[0]?.commands[0];
+      if (api)
+        Object.assign(api, {
+          status: 'stopping',
+          lastError: 'child still alive after forced kill',
+        });
+      h.source().emit('state', next);
+      h.answer('process.stop', { status: 200, body: { ok: true } });
+
+      const toggle = buttonNamed('Detener API');
+      expect(toggle.disabled).toBe(false);
+      tap(toggle);
+      await settle();
+      expect(h.callsTo('process.stop')[0]?.body).toEqual({
+        processId: 'cmd:g1:api',
+      });
+    });
+
     it('holds a service that is still stopping: a stop glyph, nothing to press', async () => {
       const h = await startLinked();
       const next = state();

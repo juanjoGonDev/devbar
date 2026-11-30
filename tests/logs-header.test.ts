@@ -29,6 +29,7 @@ function item(overrides: Partial<LogListItem> = {}): LogListItem {
     errorCount: 0,
     startedAt: null,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 5000,
     ...overrides,
   };
@@ -136,6 +137,16 @@ describe('renderer/logs/header.ts', () => {
       expect(elements.runBtn.title).toBe('Deteniendo…');
       expect(elements.runBtn.disabled).toBe(true);
       expect(elements.restartBtn.hidden).toBe(true);
+    });
+
+    it('lets a stop that gave up be asked for again', () => {
+      showing({
+        status: 'stopping',
+        lastError: 'child still alive after forced kill',
+      });
+      header.renderHeaderRunState();
+      expect(elements.runBtn.disabled).toBe(false);
+      expect(elements.runBtn.title).toBe('Parar');
     });
 
     it('offers to start a stopped one, and nothing to restart', () => {
