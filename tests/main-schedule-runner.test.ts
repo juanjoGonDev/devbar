@@ -34,6 +34,7 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
     Promise.resolve(true),
   );
   let startThrows = false;
+  let startRefused = false;
   const runner = createScheduleRunner({
     configStore: {
       listGroups: () => groups,
@@ -45,6 +46,8 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
       getState: (id) => states.get(id) ?? makeState({ id }),
       start: (pid) => {
         if (startThrows) throw new Error('spawn failed');
+        if (startRefused)
+          return { ok: false, error: 'DevBar se está cerrando' };
         started.push(pid);
         return { ok: true };
       },
@@ -81,6 +84,9 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
     confirmIfNeeded,
     failStart: () => {
       startThrows = true;
+    },
+    refuseStarts: () => {
+      startRefused = true;
     },
   };
 }
@@ -396,6 +402,41 @@ describe('src/main/schedule-runner.ts', () => {
       expect(h.timers[2]).toMatchObject({ ms: 60000, repeating: true });
       h.timers[2]?.fn();
       expect(h.broadcast).not.toHaveBeenCalled();
+    });
+
+    it('counts a start the process manager refused as no start, and leaves its occurrence to the next launch once the quit began', async () => {
+      const group = makeGroup({
+        commands: [makeCommand({ id: 'web', schedule: EVERY_DAY })],
+        actions: [makeAction({ id: 'seed', schedule: EVERY_DAY })],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('cmd:g1:web', BEFORE);
+      h.lastRuns.set('act:g1:seed', BEFORE);
+      // The quit begins while the first one is confirmed.
+      h.confirmIfNeeded.mockImplementation(() => {
+        h.runner.stopScheduleLoop();
+        h.refuseStarts();
+        return Promise.resolve(true);
+      });
+      await h.runner.checkSchedules(AT);
+      expect(h.started).toEqual([]);
+      expect(h.broadcast).not.toHaveBeenCalled();
+      expect(h.runner.claimScheduledAction('act:g1:seed')).toBe(false);
+      expect(h.lastRuns.get('cmd:g1:web')).toBe(BEFORE);
+      expect(h.lastRuns.get('act:g1:seed')).toBe(BEFORE);
+    });
+
+    it('counts a refused start as no start, moving on to the next occurrence', async () => {
+      const group = makeGroup({
+        actions: [makeAction({ id: 'seed', schedule: EVERY_DAY })],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('act:g1:seed', BEFORE);
+      h.refuseStarts();
+      await h.runner.checkSchedules(AT);
+      expect(h.broadcast).not.toHaveBeenCalled();
+      expect(h.runner.claimScheduledAction('act:g1:seed')).toBe(false);
+      expect(h.lastRuns.get('act:g1:seed')).toBe(AT.toISOString());
     });
 
     it('starts nothing once stopped for the quit', async () => {

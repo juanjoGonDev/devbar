@@ -24,6 +24,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
     repoWatcher: { closeAll: () => calls.push('closeAll') },
     remoteServer: { close: () => calls.push('remoteClose') },
     workflowRunner: {
+      shutdown: () => calls.push('wfShutdown'),
       anyRunning: () => false,
       cancelAll: () => calls.push('cancel'),
     },
@@ -101,8 +102,9 @@ describe('src/main/shutdown.ts', () => {
     it('drops the config close veto and stops the watchers before stopping services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 6)).toEqual([
+      expect(h.calls.slice(0, 7)).toEqual([
         'pmShutdown',
+        'wfShutdown',
         'stopSchedules',
         'releaseGuard',
         'stopUpdates',
@@ -115,7 +117,7 @@ describe('src/main/shutdown.ts', () => {
     it('stops the remote-control server with the watchers, before the services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(2, 7)).toEqual([
+      expect(h.calls.slice(3, 8)).toEqual([
         'releaseGuard',
         'stopUpdates',
         'abortReport',
@@ -127,6 +129,7 @@ describe('src/main/shutdown.ts', () => {
     it('cancels the running workflows', async () => {
       const h = harness({
         workflowRunner: {
+          shutdown: () => undefined,
           anyRunning: () => true,
           cancelAll: () => 'cancelled',
         },
@@ -138,6 +141,7 @@ describe('src/main/shutdown.ts', () => {
     it('survives a workflow cancel that throws', async () => {
       const h = harness({
         workflowRunner: {
+          shutdown: () => undefined,
           anyRunning: () => true,
           cancelAll: () => {
             throw new Error('nope');
@@ -163,6 +167,7 @@ describe('src/main/shutdown.ts', () => {
       let cancelled = false;
       const h = harness({
         workflowRunner: {
+          shutdown: () => undefined,
           anyRunning: () => !cancelled,
           cancelAll: () => {
             cancelled = true;

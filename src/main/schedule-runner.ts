@@ -118,10 +118,12 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
       configStore.setScheduleLastRun(key, at.toISOString()); // seed only
       return false;
     }
-    if (!due(last)) return false;
+    // The quit: this occurrence is the next launch's, marker untouched.
+    if (!due(last) || stopped) return false;
     let didStart = false;
     if (running()) onSkip();
     else didStart = (await startFn()) === true;
+    if (stopped && !didStart) return false; // it began while one asked
     // Advance the marker even on a declined confirmation, so we don't re-prompt
     // for the same occurrence on every tick.
     configStore.setScheduleLastRun(key, at.toISOString());
@@ -204,8 +206,8 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
             for (const p of others) await processManager.stop(p);
           }
           try {
-            processManager.start(pid);
-            return true;
+            // Refused (DevBar quitting, still stopping…): not started.
+            return processManager.start(pid).ok;
           } catch (err) {
             console.error(`schedule start ${group.name}/${cmd.name}:`, err);
             return false;
@@ -218,7 +220,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
         const ran = await evaluateSchedule(pid, act.schedule, at, async () => {
           if (!(await confirmIfNeeded(act, group))) return false;
           try {
-            processManager.start(pid);
+            if (!processManager.start(pid).ok) return false;
             scheduledActionPids.add(pid); // notify on its action:done
             return true;
           } catch (err) {

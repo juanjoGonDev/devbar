@@ -70,7 +70,12 @@ export interface ShutdownDeps {
   repoWatcher: { closeAll(): void };
   /** «Control remoto»: stop listening on the LAN before anything else goes. */
   remoteServer: { close(): void };
-  workflowRunner: { anyRunning(): boolean; cancelAll(): unknown };
+  workflowRunner: {
+    anyRunning(): boolean;
+    cancelAll(): unknown;
+    /** The cleanup began: run() refuses from now on. */
+    shutdown(): void;
+  };
   processManager: {
     /** The cleanup began: start() refuses from now on. */
     shutdown(): void;
@@ -216,6 +221,7 @@ export function createShutdownController(
       const reason = pendingExitReason;
       // Nothing new starts behind the stopAll below.
       deps.processManager.shutdown();
+      deps.workflowRunner.shutdown();
       deps.stopSchedules();
       deps.releaseConfigCloseGuard();
       try {

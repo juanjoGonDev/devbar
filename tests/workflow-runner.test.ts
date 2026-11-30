@@ -169,6 +169,24 @@ describe('src/workflow-runner.ts', () => {
     expect(runner.stop('nope')).toEqual({ ok: false, error: 'not_running' });
   });
 
+  it('starts nothing once the quit began, even a run that was asking', async () => {
+    const asks = workflow('w1', 'A', { ...MANUAL, confirm: true });
+    const { runner, confirmWorkflow, pm } = setup([asks, workflow('w2', 'B')]);
+    let answer: (yes: boolean) => void = () => undefined;
+    confirmWorkflow.mockImplementationOnce(
+      () => new Promise((resolve) => (answer = resolve)),
+    );
+    const asking = runner.run('w1', 'manual');
+    await settle();
+    runner.shutdown();
+    answer(true);
+    const closing = { ok: false, error: 'closing' };
+    expect(await asking).toEqual(closing);
+    expect(await runner.run('w2', 'schedule')).toEqual(closing);
+    expect(await runner.retryFrom('w2', 'B')).toEqual(closing);
+    expect(pm.started).toEqual([]);
+  });
+
   it('stops only the workflow asked for', async () => {
     const { runner, finish } = setup([
       workflow('w1', 'A'),
