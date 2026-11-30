@@ -440,10 +440,10 @@ app.whenReady().then(() => {
     // for each service as it stops, and a re-armed 'live' write after flush()
     // would overwrite the authoritative kill/update snapshot.
     // Nor while a logoff notice stands (no tracker at all in smoke mode).
-    trackResume: () => {
-      if (shutdown.phase() !== 'idle' || shutdown.noticePending()) return;
-      sessionResume?.track(processManager.runningCommandIds());
-    },
+    trackResume: () =>
+      shutdown.whenTracking(() =>
+        sessionResume?.track(processManager.runningCommandIds()),
+      ),
   });
   syncRepoWatchers();
 

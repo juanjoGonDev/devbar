@@ -95,10 +95,12 @@ export interface ShutdownDeps {
 export interface ShutdownController {
   phase: () => ShutdownPhase;
   /**
-   * Windows announced a logoff within the last minute: what its notice
-   * saved must stand — services Windows stops meanwhile do not shrink it.
+   * Runs `track` (the resume tracker's write) when it may: never during a
+   * shutdown, nor while a logoff notice from the last minute stands — what
+   * it saved must not shrink as Windows stops services. A logoff that was
+   * cancelled after all is tracked again once that minute is over.
    */
-  noticePending: () => boolean;
+  whenTracking: (track: () => void) => void;
   /**
    * Record this exit as an UPDATE. `resume`: whether the relaunch brings
    * back what was running (the install dialog's checkbox; headless installs
@@ -154,6 +156,8 @@ export function createShutdownController(
    */
   let noticed: { services: readonly string[]; at: number } | null = null;
   /** A logoff was announced moments ago, and may still go ahead. */
+  /** The one-shot re-track a pending notice armed. */
+  let retrack: unknown = null;
   const noticePending = (): boolean =>
     noticed !== null && now() - noticed.at <= NOTICE_TTL_MS;
 
@@ -273,9 +277,20 @@ export function createShutdownController(
     });
   }
 
-  return {
+  const controller: ShutdownController = {
     phase: () => phase,
-    noticePending,
+    whenTracking(track): void {
+      if (phase !== 'idle') return;
+      if (!noticePending()) return track();
+      if (retrack !== null) return;
+      retrack = setTimer(
+        () => {
+          retrack = null;
+          controller.whenTracking(track);
+        },
+        (noticed?.at ?? now()) + NOTICE_TTL_MS + 1 - now(),
+      );
+    },
     markUpdateExit: (resume) => {
       pendingExitReason = 'update';
       resumeAfterUpdate = resume;
@@ -369,6 +384,7 @@ export function createShutdownController(
       // process (the before-quit follow-up or the first signal's exit).
     },
   };
+  return controller;
 }
 
 interface SessionWindow {

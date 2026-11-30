@@ -583,13 +583,38 @@ describe('src/main/shutdown.ts', () => {
       };
     }
 
-    it('says a notice is pending for a minute, the time trackers must hold', () => {
-      const { h, later } = noticed();
-      expect(h.controller.noticePending()).toBe(true);
-      later(60_000);
-      expect(h.controller.noticePending()).toBe(true);
-      later(1);
-      expect(h.controller.noticePending()).toBe(false);
+    it('holds the tracker for the minute after a notice, then tracks again', () => {
+      const timers: Array<{ fn: () => void; ms: number }> = [];
+      let clock = 0;
+      const h = harness({
+        now: () => clock,
+        setTimer: (fn, ms) => timers.push({ fn, ms }),
+      });
+      const tracked: number[] = [];
+      const track = (): void => {
+        tracked.push(clock);
+      };
+      h.controller.whenTracking(track);
+      expect(tracked).toEqual([0]); // nothing announced: tracked at once
+      h.controller.onSessionEndNotice();
+      clock = 10_000;
+      h.controller.whenTracking(track);
+      h.controller.whenTracking(track);
+      expect(tracked).toEqual([0]); // held while the notice stands
+      expect(timers).toHaveLength(1); // one re-track, however many asks
+      expect(timers[0]?.ms).toBe(50_001);
+      // The logoff was cancelled: once the minute is over it tracks again.
+      clock = 60_001;
+      timers[0]?.fn();
+      expect(tracked).toEqual([0, 60_001]);
+    });
+
+    it('never tracks once the shutdown began', async () => {
+      const h = harness();
+      await h.controller.cleanup();
+      const track = vi.fn();
+      h.controller.whenTracking(track);
+      expect(track).not.toHaveBeenCalled();
     });
 
     it('forgets a notice older than a minute: that logoff was cancelled', () => {
