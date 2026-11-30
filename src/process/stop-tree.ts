@@ -63,6 +63,13 @@ export function stopTree(
           if (job.empty() === true) finish({ ok: true });
         }, JOB_POLL_MS),
       );
+    if (child.exitCode != null || child.signalCode != null) {
+      // The root is gone, and its pid may be another process's by now:
+      // only the job can still be reached, and nothing in it is asked.
+      if (!job) finish({ ok: true });
+      else job.terminate();
+      return;
+    }
     // The root's exit ends the stop unless its job still holds processes
     // (a job that cannot be read falls back to the root).
     child.once('exit', () => {

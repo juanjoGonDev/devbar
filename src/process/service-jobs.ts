@@ -1,0 +1,79 @@
+/**
+ * The Windows job of each running service, and what to do once it drains.
+ * A service is GONE when its root has exited AND its job holds no process
+ * any more: a wrapper that `start /b`s its server and exits leaves the
+ * server running, and the service with it.
+ */
+import { isWin } from '../platform.js';
+import {
+  windowsJobs,
+  type JobFactory,
+  type WindowsJob,
+} from './windows-job.js';
+
+/** How often a service whose root left processes behind checks its job. */
+const DRAIN_POLL_MS = 1_000;
+
+export class ServiceJobs {
+  private readonly jobs = new WeakMap<object, WindowsJob>();
+  /** What settles each service once it is gone: set when its root exits. */
+  private readonly endings = new WeakMap<object, () => void>();
+
+  /**
+   * The factory, resolved BEFORE the spawn: koffi's first load must not
+   * widen the window between the spawn and the job assignment.
+   */
+  factory(): JobFactory | null {
+    return isWin ? windowsJobs() : null;
+  }
+
+  /** Puts the just-spawned root `pid` of `child` in its own job. */
+  attach(child: object, pid: number | undefined, make: JobFactory | null) {
+    const job = pid && make ? make(pid) : null;
+    if (job) this.jobs.set(child, job);
+  }
+
+  get(child: object): WindowsJob | null {
+    return this.jobs.get(child) ?? null;
+  }
+
+  /** The service is gone: its handle is let go of (a no-op twice). */
+  close(child: object): void {
+    this.jobs.get(child)?.close();
+  }
+
+  /** Ends every job at once; answers the children that have none. */
+  terminateAll<T extends object>(children: readonly T[]): T[] {
+    for (const child of children) this.jobs.get(child)?.terminate();
+    return children.filter((child) => !this.jobs.has(child));
+  }
+
+  /** Its root exited during a stop: the stop's settlement runs `end`. */
+  holdEnding(child: object, end: () => void): void {
+    this.endings.set(child, end);
+  }
+
+  /** The ending a root's exit left for the stop, taken once. */
+  takeEnding(child: object): (() => void) | undefined {
+    const end = this.endings.get(child);
+    this.endings.delete(child);
+    return end;
+  }
+
+  /**
+   * Runs `end` once `child`'s job holds no process: now, when it has no
+   * job or cannot be read, or else once a slow poll sees it empty.
+   */
+  whenDrained(child: object, end: () => void): void {
+    const job = this.jobs.get(child);
+    if (job?.empty() !== false) {
+      end();
+      return;
+    }
+    const poll = setInterval(() => {
+      if (job.empty() === false) return;
+      clearInterval(poll);
+      end();
+    }, DRAIN_POLL_MS);
+  }
+}
