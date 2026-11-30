@@ -119,6 +119,35 @@ describe('src/gh-issue.ts', () => {
       expect(gh.files.size).toBe(0);
     });
 
+    it('ends gh and removes its private dir at once when DevBar quits', async () => {
+      const gh = fakeGh(() => CREATED);
+      const signals: Array<AbortSignal | undefined> = [];
+      // gh hangs until it is killed.
+      gh.deps.run = (_file, _args, _timeoutMs, signal) => {
+        signals.push(signal);
+        return new Promise((_resolve, reject) =>
+          signal?.addEventListener('abort', () =>
+            queueMicrotask(() =>
+              reject(new Error('The operation was aborted')),
+            ),
+          ),
+        );
+      };
+      const quit = new AbortController();
+      const creating = createGhIssue(
+        gh.deps,
+        { title: 't', body: 'b' },
+        quit.signal,
+      );
+      await Promise.resolve();
+      quit.abort();
+      // Removed before gh even answered: the quit does not wait for it.
+      expect(gh.removed).toEqual([PRIVATE_DIR]);
+      expect(signals).toEqual([quit.signal]);
+      await expect(creating).rejects.toThrow('aborted');
+      expect(gh.files.size).toBe(0);
+    });
+
     it('removes its private dir, partial file included, when the write fails', async () => {
       const gh = fakeGh(() => CREATED, { failWrite: true });
       await expect(
@@ -209,6 +238,21 @@ describe('src/gh-issue.ts', () => {
           },
         },
       ]);
+    });
+
+    it('hands gh the abort signal, so a quit kills it', async () => {
+      const seen: unknown[] = [];
+      const run = execFileRunner(
+        (_file, _args, options, done) => {
+          seen.push(options.signal);
+          done(null, 'ok');
+        },
+        () => ({ PATH: BREW }),
+        () => true,
+      );
+      const quit = new AbortController();
+      await run('gh', ['issue', 'create'], 30_000, quit.signal);
+      expect(seen).toEqual([quit.signal]);
     });
 
     it('runs gh by its absolute path found on PATH, never from the cwd', async () => {

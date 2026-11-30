@@ -308,8 +308,8 @@ const shutdown = createShutdownController({
   runningSet: () => sessionState.runningSet(processManager, workflowRunner),
   releaseConfigCloseGuard: appWindows.releaseConfigCloseGuard,
   stopUpdates: () => updater.stop(),
+  abortReport: () => host.abortReport(),
   appQuit: () => app.quit(),
-  processExit: (code) => process.exit(code),
 });
 
 const trayHost = createTrayHost(() => menuBar, host, configStore);

@@ -12,11 +12,13 @@ import { GH_BODY_MAX } from './gh-body.js';
 /**
  * Runs a program without a shell; resolves its stdout, rejects on failure —
  * with `timedOut: true` on the error when it was killed for taking too long.
+ * An aborted `signal` kills it.
  */
 export type RunFile = (
   file: string,
   args: readonly string[],
   timeoutMs: number,
+  signal?: AbortSignal,
 ) => Promise<string>;
 
 export interface GhDeps {
@@ -38,6 +40,7 @@ type ExecFile = (
     windowsHide: boolean;
     encoding: 'utf8';
     env: NodeJS.ProcessEnv;
+    signal?: AbortSignal;
   },
   done: (error: (Error & { killed?: boolean }) | null, stdout: string) => void,
 ) => unknown;
@@ -72,7 +75,7 @@ export function execFileRunner(
   exists: (candidate: string) => boolean = (candidate) =>
     fs.existsSync(candidate),
 ): RunFile {
-  return (file, args, timeoutMs) =>
+  return (file, args, timeoutMs, signal) =>
     new Promise((resolve, reject) => {
       const vars = env();
       const found = onPath(file, vars.PATH ?? '', exists);
@@ -83,7 +86,13 @@ export function execFileRunner(
       exec(
         found,
         [...args],
-        { timeout: timeoutMs, windowsHide: true, encoding: 'utf8', env: vars },
+        {
+          timeout: timeoutMs,
+          windowsHide: true,
+          encoding: 'utf8',
+          env: vars,
+          ...(signal ? { signal } : {}),
+        },
         (error, stdout) => {
           // `killed`: the timeout ended it, so whatever it did may be done.
           if (error)
@@ -146,19 +155,29 @@ export class GhIssueUncertain extends Error {}
 /**
  * `gh issue create` with the body in a file of a fresh private temp dir (a
  * command line could not hold it), removed afterwards whatever happens.
- * Resolves the issue URL.
+ * Resolves the issue URL. An aborted `signal` (DevBar quitting) kills gh
+ * and removes the dir at once: the quit may not wait for gh to exit.
  */
 export async function createGhIssue(
   deps: GhDeps,
   { title, body }: { title: string; body: string },
+  signal?: AbortSignal,
 ): Promise<string> {
   const runCreate: RunFile = (file, args, timeoutMs) =>
-    deps.run(file, args, timeoutMs).catch((err: unknown) => {
+    deps.run(file, args, timeoutMs, signal).catch((err: unknown) => {
       if ((err as { timedOut?: boolean }).timedOut)
         throw new GhIssueUncertain('gh tardó demasiado en responder');
       throw err;
     });
   const dir = deps.makeTempDir();
+  const removeDir = (): void => {
+    try {
+      deps.removeDir(dir);
+    } catch {
+      // A temp dir left behind is the OS's to clean, never a failed report.
+    }
+  };
+  signal?.addEventListener('abort', removeDir, { once: true });
   try {
     // Inside the try: a write that fails half-way leaves nothing behind.
     const bodyFile = path.join(dir, 'issue.md');
@@ -181,10 +200,7 @@ export async function createGhIssue(
     if (!url) throw new GhIssueUncertain('gh no devolvió la URL del issue');
     return url;
   } finally {
-    try {
-      deps.removeDir(dir);
-    } catch {
-      // A temp dir left behind is the OS's to clean, never a failed report.
-    }
+    signal?.removeEventListener('abort', removeDir);
+    removeDir();
   }
 }

@@ -88,8 +88,11 @@ export interface ShutdownDeps {
   releaseConfigCloseGuard: () => void;
   /** No update check or download may start or keep running past the quit. */
   stopUpdates: () => void;
+  /** Nor a report gh is still creating (it ends, its temp dir goes). */
+  abortReport: () => void;
   appQuit: () => void;
-  processExit: (code: number) => void;
+  /** `process.exit` unless a test swaps it. */
+  processExit?: (code: number) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   now?: () => number;
   stopAllDeadlineMs?: number;
@@ -143,6 +146,8 @@ export function createShutdownController(
   const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 12_000;
   const forceExitDelayMs = deps.forceExitDelayMs ?? 4000;
   const now = deps.now ?? Date.now;
+  const processExit =
+    deps.processExit ?? ((code: number) => process.exit(code));
 
   let phase: ShutdownPhase = 'idle';
   // The in-flight cleanup, shared by every caller that arrives while it is
@@ -211,6 +216,7 @@ export function createShutdownController(
       } catch (err) {
         console.error(`shutdown: could not stop updates: ${errorMessage(err)}`);
       }
+      deps.abortReport();
       deps.repoWatcher.closeAll();
       deps.remoteServer.close();
       // Session resume: capture what runs BEFORE anything is cancelled or
@@ -382,7 +388,7 @@ export function createShutdownController(
     onTerminalSignal(): void {
       terminalSignals += 1;
       if (!deps.isPrimary) {
-        deps.processExit(0);
+        processExit(0);
         return;
       }
       // install-local / `kill` / Ctrl+C: the next launch may resume the
@@ -392,7 +398,7 @@ export function createShutdownController(
         pendingExitReason = 'kill';
       if (terminalSignals > 1) {
         // Second Ctrl+C / kill: the user wants out NOW.
-        deps.processExit(0);
+        processExit(0);
         return;
       }
       if (phase === 'idle') {
@@ -404,10 +410,10 @@ export function createShutdownController(
           // next launch then dies as a silent second instance. The safety net
           // covers a quit that gets stuck.
           deps.appQuit();
-          setTimer(() => deps.processExit(0), forceExitDelayMs);
+          setTimer(() => processExit(0), forceExitDelayMs);
         });
       } else if (phase === 'done') {
-        deps.processExit(0); // already clean
+        processExit(0); // already clean
       }
       // 'cleaning': a cleanup is already running and will terminate the
       // process (the before-quit follow-up or the first signal's exit).

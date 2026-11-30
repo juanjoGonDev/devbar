@@ -175,6 +175,8 @@ export function createElectronHost(options: ElectronHostOptions) {
 
   /** gh, run straight (no shell), hidden, bounded, with the shell's PATH. */
   const runFile = execFileRunner(execFile, () => enhancedEnv());
+  /** The report gh is creating: a quit ends it, and its temp dir. */
+  let reportRun: AbortController | null = null;
 
   return {
     rendererFile,
@@ -400,6 +402,7 @@ export function createElectronHost(options: ElectronHostOptions) {
           : reviewedIssueUrl(report.ctx, reviewed);
       // Only when the dialog announced it: gh publishes with no review.
       if (!viaGh) return prefilled;
+      reportRun = new AbortController();
       try {
         const url = await createGhIssue(
           {
@@ -414,6 +417,7 @@ export function createElectronHost(options: ElectronHostOptions) {
               fs.rmSync(dir, { recursive: true, force: true }),
           },
           { title: report.title, body: reviewed ?? report.clipboardText },
+          reportRun.signal,
         );
         return { url, bodyIncluded: true, createdWithGh: true };
       } catch (err) {
@@ -424,8 +428,12 @@ export function createElectronHost(options: ElectronHostOptions) {
         if (err instanceof GhIssueUncertain)
           return { url: GH_ISSUES_URL, bodyIncluded: true, ghUncertain: true };
         return { ...prefilled, ghFailed: true };
+      } finally {
+        reportRun = null;
       }
     },
+    /** DevBar is quitting: no gh run outlives it. */
+    abortReport: (): void => reportRun?.abort(),
     /** Whether the report can be created with the user's gh CLI. */
     reportGhAvailable: (): Promise<boolean> => ghReady(runFile),
     /** Copy-only variant: same report, no browser launch — the user pastes

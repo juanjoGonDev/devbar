@@ -54,6 +54,7 @@ function harness(overrides: Partial<ShutdownDeps> = {}) {
     }),
     releaseConfigCloseGuard: () => calls.push('releaseGuard'),
     stopUpdates: () => calls.push('stopUpdates'),
+    abortReport: () => calls.push('abortReport'),
     appQuit: () => calls.push('quit'),
     processExit: (code) => calls.push(`exit:${code}`),
     setTimer: (fn) => {
@@ -98,9 +99,10 @@ describe('src/main/shutdown.ts', () => {
     it('drops the config close veto and stops the watchers before stopping services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 3)).toEqual([
+      expect(h.calls.slice(0, 4)).toEqual([
         'releaseGuard',
         'stopUpdates',
+        'abortReport',
         'closeAll',
       ]);
       expect(h.controller.phase()).toBe('done');
@@ -109,9 +111,10 @@ describe('src/main/shutdown.ts', () => {
     it('stops the remote-control server with the watchers, before the services', async () => {
       const h = harness();
       await h.controller.cleanup();
-      expect(h.calls.slice(0, 4)).toEqual([
+      expect(h.calls.slice(0, 5)).toEqual([
         'releaseGuard',
         'stopUpdates',
+        'abortReport',
         'closeAll',
         'remoteClose',
       ]);
@@ -316,6 +319,7 @@ describe('src/main/shutdown.ts', () => {
       });
       await h.controller.cleanup();
       expect(stopped).toEqual(['stopAll']);
+      expect(h.calls).toContain('abortReport');
       error.mockRestore();
     });
   });
