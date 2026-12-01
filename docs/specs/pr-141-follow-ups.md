@@ -217,7 +217,7 @@ lives, why it was left out, and how to fix it.
 ### A packaged Windows DevBar leaves a same-argument child while it exits
 
 - **What:** in the CI update smoke the handing-off app (`DevBar.exe
-  --devbar-smoke`) has a child `DevBar.exe` with the same arguments and no
+--devbar-smoke`) has a child `DevBar.exe` with the same arguments and no
   `--type=` that is still alive right after the parent exits, while the NSIS
   installer runs. The installer still completes and installs the new version.
   It was not seen before the launcher-console isolation (`FreeConsole`) landed.
