@@ -18,23 +18,26 @@ import {
   windowsUpdateMode,
 } from '../src/self-update.js';
 
-describe('bundlePathFromExecutable', () => {
-  it('walks up from the bundle executable to the .app', () => {
-    expect(
-      bundlePathFromExecutable(
-        '/Applications/DevBar.app/Contents/MacOS/DevBar',
-      ),
-    ).toBe('/Applications/DevBar.app');
-  });
+describe.skipIf(process.platform !== 'darwin')(
+  'bundlePathFromExecutable',
+  () => {
+    it('walks up from the bundle executable to the .app', () => {
+      expect(
+        bundlePathFromExecutable(
+          '/Applications/DevBar.app/Contents/MacOS/DevBar',
+        ),
+      ).toBe('/Applications/DevBar.app');
+    });
 
-  it('returns null when the executable is not inside a bundle', () => {
-    expect(
-      bundlePathFromExecutable('/repo/node_modules/electron/dist/electron'),
-    ).toBeNull();
-  });
-});
+    it('returns null when the executable is not inside a bundle', () => {
+      expect(
+        bundlePathFromExecutable('/repo/node_modules/electron/dist/electron'),
+      ).toBeNull();
+    });
+  },
+);
 
-describe('canInstallInPlace', () => {
+describe.skipIf(process.platform !== 'darwin')('canInstallInPlace', () => {
   it('rejects a null bundle', () => {
     expect(canInstallInPlace(null)).toBe(false);
   });
