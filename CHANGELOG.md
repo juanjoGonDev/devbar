@@ -12,6 +12,13 @@ Todas las novedades relevantes de DevBar. El formato sigue
   una base de datos u otros archivos, dispone del plazo de gracia antes de la
   terminación forzada.
 
+## [0.17.2] - 2026-12-01
+
+### Corregido
+
+- **El cierre del control remoto libera sus streams.** Al detener el servidor,
+  DevBar cierra las conexiones SSE y desconecta sus suscriptores.
+
 ## [0.17.0] - 2026-11-28
 
 ### Añadido

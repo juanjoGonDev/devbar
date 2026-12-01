@@ -83,6 +83,7 @@ export function createRemoteServer(deps: RemoteServerDeps): RemoteServer {
   let server: http.Server | null = null;
   let listening = false;
   let error: string | null = null;
+  const openStreams = new Set<() => void>();
 
   const boundPort = (): number => {
     const address = server?.address();
@@ -120,7 +121,7 @@ export function createRemoteServer(deps: RemoteServerDeps): RemoteServer {
     });
     req.socket.setNoDelay(true);
     req.socket.setKeepAlive(true);
-    const detach = answer.open({
+    const sink: StreamSink = {
       write: (chunk) => {
         res.write(chunk);
         if (res.writableLength <= MAX_BUFFERED_BYTES) return true;
@@ -128,8 +129,21 @@ export function createRemoteServer(deps: RemoteServerDeps): RemoteServer {
         return false;
       },
       end: () => res.end(),
-    });
-    res.on('close', detach);
+    };
+    const detach = answer.open(sink);
+    let detached = false;
+    const cleanup = (): void => {
+      if (detached) return;
+      detached = true;
+      openStreams.delete(closeStream);
+      detach();
+    };
+    const closeStream = (): void => {
+      cleanup();
+      sink.end();
+    };
+    openStreams.add(closeStream);
+    res.once('close', cleanup);
   }
 
   async function routeApi(
@@ -241,6 +255,7 @@ export function createRemoteServer(deps: RemoteServerDeps): RemoteServer {
       if (!current) return;
       server = null;
       listening = false;
+      for (const closeStream of openStreams) closeStream();
       await new Promise<void>((resolve) => {
         current.close(() => resolve());
         current.closeAllConnections();
