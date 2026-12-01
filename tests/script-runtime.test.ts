@@ -126,7 +126,7 @@ describe('scripts/lib/script-runtime.ts', () => {
       });
     });
 
-    it('matches through a SYMLINKED checkout directory', () => {
+    it('matches through a SYMLINKED checkout directory', (context) => {
       // import.meta.url is realpath-resolved by Node, process.argv[1] is
       // not: reached through a symlinked directory (a linked ~/workspace,
       // anything under /tmp on macOS) a raw comparison is false and the
@@ -137,7 +137,14 @@ describe('scripts/lib/script-runtime.ts', () => {
       mkdirSync(realDirectory);
       const script = path.join(realDirectory, 'script.ts');
       writeFileSync(script, '', 'utf8');
-      symlinkSync(realDirectory, linkDirectory, 'dir');
+      try {
+        symlinkSync(realDirectory, linkDirectory, 'dir');
+      } catch (failure) {
+        const code = (failure as NodeJS.ErrnoException).code;
+        if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP')
+          context.skip();
+        throw failure;
+      }
 
       withArgv1(path.join(linkDirectory, 'script.ts'), () => {
         expect(isEntrypoint(pathToFileURL(script).href)).toBe(true);
