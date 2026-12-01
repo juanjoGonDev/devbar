@@ -210,10 +210,12 @@ describe('src/main/mcp/client-store.ts', () => {
         error: 'Solo se puede olvidar un cliente revocado',
       });
       h.store.revoke(id);
+      const notified = h.changes.length;
 
       expect(h.store.forget(id)).toMatchObject({ ok: true, client: { id } });
       expect(h.store.list()).toEqual([]);
       expect(h.writes.at(-1)).toEqual([]);
+      expect(h.changes).toHaveLength(notified + 1);
       expect(h.changes.at(-1)).toMatchObject({ id, status: 'revoked' });
 
       const again = h.store.identify(CLAUDE_CODE);
