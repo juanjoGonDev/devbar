@@ -320,7 +320,10 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
       records.splice(records.indexOf(record), 1);
       announcedAt.delete(record.id);
       writeNow();
-      return { ok: true, client: view(record) };
+      // Every window repaints without it, not just the one that asked.
+      const client = view(record);
+      for (const listener of listeners) listener(client);
+      return { ok: true, client };
     },
     update: (id, patch) =>
       withRecord(id, (record) => {

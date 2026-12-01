@@ -214,6 +214,7 @@ describe('src/main/mcp/client-store.ts', () => {
       expect(h.store.forget(id)).toMatchObject({ ok: true, client: { id } });
       expect(h.store.list()).toEqual([]);
       expect(h.writes.at(-1)).toEqual([]);
+      expect(h.changes.at(-1)).toMatchObject({ id, status: 'revoked' });
 
       const again = h.store.identify(CLAUDE_CODE);
       expect(again.id).not.toBe(id);
