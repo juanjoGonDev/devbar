@@ -514,9 +514,11 @@ jobs:
           $relaunched = $false
           $deadline = (Get-Date).AddSeconds(180)
           while ((Get-Date) -lt $deadline) {
-            # Not $old: Windows still lists an exited process for a moment
-            # while it tears down, which is not a relaunch.
-            if (Get-Process DevBar -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $old.Id }) { $relaunched = $true; break }
+            # A new main process only: Windows still lists the exiting $old
+            # and its Electron helpers (--type=…, same exe name) for a moment.
+            $main = Get-CimInstance Win32_Process -Filter "Name='DevBar.exe'" -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProcessId -ne $old.Id -and $_.CommandLine -notmatch '--type=' }
+            if ($main) { $relaunched = $true; break }
             if (Test-Path $marker) {
               $content = Get-Content $marker -Raw -ErrorAction SilentlyContinue
               if ($content -match "DEVBAR_SMOKE_OK win32 $v2") { $relaunched = $true; break }
