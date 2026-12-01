@@ -178,3 +178,38 @@ lives, why it was left out, and how to fix it.
   window.
 - **Suggested fix:** check on a narrow phone and in the install window, and
   shorten the text if it wraps or overflows.
+
+### The Ctrl+C helper's shared-console check can skip the graceful stop
+
+- **What:** before sending Ctrl+C, the helper walks `Win32_Process` parents
+  and refuses (exit 2) when any process on the console is not a descendant of
+  the service root. An orphan left by a wrapper that exited (a `.cmd` shim, a
+  launcher) or a worker started between the snapshot and
+  `GetConsoleProcessList` counts as outside, so the service is force-killed
+  without Ctrl+C. The machine-wide CIM query, added to PowerShell start-up and
+  `Add-Type`, can also exceed the 4 s `CTRL_C_HELPER_TIMEOUT_MS` when every
+  service stops at once on quit.
+- **Where:** `src/process/spawn.ts` (`ctrlCScript`, `sendCtrlC`).
+- **Why left:** it degrades to the forced kill that already bounds the stop;
+  no hang and no process left behind.
+- **Suggested fix:** pass DevBar's own pid into the script and refuse only when
+  that pid shares the console; drop the tree walk and the CIM query.
+
+### Stopping an action on Windows logs a Ctrl+C helper failure
+
+- **What:** in isolated-console mode actions keep `stdio: 'pipe'` (no
+  console), but `windowsHide` is true, so each stop launches the helper,
+  `AttachConsole` fails and `Ctrl+C helper … exited 1` is logged.
+- **Where:** `src/process/spawn.ts` (`softKillTree`), `src/process-manager.ts`.
+- **Why left:** log noise only; the stop still completes.
+- **Suggested fix:** skip `sendCtrlC` for targets that are not services.
+
+### MCP client names reach the desktop alert unfiltered
+
+- **What:** `clientInfo.name`/`title` come from the connecting client and are
+  shown in the «quiere conectarse» notification with control or bidi
+  characters intact; a local client could make the line misleading.
+- **Where:** `src/main/mcp/client-store.ts` (`cleanName`).
+- **Why left:** the client already runs as the user, and the text is rendered
+  as plain text.
+- **Suggested fix:** strip `\p{Cc}` and `\p{Cf}` in `cleanName`.
