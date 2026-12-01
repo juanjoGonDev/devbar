@@ -3,6 +3,14 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.18.0] - 2026-12-01
+
+### Añadido
+
+- **Olvidar un cliente MCP revocado.** En Ajustes › MCP › Revocados, el menú
+  «⋯» de cada cliente ofrece «Olvidar»: desaparece de la lista y, si vuelve a
+  conectarse, DevBar lo trata como nuevo y te avisa para que lo apruebes.
+
 ## [0.17.0] - 2026-11-28
 
 ### Añadido

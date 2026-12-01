@@ -67,6 +67,7 @@ export interface McpControl {
   reject(id: string): McpMutationResult;
   update(id: string, patch: McpClientPatch): McpMutationResult;
   revoke(id: string): McpMutationResult;
+  forget(id: string): McpMutationResult;
   queryAudit(query: McpAuditPageQuery): McpAuditPage;
   undo(undoToken: string): Promise<SimpleResult>;
   auditSelectionInfo(
@@ -152,6 +153,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
     reject: (id) => mutation(deps.clients.reject(id)),
     update: (id, patch) => mutation(deps.clients.update(id, patch)),
     revoke: (id) => mutation(deps.clients.revoke(id)),
+    forget: (id) => mutation(deps.clients.forget(id)),
     queryAudit: (query) =>
       deps.audit.query(query, {
         clients: deps.clients.list(),

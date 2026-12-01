@@ -202,6 +202,29 @@ describe('src/main/mcp/client-store.ts', () => {
       });
     });
 
+    it('forgets only a revoked client, so it asks again as new', () => {
+      const h = harness();
+      const { id } = h.store.identify(CLAUDE_CODE);
+      expect(h.store.forget(id)).toEqual({
+        ok: false,
+        error: 'Solo se puede olvidar un cliente revocado',
+      });
+      h.store.revoke(id);
+
+      expect(h.store.forget(id)).toMatchObject({ ok: true, client: { id } });
+      expect(h.store.list()).toEqual([]);
+      expect(h.writes.at(-1)).toEqual([]);
+
+      const again = h.store.identify(CLAUDE_CODE);
+      expect(again.id).not.toBe(id);
+      expect(again.status).toBe('pending');
+      expect(h.waiting.map((client) => client.id)).toEqual([id, again.id]);
+      expect(h.store.forget('nope')).toEqual({
+        ok: false,
+        error: 'Ese cliente MCP ya no existe',
+      });
+    });
+
     it.each<[string, McpClientStatus]>([
       ['revoke', 'revoked'],
       ['approve', 'allowed'],

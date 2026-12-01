@@ -62,6 +62,7 @@ export function createMcpPane(els: McpElements, deps: McpPaneDeps): void {
     onAllow: (client) => sheet.open(client),
     onPermissions: (client) => sheet.open(client),
     onRevoke: (client) => revoke.open(client, Date.now()),
+    onForget: (client) => void mutate(window.api.forgetMcpClient(client.id)),
     onRename: (client, name) =>
       mutate(window.api.updateMcpClient(client.id, { name })),
   });

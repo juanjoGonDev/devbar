@@ -163,6 +163,7 @@ const api: DevBarApi = {
   updateMcpClient: (id, patch) =>
     ipcRenderer.invoke('mcp:updateClient', { id, patch }),
   revokeMcpClient: (id) => ipcRenderer.invoke('mcp:revokeClient', { id }),
+  forgetMcpClient: (id) => ipcRenderer.invoke('mcp:forgetClient', { id }),
   queryMcpAudit: (query) => ipcRenderer.invoke('mcp:queryAudit', query),
   undoMcpChange: (undoToken) => ipcRenderer.invoke('mcp:undo', { undoToken }),
   getMcpAuditSelectionInfo: (selection, view) =>

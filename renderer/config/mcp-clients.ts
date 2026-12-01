@@ -10,7 +10,8 @@ import { createDeviceMenu, type MenuEntry } from './remote-device-menu.js';
  * for a decision (Rechazar / Permitir…), an allowed one shows its use and its
  * scopes, and the revoked ones fold away dimmed under «Revocados (N)». Every
  * row has a «⋯» menu, the same one a linked device has: «Renombrar» always,
- * plus «Permisos» and «Revocar acceso» for an allowed client. Renaming
+ * plus «Permisos» and «Revocar acceso» for an allowed client and «Olvidar»
+ * for a revoked one (its next connection asks again, as new). Renaming
  * happens in the row (renderer/config/mcp-client-rename.ts), and while a
  * name is being edited the list is not repainted, so a push from main cannot
  * wipe what the user is typing. The rows only report clicks; the pane
@@ -32,6 +33,8 @@ export interface McpClientListHandlers {
   onPermissions(client: McpClient): void;
   /** «Revocar acceso»: the pane asks before anything happens. */
   onRevoke(client: McpClient): void;
+  /** «Olvidar»: drops a revoked client. */
+  onForget(client: McpClient): void;
   /** A new, trimmed name; settles once main answered. */
   onRename(client: McpClient, name: string): Promise<void>;
 }
@@ -100,6 +103,17 @@ export function createMcpClientList(
       icon: 'pencil',
       run: () => rename(row, client),
     };
+    if (client.status === 'revoked')
+      return [
+        renameEntry,
+        null,
+        {
+          label: 'Olvidar',
+          icon: 'trash-2',
+          danger: true,
+          run: () => handlers.onForget(client),
+        },
+      ];
     if (client.status !== 'allowed') return [renameEntry];
     return [
       {

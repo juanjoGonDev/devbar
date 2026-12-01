@@ -84,6 +84,12 @@ const FORWARDS: readonly [
     [{ id: 'c1' }],
   ],
   [
+    'forgetMcpClient',
+    (a) => a.forgetMcpClient('c1'),
+    'mcp:forgetClient',
+    [{ id: 'c1' }],
+  ],
+  [
     'queryMcpAudit',
     (a) => a.queryMcpAudit({ search: 'restart', offset: 50, limit: 50 }),
     'mcp:queryAudit',

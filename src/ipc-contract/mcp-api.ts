@@ -307,6 +307,8 @@ export interface McpApi {
   ): Promise<McpMutationResult>;
   /** Cuts an allowed client off; its open sessions lose every tool. */
   revokeMcpClient(id: string): Promise<McpMutationResult>;
+  /** Drops a revoked client: its next connection asks again, as new. */
+  forgetMcpClient(id: string): Promise<McpMutationResult>;
   /** One page of the activity log, with the counts its filters show. */
   queryMcpAudit(query: McpAuditPageQuery): Promise<McpAuditPage>;
   /** Restores what a configuration change replaced. */

@@ -153,13 +153,24 @@ describe('renderer/config/mcp-clients.ts', () => {
       expect(entries()).toEqual(['Renombrar']);
     });
 
-    it('offers a revoked client only a new name, next to «Permitir…»', async () => {
+    it('offers a revoked client a new name and «Olvidar», next to «Permitir…»', async () => {
       win = await openWith([REVOKED]);
       expect(
         [...row('Viejo').querySelectorAll('button')].map((b) => visible(b)),
       ).toEqual(['Permitir…', '']);
       click(trigger(REVOKED.id));
-      expect(entries()).toEqual(['Renombrar']);
+      expect(entries()).toEqual(['Renombrar', '---', 'Olvidar']);
+    });
+
+    it('forgets a revoked client from «Olvidar» and repaints without it', async () => {
+      win = await openWith([REVOKED]);
+      choose(REVOKED.id, 'Olvidar');
+      expect(win.argsFor('forgetMcpClient')).toEqual([[REVOKED.id]]);
+      await win.settle('forgetMcpClient', {
+        ok: true,
+        state: mcpState({ clients: [] }),
+      });
+      expect(document.querySelector(`[data-id="${REVOKED.id}"]`)).toBeNull();
     });
 
     it('opens the permissions sheet from «Permisos»', async () => {
