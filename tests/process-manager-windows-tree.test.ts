@@ -177,6 +177,31 @@ function tree(root: number): { pids: number[]; node: number | null } {
   return { pids, node: node === undefined ? null : Number(node) };
 }
 
+function consoleProcessIds(pid: number): number[] {
+  const script = [
+    "Add-Type -Namespace DevBar -Name Console -MemberDefinition '",
+    '[DllImport("kernel32.dll")] public static extern bool FreeConsole();',
+    '[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid);',
+    '[DllImport("kernel32.dll")] public static extern uint GetConsoleProcessList([Out] uint[] pids, uint count);',
+    "';",
+    '[DevBar.Console]::FreeConsole() | Out-Null;',
+    `if (-not [DevBar.Console]::AttachConsole(${String(pid)})) { exit 1 };`,
+    "$pids = New-Object 'System.UInt32[]' 256;",
+    '$count = [DevBar.Console]::GetConsoleProcessList($pids, [uint32]$pids.Length);',
+    'if ($count -eq 0 -or $count -gt $pids.Length) { exit 2 };',
+    '$pids[0..($count - 1)] -join ","',
+  ].join('\n');
+  const stdout = execFileSync(
+    windowsTool('powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', script],
+    { encoding: 'utf8', windowsHide: true, timeout: 5_000 },
+  );
+  return stdout
+    .trim()
+    .split(',')
+    .map((value) => Number(value));
+}
+
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -298,7 +323,14 @@ describe.skipIf(process.platform !== 'win32')(
           throw new Error(
             `the service never came up: ${JSON.stringify(pm.getState(id))}; logs=${JSON.stringify(pm.getLogs(id))}`,
           );
-        leftover = tree(root).pids;
+        const serviceTree = tree(root);
+        if (serviceTree.node === null)
+          throw new Error('the service Node process never came up');
+        leftover = serviceTree.pids;
+        expect(
+          consoleProcessIds(root),
+          'the service console includes its Node handler',
+        ).toContain(serviceTree.node);
         await sleep(1_000);
         const stopped = await pm.stop(id);
         warnings = JSON.stringify(warn.mock.calls);
