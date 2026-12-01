@@ -252,31 +252,38 @@ describe.skipIf(process.platform !== 'win32')(
 
     it('stops a service with a real Ctrl+C it can handle, inside the grace', async () => {
       const warn = vi.spyOn(console, 'warn');
-      const pm = new ProcessManager(store);
-      const id = makeCommandId('g1', 'c2');
-      pm.start(id);
-      const deadline = Date.now() + 10_000;
-      let root: number | undefined;
-      // Up once its node runs: the SIGINT handler must be installed.
-      while (Date.now() < deadline) {
-        root = pm.getState(id).child?.pid;
-        if (root !== undefined && tree(root).node !== null) break;
-        await sleep(250);
-      }
-      if (root === undefined) throw new Error('the service never came up');
-      leftover = tree(root).pids;
-      await sleep(1_000); // node has run its first line by now
-      await pm.stop(id);
-      expect(existsSync(MARKER), 'the SIGINT handler ran').toBe(true);
-      const missed = warn.mock.calls.filter((args) =>
-        String(args[0]).includes('Ctrl+C did not reach'),
-      );
-      expect(missed).toEqual([]);
+      await withElectronGuiInInheritedConsole(async () => {
+        const pm = new ProcessManager(store);
+        const id = makeCommandId('g1', 'c2');
+        pm.start(id);
+        const deadline = Date.now() + 10_000;
+        let root: number | undefined;
+        // Up once its node runs: the SIGINT handler must be installed.
+        while (Date.now() < deadline) {
+          root = pm.getState(id).child?.pid;
+          if (root !== undefined && tree(root).node !== null) break;
+          await sleep(250);
+        }
+        if (root === undefined) throw new Error('the service never came up');
+        leftover = tree(root).pids;
+        await sleep(1_000); // node has run its first line by now
+        await pm.stop(id);
+        expect(
+          existsSync(MARKER),
+          `the SIGINT handler ran; Ctrl+C helper warnings: ${JSON.stringify(warn.mock.calls)}`,
+        ).toBe(true);
+        const missed = warn.mock.calls.filter((args) =>
+          String(args[0]).includes('Ctrl+C did not reach'),
+        );
+        expect(missed).toEqual([]);
+      });
     }, 30_000);
 
     it('isolates a GUI service from an inherited console and stops it gracefully', async () => {
       rmSync(MARKER, { force: true });
+      let warnings = '';
       await withElectronGuiInInheritedConsole(async () => {
+        const warn = vi.spyOn(console, 'warn');
         const pm = new ProcessManager(store);
         const id = makeCommandId('g1', 'c2');
         pm.start(id);
@@ -294,94 +301,103 @@ describe.skipIf(process.platform !== 'win32')(
         leftover = tree(root).pids;
         await sleep(1_000);
         const stopped = await pm.stop(id);
+        warnings = JSON.stringify(warn.mock.calls);
         if (stopped.ok) leftover = [];
         expect(stopped.ok, 'the isolated service tree stopped').toBe(true);
       });
-      expect(existsSync(MARKER), 'the service received Ctrl+C').toBe(true);
+      expect(
+        existsSync(MARKER),
+        `the service received Ctrl+C; helper warnings: ${warnings}`,
+      ).toBe(true);
     }, 30_000);
 
     it('sends Ctrl+C to a Node service with a child before forcing its job', async () => {
-      for (const marker of [
-        GRACEFUL_CHILD_READY,
-        GRACEFUL_CHILD_SIGNAL,
-        GRACEFUL_CHILD_CLOSED,
-      ])
-        rmSync(marker, { force: true });
-      writeFileSync(GRACEFUL_CHILD_SCRIPT, GRACEFUL_CHILD_SOURCE, 'utf8');
+      await withElectronGuiInInheritedConsole(async () => {
+        for (const marker of [
+          GRACEFUL_CHILD_READY,
+          GRACEFUL_CHILD_SIGNAL,
+          GRACEFUL_CHILD_CLOSED,
+        ])
+          rmSync(marker, { force: true });
+        writeFileSync(GRACEFUL_CHILD_SCRIPT, GRACEFUL_CHILD_SOURCE, 'utf8');
 
-      const pm = new ProcessManager(store);
-      const id = makeCommandId('g1', 'c3');
-      pm.start(id);
-      const deadline = Date.now() + 10_000;
-      let root: number | undefined;
-      while (Date.now() < deadline) {
-        root = pm.getState(id).child?.pid;
-        if (
-          root !== undefined &&
-          existsSync(GRACEFUL_CHILD_READY) &&
-          tree(root).node !== null
-        )
-          break;
-        await sleep(250);
-      }
-      if (root === undefined || !existsSync(GRACEFUL_CHILD_READY))
-        throw new Error('the graceful-with-child service never came up');
-      leftover = tree(root).pids;
+        const pm = new ProcessManager(store);
+        const id = makeCommandId('g1', 'c3');
+        pm.start(id);
+        const deadline = Date.now() + 10_000;
+        let root: number | undefined;
+        while (Date.now() < deadline) {
+          root = pm.getState(id).child?.pid;
+          if (
+            root !== undefined &&
+            existsSync(GRACEFUL_CHILD_READY) &&
+            tree(root).node !== null
+          )
+            break;
+          await sleep(250);
+        }
+        if (root === undefined || !existsSync(GRACEFUL_CHILD_READY))
+          throw new Error('the graceful-with-child service never came up');
+        leftover = tree(root).pids;
 
-      await pm.stop(id);
+        await pm.stop(id);
 
-      expect(existsSync(GRACEFUL_CHILD_SIGNAL), 'the SIGINT handler ran').toBe(
-        true,
-      );
-      expect(
-        existsSync(GRACEFUL_CHILD_CLOSED),
-        'the child was closed cleanly',
-      ).toBe(true);
-      // The child writes this only after receiving Ctrl+C and closing itself.
-      // That proves the graceful path won; wall-clock timing here is brittle
-      // when Vitest is running the full suite under Windows process limits.
-      expect(await gone(leftover)).toEqual([]);
+        expect(
+          existsSync(GRACEFUL_CHILD_SIGNAL),
+          'the SIGINT handler ran',
+        ).toBe(true);
+        expect(
+          existsSync(GRACEFUL_CHILD_CLOSED),
+          'the child was closed cleanly',
+        ).toBe(true);
+        // The child writes this only after receiving Ctrl+C and closing itself.
+        // That proves the graceful path won; wall-clock timing here is brittle
+        // when Vitest is running the full suite under Windows process limits.
+        expect(await gone(leftover)).toEqual([]);
+      });
     }, 30_000);
 
     it('lets a synchronous SQLite service close its WAL after Ctrl+C', async () => {
-      for (const file of [
-        SQLITE_SCRIPT,
-        SQLITE_READY,
-        SQLITE_CLOSED,
-        SQLITE_DB,
-        `${SQLITE_DB}-wal`,
-        `${SQLITE_DB}-shm`,
-      ])
-        rmSync(file, { force: true });
-      writeFileSync(SQLITE_SCRIPT, SQLITE_SOURCE, 'utf8');
+      await withElectronGuiInInheritedConsole(async () => {
+        for (const file of [
+          SQLITE_SCRIPT,
+          SQLITE_READY,
+          SQLITE_CLOSED,
+          SQLITE_DB,
+          `${SQLITE_DB}-wal`,
+          `${SQLITE_DB}-shm`,
+        ])
+          rmSync(file, { force: true });
+        writeFileSync(SQLITE_SCRIPT, SQLITE_SOURCE, 'utf8');
 
-      const pm = new ProcessManager(store);
-      const id = makeCommandId('g1', 'c4');
-      pm.start(id);
-      const deadline = Date.now() + 10_000;
-      let root: number | undefined;
-      while (Date.now() < deadline) {
-        root = pm.getState(id).child?.pid;
-        if (root !== undefined && existsSync(SQLITE_READY)) break;
-        await sleep(250);
-      }
-      if (root === undefined || !existsSync(SQLITE_READY))
-        throw new Error('the SQLite service never came up');
-      leftover = tree(root).pids;
-      await sleep(500);
+        const pm = new ProcessManager(store);
+        const id = makeCommandId('g1', 'c4');
+        pm.start(id);
+        const deadline = Date.now() + 10_000;
+        let root: number | undefined;
+        while (Date.now() < deadline) {
+          root = pm.getState(id).child?.pid;
+          if (root !== undefined && existsSync(SQLITE_READY)) break;
+          await sleep(250);
+        }
+        if (root === undefined || !existsSync(SQLITE_READY))
+          throw new Error('the SQLite service never came up');
+        leftover = tree(root).pids;
+        await sleep(500);
 
-      await pm.stop(id);
+        await pm.stop(id);
 
-      expect(
-        existsSync(SQLITE_CLOSED),
-        'the SIGINT handler closed SQLite',
-      ).toBe(true);
-      expect(Number(readFileSync(SQLITE_CLOSED, 'utf8'))).toBeGreaterThan(0);
-      expect(
-        existsSync(`${SQLITE_DB}-wal`),
-        'the WAL was checkpointed and removed',
-      ).toBe(false);
-      expect(await gone(leftover)).toEqual([]);
+        expect(
+          existsSync(SQLITE_CLOSED),
+          'the SIGINT handler closed SQLite',
+        ).toBe(true);
+        expect(Number(readFileSync(SQLITE_CLOSED, 'utf8'))).toBeGreaterThan(0);
+        expect(
+          existsSync(`${SQLITE_DB}-wal`),
+          'the WAL was checkpointed and removed',
+        ).toBe(false);
+        expect(await gone(leftover)).toEqual([]);
+      });
     }, 30_000);
 
     it('leaves no process of the tree behind after stop()', async () => {
