@@ -3,6 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
+    // Some Windows hosts expose hundreds of logical CPUs. Running every test
+    // file at once starves integration tests that launch real process trees.
+    maxWorkers: process.platform === 'win32' ? 8 : undefined,
     // Drops the GIT_* variables a git hook exports, so tests that drive git
     // over throwaway repositories cannot reach the real one.
     setupFiles: ['tests/setup/isolate-git-env.ts'],
