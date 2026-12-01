@@ -18,7 +18,7 @@ const css = readFileSync(
     '../renderer/styles.css',
   ),
   'utf8',
-);
+).replace(/\r\n/g, '\n');
 
 /** Declarations of the LAST rule whose selector list is exactly `selector`. */
 function rule(selector: string): Record<string, string> {
