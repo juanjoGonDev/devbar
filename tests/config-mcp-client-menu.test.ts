@@ -153,13 +153,18 @@ describe('renderer/config/mcp-clients.ts', () => {
       expect(entries()).toEqual(['Renombrar']);
     });
 
-    it('offers a revoked client a new name and «Olvidar», next to «Permitir…»', async () => {
+    it('folds every action of a revoked client into its «⋯»', async () => {
       win = await openWith([REVOKED]);
       expect(
         [...row('Viejo').querySelectorAll('button')].map((b) => visible(b)),
-      ).toEqual(['Permitir…', '']);
+      ).toEqual(['']);
       click(trigger(REVOKED.id));
-      expect(entries()).toEqual(['Renombrar', '---', 'Olvidar']);
+      expect(entries()).toEqual([
+        'Volver a permitir…',
+        'Renombrar',
+        '---',
+        'Olvidar',
+      ]);
     });
 
     it('forgets a revoked client from «Olvidar» and repaints without it', async () => {

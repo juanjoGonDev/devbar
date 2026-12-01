@@ -11,6 +11,12 @@ Todas las novedades relevantes de DevBar. El formato sigue
   «⋯» de cada cliente ofrece «Olvidar»: desaparece de la lista y, si vuelve a
   conectarse, DevBar lo trata como nuevo y te avisa para que lo apruebes.
 
+### Cambiado
+
+- **Los clientes MCP revocados ya no muestran el botón «Permitir…».** Sus
+  acciones están todas en el menú «⋯»: «Volver a permitir…», «Renombrar» y
+  «Olvidar».
+
 ## [0.17.0] - 2026-11-28
 
 ### Añadido

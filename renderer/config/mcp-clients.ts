@@ -8,10 +8,11 @@ import { createDeviceMenu, type MenuEntry } from './remote-device-menu.js';
 /**
  * «CLIENTES»: one row per assistant. A pending one is highlighted and asks
  * for a decision (Rechazar / Permitir…), an allowed one shows its use and its
- * scopes, and the revoked ones fold away dimmed under «Revocados (N)». Every
- * row has a «⋯» menu, the same one a linked device has: «Renombrar» always,
- * plus «Permisos» and «Revocar acceso» for an allowed client and «Olvidar»
- * for a revoked one (its next connection asks again, as new). Renaming
+ * scopes, and the revoked ones fold away dimmed under «Revocados (N)», with
+ * no button but their «⋯». Every row has that menu, the same one a linked
+ * device has: «Renombrar» always, plus «Permisos» and «Revocar acceso» for an
+ * allowed client, and «Volver a permitir…» and «Olvidar» for a revoked one
+ * (forgotten, its next connection asks again, as new). Renaming
  * happens in the row (renderer/config/mcp-client-rename.ts), and while a
  * name is being edited the list is not repainted, so a push from main cannot
  * wipe what the user is typing. The rows only report clicks; the pane
@@ -105,6 +106,11 @@ export function createMcpClientList(
     };
     if (client.status === 'revoked')
       return [
+        {
+          label: 'Volver a permitir…',
+          icon: 'shield-check',
+          run: () => handlers.onAllow(client),
+        },
         renameEntry,
         null,
         {
@@ -156,12 +162,9 @@ export function createMcpClientList(
     const buttons = span('mcp-client-actions', '');
     if (client.status === 'allowed') {
       li.append(scopeTags(client));
-    } else {
-      if (client.status === 'pending')
-        buttons.append(
-          textButton('Rechazar', 'small-btn', () => handlers.onReject(client)),
-        );
+    } else if (client.status === 'pending') {
       buttons.append(
+        textButton('Rechazar', 'small-btn', () => handlers.onReject(client)),
         textButton('Permitir…', 'small-btn primary', () =>
           handlers.onAllow(client),
         ),
