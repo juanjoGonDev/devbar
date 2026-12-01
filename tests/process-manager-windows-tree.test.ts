@@ -9,6 +9,7 @@ import type { Group, GlobalSettings } from '../src/domain-types.js';
 import { ProcessManager } from '../src/process-manager.js';
 import { windowsTool } from '../src/path-helper.js';
 import { descendantsOf, parsePidTable } from '../src/ports/socket-parsers.js';
+import { isolatePackagedServiceConsole } from '../src/process/windows-job.js';
 
 /**
  * Windows only (the CI Windows step runs it): a real `cmd /c` service with a
@@ -127,6 +128,29 @@ const store = {
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+async function withElectronGuiInInheritedConsole<T>(
+  run: () => Promise<T>,
+): Promise<T> {
+  const stdout = Object.getOwnPropertyDescriptor(process, 'stdout')!;
+  const isolated = process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
+  const restoreConsole = isolatePackagedServiceConsole();
+  if (restoreConsole === null)
+    throw new Error('the test host console could not be detached');
+  Object.defineProperty(process, 'stdout', {
+    value: { isTTY: true },
+    configurable: true,
+  });
+  try {
+    return await run();
+  } finally {
+    Object.defineProperty(process, 'stdout', stdout);
+    if (isolated === undefined)
+      delete process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
+    else process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE = isolated;
+    restoreConsole();
+  }
+}
 
 /** Windows' `pid ppid name` table. */
 const NAMED_TABLE_ARGS = [
@@ -248,6 +272,32 @@ describe.skipIf(process.platform !== 'win32')(
         String(args[0]).includes('Ctrl+C did not reach'),
       );
       expect(missed).toEqual([]);
+    }, 30_000);
+
+    it('isolates a GUI service from an inherited console and stops it gracefully', async () => {
+      rmSync(MARKER, { force: true });
+      await withElectronGuiInInheritedConsole(async () => {
+        const pm = new ProcessManager(store);
+        const id = makeCommandId('g1', 'c2');
+        pm.start(id);
+        const deadline = Date.now() + 10_000;
+        let root: number | undefined;
+        while (Date.now() < deadline) {
+          root = pm.getState(id).child?.pid;
+          if (root !== undefined && tree(root).node !== null) break;
+          await sleep(250);
+        }
+        if (root === undefined)
+          throw new Error(
+            `the service never came up: ${JSON.stringify(pm.getState(id))}; logs=${JSON.stringify(pm.getLogs(id))}`,
+          );
+        leftover = tree(root).pids;
+        await sleep(1_000);
+        const stopped = await pm.stop(id);
+        if (stopped.ok) leftover = [];
+        expect(stopped.ok, 'the isolated service tree stopped').toBe(true);
+      });
+      expect(existsSync(MARKER), 'the service received Ctrl+C').toBe(true);
     }, 30_000);
 
     it('sends Ctrl+C to a Node service with a child before forcing its job', async () => {

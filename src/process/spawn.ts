@@ -8,8 +8,10 @@
 import {
   execFile,
   spawnSync,
+  type StdioOptions,
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
 import { isWin, userShell } from '../platform.js';
 import { enhancedEnv, windowsTool } from '../path-helper.js';
 import { materializeEnv } from '../groups-model.js';
@@ -73,14 +75,10 @@ export function buildSpawnArgs(cmdline: string): {
  * leader == the child's pid) so a stop can signal the whole tree — shell +
  * user command + whatever it spawned — with a single `kill(-pgid)`.
  *
- * Windows: stay attached. `windowsHide` is a CAPABILITY, not a constant:
- * - from a terminal (`pnpm start`) — no windowsHide: the service
- *   inherits that console, so Ctrl+C or closing the terminal window
- *   reaches the user's command directly. Forcing windowsHide here would
- *   leave every service alive (holding its port) after the app dies.
- * - from the packaged GUI — windowsHide: there is no console to show,
- *   and without it each spawned cmd.exe can flash a visible terminal
- *   window next to the taskbar.
+ * Windows: a packaged GUI detaches from its launcher's console before
+ * enabling isolated hidden service consoles. TTY alone cannot tell whether a
+ * GUI may safely share a console. A Node CLI launched from a terminal keeps
+ * sharing that terminal; a Node CLI without a TTY hides any console it creates.
  *
  * `windowsVerbatimArguments` is MANDATORY on win32 and is what makes the
  * quoting in parse-command.ts correct. Windows has no argv array: libuv
@@ -101,10 +99,37 @@ export function serviceSpawnOptions(): {
   windowsHide: boolean;
   windowsVerbatimArguments: boolean;
 } {
+  const isolatedWindowsConsole =
+    process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE === '1';
   return {
     detached: !isWin,
-    windowsHide: !process.stdout.isTTY,
+    windowsHide: isolatedWindowsConsole || !process.stdout.isTTY,
     windowsVerbatimArguments: isWin,
+  };
+}
+
+/**
+ * A packaged Windows GUI has no console to show, but `windowsHide` alone
+ * creates console children with CREATE_NO_WINDOW. An inherited NUL handle at
+ * fd 3 suppresses that flag while SW_HIDE still hides the new console. The
+ * app detaches from its launcher's console before enabling this mode, so the
+ * service gets an isolated console that the Ctrl+C helper can target.
+ */
+export function serviceStdioOptions(isService: boolean): {
+  stdio: StdioOptions;
+  release(): void;
+} {
+  if (
+    !isWin ||
+    !isService ||
+    process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE !== '1'
+  )
+    return { stdio: 'pipe', release: () => undefined };
+
+  const nullFd = openSync('\\\\.\\NUL', 'r');
+  return {
+    stdio: ['pipe', 'pipe', 'pipe', nullFd],
+    release: () => closeSync(nullFd),
   };
 }
 
@@ -122,15 +147,20 @@ export function serviceSpawnOptions(): {
  * does so when it opted in.
  */
 export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
+  let env: NodeJS.ProcessEnv;
   if (resolved.kind === 'command')
-    return enhancedEnv({
+    env = enhancedEnv({
       ...materializeEnv(resolved.group.env),
       ...materializeEnv(resolved.target.env),
     });
-  const groupEnv = resolved.target.inheritGroupEnv
-    ? materializeEnv(resolved.group.env)
-    : {};
-  return enhancedEnv({ ...groupEnv, ...materializeEnv(resolved.target.env) });
+  else {
+    const groupEnv = resolved.target.inheritGroupEnv
+      ? materializeEnv(resolved.group.env)
+      : {};
+    env = enhancedEnv({ ...groupEnv, ...materializeEnv(resolved.target.env) });
+  }
+  delete env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
+  return env;
 }
 
 /**
@@ -332,13 +362,21 @@ function sendCtrlC(pid: number, onSent: (sent: boolean) => void): void {
       ['-NoProfile', '-NonInteractive', '-Command', ctrlCScript(pid)],
       // Under the 5 s grace: never alive past the forced kill.
       { windowsHide: true, timeout: CTRL_C_HELPER_TIMEOUT_MS },
-      (error) => {
+      (error, stdout, stderr) => {
         release?.();
         softKillHelpers.delete(pid);
         // A string code (ENOENT…) is a launch failure; an exit code is the
         // helper's own answer, refused when the console is already gone.
         if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string')
           launchFailed(error as Error);
+        else if (
+          error &&
+          !reported &&
+          typeof (error as NodeJS.ErrnoException).code === 'number'
+        )
+          console.warn(
+            `Ctrl+C helper for ${String(pid)} exited ${String(error.code)}: ${String(stderr || stdout || error.message).trim()}`,
+          );
         report(false); // a no-op once `sent` arrived
       },
     );
@@ -379,11 +417,29 @@ function ctrlCScript(pid: number): string {
     "Add-Type -Namespace DevBar -Name Console -MemberDefinition '",
     '[DllImport("kernel32.dll")] public static extern bool FreeConsole();',
     '[DllImport("kernel32.dll")] public static extern bool AttachConsole(uint pid);',
+    '[DllImport("kernel32.dll")] public static extern uint GetConsoleProcessList([Out] uint[] pids, uint count);',
     '[DllImport("kernel32.dll")] public static extern bool SetConsoleCtrlHandler(System.IntPtr handler, bool add);',
     '[DllImport("kernel32.dll")] public static extern bool GenerateConsoleCtrlEvent(uint ctrlEvent, uint group);',
     "';",
     '[DevBar.Console]::FreeConsole() | Out-Null;',
     `if (-not [DevBar.Console]::AttachConsole(${String(pid)})) { exit 1 };`,
+    // CTRL_C_EVENT is broadcast to the whole console, not just the service.
+    // Refuse to signal if DevBar or another unrelated process shares it.
+    '$processes = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId;',
+    '$tree = [System.Collections.Generic.HashSet[uint32]]::new();',
+    `[void]$tree.Add([uint32]${String(pid)});`,
+    '$changed = $true;',
+    'while ($changed) {',
+    '  $changed = $false;',
+    '  foreach ($process in $processes) {',
+    '    if ($tree.Contains([uint32]$process.ParentProcessId) -and $tree.Add([uint32]$process.ProcessId)) { $changed = $true }',
+    '  }',
+    '}',
+    "$consolePids = New-Object 'System.UInt32[]' 256;",
+    '$consoleCount = [DevBar.Console]::GetConsoleProcessList($consolePids, [uint32]$consolePids.Length);',
+    'if ($consoleCount -eq 0 -or $consoleCount -gt $consolePids.Length) { exit 2 };',
+    '$outside = @($consolePids[0..($consoleCount - 1)] | Where-Object { $_ -ne $PID -and -not $tree.Contains([uint32]$_) });',
+    'if ($outside.Count -gt 0) { Write-Output ("shared-console:" + ($outside -join ",")); exit 2 };',
     '[DevBar.Console]::SetConsoleCtrlHandler([System.IntPtr]::Zero, $true) | Out-Null;',
     'if (-not [DevBar.Console]::GenerateConsoleCtrlEvent(0, 0)) { exit 1 };',
     // The pipe DevBar reads: the grace starts from here, not from launch.

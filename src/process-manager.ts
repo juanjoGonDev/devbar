@@ -11,6 +11,7 @@ import {
   forceKillTrees,
   resolveSpawnEnv,
   serviceSpawnOptions,
+  serviceStdioOptions,
   stopLabel,
 } from './process/spawn.js';
 import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
@@ -274,17 +275,23 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
     const makeJob = kind === 'command' ? this.jobs.factory() : null;
     let child: ChildProcessWithoutNullStreams;
+    let childStdio: ReturnType<typeof serviceStdioOptions> | null = null;
     try {
+      childStdio = serviceStdioOptions(kind === 'command');
+      // Slots 0–2 are always pipes; only internal fd 3 may be extra.
       child = spawn(spawnSpec.file, spawnSpec.args, {
         cwd,
         env: spawnEnv,
         shell: false,
+        stdio: childStdio.stdio,
         ...serviceSpawnOptions(),
-      });
+      }) as ChildProcessWithoutNullStreams;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       this.setState(processId, { status: 'stopped', lastError: message });
       return { ok: false, error: message };
+    } finally {
+      childStdio?.release();
     }
     // Into a job at once: everything it starts from now on inherits it. A
     // process it spawns in the microseconds before this call would not.

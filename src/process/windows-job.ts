@@ -45,6 +45,43 @@ export type Koffi = Pick<typeof import('koffi'), 'load' | 'struct' | 'sizeof'>;
 const requireKoffi = (): Koffi =>
   createRequire(import.meta.url)('koffi') as Koffi;
 
+/** Detach a packaged GUI from any console inherited from its launcher. */
+export function detachCurrentConsole(): (() => void) | null {
+  if (!isWin) return () => undefined;
+  try {
+    const kernel32 = requireKoffi().load('kernel32.dll');
+    const freeConsole = kernel32.func(
+      'int FreeConsole()',
+    ) as unknown as () => number;
+    const attachConsole = kernel32.func(
+      'int AttachConsole(uint32_t processId)',
+    ) as unknown as (processId: number) => number;
+    // FreeConsole succeeds even when already detached. GetConsoleWindow is
+    // not a reliable attachment check in terminal/pseudoconsole hosts.
+    if (freeConsole() === 0) return null;
+
+    let restored = false;
+    return () => {
+      if (restored) return;
+      restored = true;
+      if (process.ppid > 0) attachConsole(process.ppid);
+    };
+  } catch (error: unknown) {
+    console.warn(
+      `Could not isolate DevBar from its launcher console: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
+}
+
+/** Prepare packaged Windows services to inherit their own hidden console. */
+export function isolatePackagedServiceConsole(): (() => void) | null {
+  const restore = detachCurrentConsole();
+  if (restore === null) return null;
+  process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE = '1';
+  return restore;
+}
+
 /** kernel32's job API through koffi. Throws when koffi cannot load. */
 export function kernel32Jobs(koffi: Koffi = requireKoffi()): JobFactory {
   const kernel32 = koffi.load('kernel32.dll');

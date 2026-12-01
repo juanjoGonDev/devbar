@@ -3,6 +3,14 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.17.3] - 2026-12-01
+
+### Corregido
+
+- **El cierre limpio de servicios en Windows funciona también al abrir DevBar
+  desde una terminal.** DevBar separa cada consola de servicio de la consola
+  que lo lanzó y no envía Ctrl+C a procesos ajenos.
+
 ## [0.17.1] - 2026-12-01
 
 ### Corregido

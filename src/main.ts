@@ -60,6 +60,7 @@ import { workflowFeedback } from './main/workflow-wiring.js';
 import { registerAllIpc } from './main/ipc/register-all.js';
 import { createPortRegistry } from './ports/port-registry.js';
 import { attachPortDetection } from './main/port-wiring.js';
+import { isolatePackagedServiceConsole } from './process/windows-job.js';
 
 /**
  * Wiring only. Every decision this process makes lives under `src/main/`; what
@@ -82,6 +83,8 @@ if (app.isPackaged) app.name = 'DevBar';
 const relaunching = settleDisplay();
 if (!relaunching) loadShellPath();
 const isPrimary = !relaunching && app.requestSingleInstanceLock();
+if (isPrimary && app.isPackaged && process.platform === 'win32')
+  isolatePackagedServiceConsole();
 const processManager = new ProcessManager(configStore);
 const repoWatcher = new RepoWatcher();
 /** Group-level transient errors (not persisted). */
@@ -401,16 +404,10 @@ function scheduleBootWork(): void {
 
 // ─────────────────────── App lifecycle ───────────────────────────────
 
-// Single-instance lock. DevBar is a menubar app backed by one electron-store
-// file; a second launch (e.g. login item + manual open) would spawn a duelling
-// tray icon writing the same store. The second instance focuses config on the
-// primary and exits. `isPrimary` also guards the ready handlers, since a second
-// instance may still emit 'ready' before app.quit() takes effect.
-if (!isPrimary) {
-  app.quit();
-} else {
-  app.on('second-instance', () => appWindows.ensureConfigWindow());
-}
+// Only one instance owns electron-store and the tray; duplicates focus it and
+// exit, while `isPrimary` guards their early ready event.
+if (!isPrimary) app.quit();
+else app.on('second-instance', () => appWindows.ensureConfigWindow());
 
 app.on('ready', () => {
   if (!isPrimary) return;
