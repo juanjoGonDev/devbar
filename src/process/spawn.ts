@@ -139,10 +139,10 @@ export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
  * "the helpers were launched", not "the tree is gone" — they are
  * asynchronous, and a forced kill's failure is logged from its callback).
  *
- * Windows has no signals: SIGKILL is `taskkill /T /F`; anything else is the
- * graceful attempt — Ctrl+C to the service's console plus a soft
- * `taskkill /T` for windowed processes — that the caller escalates from
- * after its grace period.
+ * Windows has no signals: SIGKILL is `taskkill /T /F`; anything else is a
+ * Ctrl+C attempt when the service has its own console. Never race that
+ * attempt with `taskkill /T`: even without `/F`, it ends the process tree.
+ * The caller escalates to a forced tree/job kill only after the grace.
  */
 export function killGroup(
   child: ChildProcessWithoutNullStreams | null,
@@ -197,10 +197,10 @@ export function stopLabel(
 }
 
 /**
- * The Windows stop timeline. Its stdin is ended and a soft `taskkill /T`
- * closes windowed processes at once; a service with its own console gets
- * Ctrl+C from a helper, which needs up to CTRL_C_HELPER_TIMEOUT_MS (4 s)
- * to say it was sent. From then (at once without a helper):
+ * The Windows stop timeline. Its stdin is ended once the graceful attempt
+ * settles; a service with its own console gets Ctrl+C from a helper, which
+ * needs up to CTRL_C_HELPER_TIMEOUT_MS (4 s) to say it was sent. From then
+ * (at once without a helper):
  *   0 s      the stop is done once the service's job (./windows-job.ts) is
  *            empty — every process it started — or, without a job, once
  *            its root exits;
@@ -292,9 +292,9 @@ function forceKillTree(pid: number): Error | null {
 
 /**
  * The graceful stop: what a user's Ctrl+C would do, so a service can finish
- * what it is writing. Both steps are best effort and their refusals expected
- * (a console process "can only be terminated forcefully" by taskkill): the
- * forced kill after the grace period is what guarantees the stop.
+ * what it is writing. Never launch `taskkill /T` here: it ends the tree even
+ * without `/F`, racing the service's cleanup. The forced kill after the grace
+ * period is what guarantees the stop.
  */
 function softKillTree(
   pid: number,
@@ -304,18 +304,8 @@ function softKillTree(
   // DevBar hides each one's): one started from a terminal shares DevBar's,
   // where the event would also hit DevBar and the terminal itself.
   if (serviceSpawnOptions().windowsHide) sendCtrlC(pid, onSent);
-  else onSent(true); // the soft taskkill below is all there is to send
-  try {
-    execFile(
-      windowsTool('taskkill.exe'),
-      ['/pid', String(pid), '/T'],
-      { windowsHide: true },
-      () => undefined,
-    );
-    return null;
-  } catch {
-    return forceKillTree(pid);
-  }
+  else onSent(true); // the service shares DevBar's console; only the wait remains
+  return null;
 }
 
 /**

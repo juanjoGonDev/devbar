@@ -9,8 +9,8 @@ const POWERSHELL = windowsTool('powershell.exe');
 /**
  * `killGroup` — the only place DevBar signals a service, and the one place
  * the POSIX and Windows shapes are completely different: POSIX signals the
- * child's whole PROCESS GROUP (`kill(-pid)`), Windows has no such thing and
- * shells out to `taskkill /T /F`.
+ * child's whole PROCESS GROUP (`kill(-pid)`), while Windows uses Ctrl+C for
+ * graceful stops and `taskkill /T /F` only for forced stops.
  *
  * Nothing real is signalled here: `process.kill` is spied on, and the
  * Windows branch runs against a mocked `node:child_process`. That is
@@ -29,8 +29,7 @@ const mocks = vi.hoisted(() => ({
   lastCallback: null as null | ((error: Error | null) => void),
   /** Makes `execFile` itself throw, the way a missing taskkill would. */
   throwOnExecFile: false,
-  /** Throws for one call shape only (`taskkill-soft`: taskkill without /F;
-   *  `powershell`: the Ctrl+C helper). */
+  /** Makes the Ctrl+C helper launch fail. */
   throwOnFile: null as string | null,
   /** Every process `execFile` launched, to see what was killed. */
   helpers: [] as Array<{
@@ -81,12 +80,6 @@ vi.mock('node:child_process', () => ({
     callback: (error: Error | null, stdout?: string) => void,
   ) => {
     if (mocks.throwOnExecFile) throw new Error('spawn taskkill ENOENT');
-    if (
-      mocks.throwOnFile === 'taskkill-soft' &&
-      file.endsWith('taskkill.exe') &&
-      !args.includes('/F')
-    )
-      throw new Error('spawn taskkill EMFILE');
     if (mocks.throwOnFile === 'powershell' && file.endsWith('powershell.exe'))
       throw new Error('spawn powershell EMFILE');
     mocks.execFileCalls.push({ file, args });
@@ -263,22 +256,18 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(kill).not.toHaveBeenCalled();
     });
 
-    it('asks a service with its own console to stop with Ctrl+C, then closes its windows', async () => {
+    it('sends Ctrl+C without racing it with a process-tree termination', async () => {
       sharedConsole(false);
       const killGroup = await killGroupFor('win32');
       expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
-      const [ctrlC, close] = mocks.execFileCalls;
+      const [ctrlC] = mocks.execFileCalls;
       expect(ctrlC?.file).toBe(POWERSHELL);
       const script = ctrlC?.args.at(-1) ?? '';
       expect(script).toContain('AttachConsole(4242)');
       expect(script).toContain('GenerateConsoleCtrlEvent(0, 0)');
-      // No /F: a soft taskkill only closes windows, the forced one comes
-      // after the grace period.
-      expect(close).toEqual({
-        file: TASKKILL,
-        args: ['/pid', '4242', '/T'],
-      });
-      expect(mocks.execFileCalls).toHaveLength(2);
+      // taskkill /T terminates the tree even without /F, so it must wait for
+      // the grace period rather than racing the service's SIGINT handler.
+      expect(mocks.execFileCalls).toHaveLength(1);
     });
 
     it('ends the Ctrl+C helper with the stop, well inside the grace period', async () => {
@@ -296,7 +285,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(() => spawnModule.releaseSoftKill(4242)).not.toThrow();
     });
 
-    it('ends the service stdin with the soft stop, answering a batch prompt', async () => {
+    it('ends the service stdin after Ctrl+C settles, answering a batch prompt', async () => {
       // An npm/pnpm .cmd service makes cmd.exe ask «Terminate batch job
       // (Y/N)?» after Ctrl+C: an ended stdin answers it with EOF.
       sharedConsole(false);
@@ -374,27 +363,29 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(answers).toEqual([true]);
     });
 
-    it('sends nothing but the soft taskkill to a shared console, at once', async () => {
+    it('does not send Ctrl+C to the console shared with DevBar', async () => {
       sharedConsole(true);
       const killGroup = await killGroupFor('win32');
       const answers: boolean[] = [];
       killGroup(fakeChild(4242), 'SIGTERM', (sent) => answers.push(sent));
       expect(answers).toEqual([true]);
+      expect(mocks.execFileCalls).toEqual([]);
     });
 
-    it('logs a Ctrl+C helper that cannot launch, and still closes the windows', async () => {
+    it('reports a Ctrl+C helper launch failure so stop can escalate', async () => {
       sharedConsole(false);
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const killGroup = await killGroupFor('win32');
       mocks.throwOnFile = 'powershell';
-      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
+      const answers: boolean[] = [];
+      expect(
+        killGroup(fakeChild(4242), 'SIGTERM', (sent) => answers.push(sent)),
+      ).toBeNull();
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('spawn powershell EMFILE'),
       );
-      expect(mocks.execFileCalls).toContainEqual({
-        file: TASKKILL,
-        args: ['/pid', '4242', '/T'],
-      });
+      expect(answers).toEqual([false]);
+      expect(mocks.execFileCalls).toEqual([]);
     });
 
     it('never sends Ctrl+C to a console the service shares with DevBar', async () => {
@@ -403,30 +394,7 @@ describe('src/process/spawn.ts — killGroup', () => {
       sharedConsole(true);
       const killGroup = await killGroupFor('win32');
       expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
-      expect(mocks.execFileCalls).toEqual([
-        { file: TASKKILL, args: ['/pid', '4242', '/T'] },
-      ]);
-    });
-
-    it('stays quiet when a soft stop is refused, the forced one follows', async () => {
-      sharedConsole(true);
-      const killGroup = await killGroupFor('win32');
-      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
-      killGroup(fakeChild(4242), 'SIGTERM');
-      mocks.lastCallback?.(
-        new Error('This process can only be terminated forcefully'),
-      );
-      expect(logged).not.toHaveBeenCalled();
-    });
-
-    it('forces the tree down at once when the soft stop cannot be launched', async () => {
-      sharedConsole(true);
-      mocks.throwOnFile = 'taskkill-soft';
-      const killGroup = await killGroupFor('win32');
-      expect(killGroup(fakeChild(4242), 'SIGTERM')).toBeNull();
-      expect(mocks.execFileCalls).toEqual([
-        { file: TASKKILL, args: ['/pid', '4242', '/T', '/F'] },
-      ]);
+      expect(mocks.execFileCalls).toEqual([]);
     });
 
     it('logs an async forced taskkill failure instead of losing it', async () => {

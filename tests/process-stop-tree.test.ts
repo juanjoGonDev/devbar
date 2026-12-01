@@ -218,11 +218,11 @@ describe('src/process/stop-tree.ts', () => {
     warn.mockRestore();
   });
 
-  it('fails at once when the soft stop cannot be sent', async () => {
-    mocks.softError = new Error('spawn taskkill EMFILE');
+  it('returns an error when the stop signal cannot be sent', async () => {
+    mocks.softError = new Error('signal setup EMFILE');
     await expect(stopTree(fakeChild(), fakeJob())).resolves.toEqual({
       ok: false,
-      error: 'No se pudo detener: spawn taskkill EMFILE',
+      error: 'No se pudo detener: signal setup EMFILE',
     });
   });
 });

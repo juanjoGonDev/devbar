@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -30,6 +30,64 @@ const MARKER = join(
   `devbar-ctrl-c-${String(process.pid)}`,
 ).replaceAll('\\', '/');
 const GRACEFUL = `"${process.execPath}" -e "process.on('SIGINT',()=>{require('fs').writeFileSync('${MARKER}','x');process.exit(0)});setInterval(()=>{},1e6)"`;
+const GRACEFUL_CHILD_PREFIX = join(
+  tmpdir(),
+  `devbar-graceful-child-${String(process.pid)}`,
+).replaceAll('\\', '/');
+const GRACEFUL_CHILD_SCRIPT = `${GRACEFUL_CHILD_PREFIX}.cjs`;
+const GRACEFUL_CHILD_READY = `${GRACEFUL_CHILD_PREFIX}.ready`;
+const GRACEFUL_CHILD_SIGNAL = `${GRACEFUL_CHILD_PREFIX}.signal`;
+const GRACEFUL_CHILD_CLOSED = `${GRACEFUL_CHILD_PREFIX}.closed`;
+const GRACEFUL_CHILD_SOURCE = [
+  "const fs = require('node:fs');",
+  "const { spawn } = require('node:child_process');",
+  "const child = spawn('ping', ['-n', '3600', '127.0.0.1'], { stdio: 'ignore', windowsHide: true });",
+  `process.on('SIGINT', () => { fs.writeFileSync('${GRACEFUL_CHILD_SIGNAL}', 'x'); setTimeout(() => { child.kill(); fs.writeFileSync('${GRACEFUL_CHILD_CLOSED}', 'x'); process.exit(0); }, 4000); });`,
+  `fs.writeFileSync('${GRACEFUL_CHILD_READY}', 'x');`,
+  'setInterval(() => {}, 1e6);',
+].join('\n');
+const SQLITE_PREFIX = join(
+  tmpdir(),
+  `devbar-sqlite-graceful-${String(process.pid)}`,
+);
+const SQLITE_SCRIPT = `${SQLITE_PREFIX}.cjs`;
+const SQLITE_DB = `${SQLITE_PREFIX}.db`;
+const SQLITE_READY = `${SQLITE_PREFIX}.ready`;
+const SQLITE_CLOSED = `${SQLITE_PREFIX}.closed`;
+const SQLITE_SOURCE = [
+  "const fs = require('node:fs');",
+  "const { DatabaseSync } = require('node:sqlite');",
+  `const db = new DatabaseSync(${JSON.stringify(SQLITE_DB)});`,
+  "db.exec('PRAGMA journal_mode=WAL');",
+  "db.exec('CREATE TABLE rows (payload TEXT NOT NULL)');",
+  "const insert = db.prepare('INSERT INTO rows (payload) VALUES (?)');",
+  "const payload = 'x'.repeat(2048);",
+  'let batches = 0;',
+  'const timer = setInterval(() => {',
+  "  db.exec('BEGIN');",
+  '  try {',
+  '    for (let i = 0; i < 200; i++) insert.run(payload);',
+  "    db.exec('COMMIT');",
+  '    batches++;',
+  '  } catch (error) {',
+  "    db.exec('ROLLBACK');",
+  '    throw error;',
+  '  }',
+  '}, 20);',
+  "process.on('SIGINT', () => {",
+  '  clearInterval(timer);',
+  '  db.close();',
+  `  fs.writeFileSync(${JSON.stringify(SQLITE_CLOSED)}, String(batches));`,
+  '  process.exit(0);',
+  '});',
+  `fs.writeFileSync(${JSON.stringify(SQLITE_READY)}, 'ready');`,
+  'setInterval(() => {}, 1e6);',
+].join('\n');
+const VOLTA_NODE_SHIM = join(
+  process.env.ProgramFiles || 'C:\\Program Files',
+  'Volta',
+  'node.exe',
+);
 
 const GROUP: Group = normalizeGroup({
   id: 'g1',
@@ -39,6 +97,23 @@ const GROUP: Group = normalizeGroup({
   commands: [
     { id: 'c1', name: 'Ping', command: COMMAND, env: [] },
     { id: 'c2', name: 'Graceful', command: GRACEFUL, env: [] },
+    {
+      id: 'c3',
+      name: 'Graceful with child',
+      command: `"${process.execPath}" "${GRACEFUL_CHILD_SCRIPT}"`,
+      env: [],
+    },
+    {
+      id: 'c4',
+      name: 'SQLite cleanup',
+      command: `node "${SQLITE_SCRIPT}"`,
+      env: [
+        {
+          key: 'PATH',
+          value: `${VOLTA_NODE_SHIM.slice(0, VOLTA_NODE_SHIM.lastIndexOf('\\'))};${process.env.PATH ?? ''}`,
+        },
+      ],
+    },
   ],
   actions: [],
   preScripts: [],
@@ -139,6 +214,16 @@ describe.skipIf(process.platform !== 'win32')(
 
     afterAll(() => {
       rmSync(MARKER, { force: true });
+      rmSync(GRACEFUL_CHILD_SCRIPT, { force: true });
+      rmSync(GRACEFUL_CHILD_READY, { force: true });
+      rmSync(GRACEFUL_CHILD_SIGNAL, { force: true });
+      rmSync(GRACEFUL_CHILD_CLOSED, { force: true });
+      rmSync(SQLITE_SCRIPT, { force: true });
+      rmSync(SQLITE_READY, { force: true });
+      rmSync(SQLITE_CLOSED, { force: true });
+      rmSync(SQLITE_DB, { force: true });
+      rmSync(`${SQLITE_DB}-wal`, { force: true });
+      rmSync(`${SQLITE_DB}-shm`, { force: true });
     });
 
     it('stops a service with a real Ctrl+C it can handle, inside the grace', async () => {
@@ -163,6 +248,92 @@ describe.skipIf(process.platform !== 'win32')(
         String(args[0]).includes('Ctrl+C did not reach'),
       );
       expect(missed).toEqual([]);
+    }, 30_000);
+
+    it('sends Ctrl+C to a Node service with a child before forcing its job', async () => {
+      for (const marker of [
+        GRACEFUL_CHILD_READY,
+        GRACEFUL_CHILD_SIGNAL,
+        GRACEFUL_CHILD_CLOSED,
+      ])
+        rmSync(marker, { force: true });
+      writeFileSync(GRACEFUL_CHILD_SCRIPT, GRACEFUL_CHILD_SOURCE, 'utf8');
+
+      const pm = new ProcessManager(store);
+      const id = makeCommandId('g1', 'c3');
+      pm.start(id);
+      const deadline = Date.now() + 10_000;
+      let root: number | undefined;
+      while (Date.now() < deadline) {
+        root = pm.getState(id).child?.pid;
+        if (
+          root !== undefined &&
+          existsSync(GRACEFUL_CHILD_READY) &&
+          tree(root).node !== null
+        )
+          break;
+        await sleep(250);
+      }
+      if (root === undefined || !existsSync(GRACEFUL_CHILD_READY))
+        throw new Error('the graceful-with-child service never came up');
+      leftover = tree(root).pids;
+
+      const startedAt = Date.now();
+      await pm.stop(id);
+
+      expect(existsSync(GRACEFUL_CHILD_SIGNAL), 'the SIGINT handler ran').toBe(
+        true,
+      );
+      expect(
+        existsSync(GRACEFUL_CHILD_CLOSED),
+        'the child was closed cleanly',
+      ).toBe(true);
+      expect(
+        Date.now() - startedAt,
+        'the graceful stop finished in its grace',
+      ).toBeLessThan(5_000);
+      expect(await gone(leftover)).toEqual([]);
+    }, 30_000);
+
+    it('lets a synchronous SQLite service close its WAL after Ctrl+C', async () => {
+      for (const file of [
+        SQLITE_SCRIPT,
+        SQLITE_READY,
+        SQLITE_CLOSED,
+        SQLITE_DB,
+        `${SQLITE_DB}-wal`,
+        `${SQLITE_DB}-shm`,
+      ])
+        rmSync(file, { force: true });
+      writeFileSync(SQLITE_SCRIPT, SQLITE_SOURCE, 'utf8');
+
+      const pm = new ProcessManager(store);
+      const id = makeCommandId('g1', 'c4');
+      pm.start(id);
+      const deadline = Date.now() + 10_000;
+      let root: number | undefined;
+      while (Date.now() < deadline) {
+        root = pm.getState(id).child?.pid;
+        if (root !== undefined && existsSync(SQLITE_READY)) break;
+        await sleep(250);
+      }
+      if (root === undefined || !existsSync(SQLITE_READY))
+        throw new Error('the SQLite service never came up');
+      leftover = tree(root).pids;
+      await sleep(500);
+
+      await pm.stop(id);
+
+      expect(
+        existsSync(SQLITE_CLOSED),
+        'the SIGINT handler closed SQLite',
+      ).toBe(true);
+      expect(Number(readFileSync(SQLITE_CLOSED, 'utf8'))).toBeGreaterThan(0);
+      expect(
+        existsSync(`${SQLITE_DB}-wal`),
+        'the WAL was checkpointed and removed',
+      ).toBe(false);
+      expect(await gone(leftover)).toEqual([]);
     }, 30_000);
 
     it('leaves no process of the tree behind after stop()', async () => {
