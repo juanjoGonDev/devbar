@@ -176,6 +176,26 @@ describe('renderer/config/mcp-clients.ts', () => {
         state: mcpState({ clients: [] }),
       });
       expect(document.querySelector(`[data-id="${REVOKED.id}"]`)).toBeNull();
+      expect(document.activeElement).toBe(el('mcp-clients-title'));
+    });
+
+    it('moves focus to another client’s «⋯» once one is forgotten', async () => {
+      win = await openWith([ALLOWED, REVOKED]);
+      choose(REVOKED.id, 'Olvidar');
+      await win.settle('forgetMcpClient', {
+        ok: true,
+        state: mcpState({ clients: [ALLOWED] }),
+      });
+      expect(document.activeElement).toBe(trigger(ALLOWED.id));
+    });
+
+    it('leaves focus alone when the forget fails', async () => {
+      win = await openWith([REVOKED]);
+      choose(REVOKED.id, 'Olvidar');
+      const before = document.activeElement;
+      await win.settle('forgetMcpClient', { ok: false, error: 'Ocupado.' });
+      expect(document.activeElement).toBe(before);
+      expect(el('toast').textContent).toBe('Ocupado.');
     });
 
     it('opens the permissions sheet from «Permisos»', async () => {

@@ -20,6 +20,8 @@ import { createDeviceMenu, type MenuEntry } from './remote-device-menu.js';
  */
 
 export interface McpClientListElements {
+  /** «Clientes»: where focus lands when no client's «⋯» can take it. */
+  title: HTMLHeadingElement;
   list: HTMLUListElement;
   empty: HTMLElement;
   revoked: HTMLDetailsElement;

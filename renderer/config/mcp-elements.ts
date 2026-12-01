@@ -48,6 +48,7 @@ export function mcpElements(): McpElements {
       hint: byId('mcp-connect-hint', HTMLSpanElement),
     },
     clients: {
+      title: byId('mcp-clients-title', HTMLHeadingElement),
       list: byId('mcp-clients', HTMLUListElement),
       empty: byId('mcp-clients-empty', HTMLParagraphElement),
       revoked: byId('mcp-revoked', HTMLDetailsElement),
