@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import electronBinary from 'electron';
 import { describe, expect, it } from 'vitest';
 
@@ -21,9 +22,10 @@ const PROTOCOL = path.join(
   'remote',
   'rc-protocol.ts',
 );
+const PROTOCOL_URL = pathToFileURL(PROTOCOL).href;
 
 const SCRIPT = `
-import * as rc from ${JSON.stringify(PROTOCOL)};
+import * as rc from ${JSON.stringify(PROTOCOL_URL)};
 const text = (bytes) => new TextDecoder().decode(bytes);
 const id = rc.generateIdentity();
 const identity = rc.identityFromSeed(id.seed);

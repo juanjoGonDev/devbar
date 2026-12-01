@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -274,7 +275,10 @@ describe('src/mcp/bridge.ts', () => {
 
   it('connects to a real socket, and rejects when nothing listens there', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devbar-mcp-'));
-    const socketPath = path.join(dir, 'devbar.sock');
+    const socketPath =
+      process.platform === 'win32'
+        ? `\\\\.\\pipe\\devbar-${randomUUID()}`
+        : path.join(dir, 'devbar.sock');
     const server = net.createServer((socket) => socket.end('hi\n'));
     await new Promise<void>((resolve) => server.listen(socketPath, resolve));
     try {
@@ -284,7 +288,11 @@ describe('src/mcp/bridge.ts', () => {
       expect(greeting()).toBe('hi\n');
 
       await expect(
-        connectSocket(path.join(dir, 'nobody.sock')),
+        connectSocket(
+          process.platform === 'win32'
+            ? `\\\\.\\pipe\\devbar-missing-${randomUUID()}`
+            : path.join(dir, 'nobody.sock'),
+        ),
       ).rejects.toThrow();
     } finally {
       await new Promise((resolve) => server.close(resolve));

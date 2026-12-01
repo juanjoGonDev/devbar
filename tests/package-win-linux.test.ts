@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   baseConfig,
@@ -464,7 +464,9 @@ describe('scripts/package-win-linux.ts', () => {
       );
       temporaryDirectories.push(directory);
       const moduleUrl = JSON.stringify(
-        path.join(repositoryRoot, 'scripts', 'package-win-linux.ts'),
+        pathToFileURL(
+          path.join(repositoryRoot, 'scripts', 'package-win-linux.ts'),
+        ).href,
       );
       const result = spawnSync(
         process.execPath,
