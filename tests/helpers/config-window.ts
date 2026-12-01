@@ -234,6 +234,7 @@ export function updateStatus(version: string | null): UpdateStatus {
     lastCheckAt: null,
     currentVersion: '0.0.0',
     phase: { state: 'idle' },
+    scheduledInstall: null,
   };
 }
 

@@ -210,6 +210,17 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
     expect(resultData(result)).toBe('puerto ocupado');
   });
 
+  it('says a command still stopping cannot start yet, never «arrancado»', async () => {
+    const h = await harness();
+    h.runtime.startProcess = () =>
+      Promise.resolve({ ok: false, error: 'Todavía se está deteniendo' });
+
+    const result = await call(h, 'start', { group: 'Back', command: 'Normal' });
+
+    expect(result.isError).toBe(true);
+    expect(resultData(result)).toBe('Todavía se está deteniendo');
+  });
+
   it('reports a start the command’s own confirmation cancelled', async () => {
     const h = await harness();
     h.runtime.startProcess = () =>

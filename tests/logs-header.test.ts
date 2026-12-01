@@ -29,6 +29,7 @@ function item(overrides: Partial<LogListItem> = {}): LogListItem {
     errorCount: 0,
     startedAt: null,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 5000,
     ...overrides,
   };
@@ -124,14 +125,37 @@ describe('renderer/logs/header.ts', () => {
       header.renderHeaderRunState();
       expect(elements.runBtn.hidden).toBe(false);
       expect(iconText(elements.runBtn)).toBe('[square]');
-      expect(elements.runBtn.title).toBe('Parar');
+      expect(elements.runBtn.title).toBe('Detener');
       expect(elements.runBtn.classList.contains('on')).toBe(true);
       expect(elements.restartBtn.hidden).toBe(false);
+    });
+
+    it('holds the control while a stop is under way', () => {
+      showing({ status: 'stopping', startedAt: Date.now() });
+      header.renderHeaderRunState();
+      expect(iconText(elements.runBtn)).toBe('[square]');
+      expect(elements.runBtn.title).toBe('Deteniendo…');
+      expect(elements.runBtn.disabled).toBe(true);
+      expect(elements.restartBtn.hidden).toBe(true);
+    });
+
+    it('lets a stop that gave up be asked for again', () => {
+      showing({
+        status: 'stopping',
+        lastError: 'child still alive after forced kill',
+      });
+      header.renderHeaderRunState();
+      expect(elements.runBtn.disabled).toBe(false);
+      expect(elements.runBtn.title).toBe('Forzar la detención');
+      expect(elements.runBtn.getAttribute('aria-label')).toBe(
+        'Forzar la detención',
+      );
     });
 
     it('offers to start a stopped one, and nothing to restart', () => {
       showing({ status: 'stopped' });
       header.renderHeaderRunState();
+      expect(elements.runBtn.disabled).toBe(false);
       expect(iconText(elements.runBtn)).toBe('[play]');
       expect(elements.runBtn.title).toBe('Iniciar');
       expect(elements.runBtn.classList.contains('on')).toBe(false);
@@ -218,6 +242,25 @@ describe('renderer/logs/header.ts', () => {
         'startProcess',
       ]);
       expect(dom.argsFor('startProcess')).toEqual([['api']]);
+    });
+
+    it('restarts a command whose stop gave up, as its shown control says', async () => {
+      showing({ status: 'stopping', lastError: 'queda algún proceso' });
+      header.renderHeaderRunState();
+      expect(elements.restartBtn.hidden).toBe(false);
+      elements.restartBtn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dom.calls.map((call) => call.name)).toEqual([
+        'stopProcess',
+        'startProcess',
+      ]);
+    });
+
+    it('does nothing while a stop is under way', async () => {
+      showing({ status: 'stopping' });
+      elements.restartBtn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dom.calls).toEqual([]);
     });
 
     it('does nothing once the command is no longer running', async () => {

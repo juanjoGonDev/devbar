@@ -388,6 +388,28 @@ describe('renderer/tray/group-row.ts', () => {
       expect(api.stopProcess).toHaveBeenCalledWith('g1:c1');
     });
 
+    it('holds a stopping one: «Deteniendo…», nothing to click', () => {
+      const el = expandedWith(withCommand({ status: 'stopping' }));
+      const toggle = q(el, '.stop-btn') as HTMLButtonElement;
+      expect(toggle.getAttribute('aria-label')).toBe('Deteniendo…');
+      expect(toggle.disabled).toBe(true);
+    });
+
+    it('lets a stop that gave up be asked for again', () => {
+      const el = expandedWith(
+        withCommand({
+          status: 'stopping',
+          lastError: 'child still alive after forced kill',
+        }),
+      );
+      const toggle = q(el, '.stop-btn') as HTMLButtonElement;
+      expect(toggle.getAttribute('aria-label')).toBe('Forzar la detención');
+      expect(toggle.title).toBe('Forzar la detención');
+      expect(toggle.disabled).toBe(false);
+      click(toggle);
+      expect(api.stopProcess).toHaveBeenCalledWith('g1:c1');
+    });
+
     it('opens that command’s logs', () => {
       const el = expandedWith(withCommand());
       click(q(el, '.cmd-sub-btn'));
@@ -480,6 +502,15 @@ describe('renderer/tray/group-row.ts', () => {
       const el = expandedWith(withAction());
       click(q(el, '.action-chip'));
       expect(api.runAction).toHaveBeenCalledWith('g1', 'a1');
+    });
+
+    it('shows a stopping run as such, and refuses a press', () => {
+      const el = expandedWith(withAction({ status: 'stopping' }));
+      const chip = q(el, '.action-chip') as HTMLButtonElement;
+      expect(chip.textContent).toBe('migrar · deteniéndose');
+      expect(chip.disabled).toBe(true);
+      click(chip);
+      expect(api.runAction).not.toHaveBeenCalled();
     });
 
     it('shows it as running and refuses a second press', () => {

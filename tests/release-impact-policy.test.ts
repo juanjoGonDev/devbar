@@ -134,6 +134,8 @@ describe('scripts/release-impact-policy.ts', () => {
       'renderer/index.ts',
       'assets/icon.icns',
       '.npmrc',
+      // pnpm's overrides and node-linker live here since pnpm 11.
+      'pnpm-workspace.yaml',
       'tsconfig.node.json',
       'tsconfig.renderer.json',
       'scripts/build.ts',
@@ -633,14 +635,21 @@ describe('scripts/release-impact-policy.ts', () => {
   });
 
   describe('command-line entrypoint', () => {
-    it('runs main() when the checkout is reached through a symlink', () => {
+    it('runs main() when the checkout is reached through a symlink', (context) => {
       // `import.meta.url` is realpath-resolved by Node while
       // `process.argv[1]` is not, so comparing them raw made the guard
       // FALSE here: the script exited 0 having written nothing, and the
       // release workflows read that empty stdout as the impact JSON.
       const directory = temporaryDirectory('devbar-release-symlink-');
       const checkout = join(directory, 'checkout');
-      symlinkSync(repositoryRoot, checkout, 'dir');
+      try {
+        symlinkSync(repositoryRoot, checkout, 'dir');
+      } catch (failure) {
+        const code = (failure as NodeJS.ErrnoException).code;
+        if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP')
+          context.skip();
+        throw failure;
+      }
       const pathsFile = join(directory, 'paths.bin');
       const packageFile = join(directory, 'package.json');
       writeFileSync(pathsFile, 'src/main.ts\0', 'utf8');

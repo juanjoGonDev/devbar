@@ -48,6 +48,7 @@ interface IpcHost {
   reportIssue: AppIpcDeps['reportIssue'];
   copyReport: AppIpcDeps['copyReport'];
   reportPreview: AppIpcDeps['reportPreview'];
+  reportGhAvailable: AppIpcDeps['reportGhAvailable'];
   platform: NodeJS.Platform;
   /** XDG_CURRENT_DESKTOP, which names the Linux settings tool to launch. */
   desktop: string;
@@ -156,6 +157,9 @@ export function registerAllIpc(ipc: IpcRegistrar, deps: RegisterAllDeps): void {
     reportIssue: host.reportIssue,
     copyReport: host.copyReport,
     reportPreview: host.reportPreview,
+    reportGhAvailable: host.reportGhAvailable,
+    isConfigWindowSender: (sender) =>
+      deps.logWindows.isConfigWindowSender(sender),
     openExternal: host.openExternal,
     openExternalAsync: host.openExternalAsync,
     openNotificationSettings: () =>

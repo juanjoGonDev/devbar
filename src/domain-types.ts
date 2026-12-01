@@ -314,6 +314,10 @@ export interface McpSettings {
   auditRetentionDays: number;
 }
 
+/** «Volver a iniciar lo que estaba en marcha»: how long it holds. */
+export type ResumeWindow =
+  'never' | '10m' | '30m' | '1h' | '4h' | '24h' | 'unlimited';
+
 export interface GlobalSettings {
   autostart: boolean;
   /** UI theme: follow the OS (auto) or force light/dark. */
@@ -334,6 +338,11 @@ export interface GlobalSettings {
    * Off, only «Buscar ahora» checks. Installing always waits for the user.
    */
   autoUpdate: boolean;
+  /**
+   * How long after a non-deliberate exit (an OS shutdown or logoff, a crash,
+   * a kill) DevBar brings back what was running when it opens again.
+   */
+  resumeWindow: ResumeWindow;
   /** The MCP server for AI assistants; changed only by `setMcpEnabled`. */
   mcp: McpSettings;
 }

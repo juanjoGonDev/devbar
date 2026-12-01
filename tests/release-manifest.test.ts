@@ -115,7 +115,7 @@ describe('scripts/release-manifest.ts', () => {
           '1.2.3',
         ),
       ).toEqual({
-        directory: path.join(path.sep, 'out', 'release'),
+        directory: path.resolve(path.join(path.sep, 'out', 'release')),
         version: '4.5.6',
       });
     });

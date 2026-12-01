@@ -17,9 +17,11 @@ import type { CustomIconsApi } from './ipc-contract/custom-icons-api.js';
 import type { RemoteApi } from './ipc-contract/remote-api.js';
 import type { WorkflowsApi } from './ipc-contract/workflows-api.js';
 import type { McpApi } from './ipc-contract/mcp-api.js';
+import type { LogListGroup } from './ipc-contract/logs-list.js';
 
 export type { UpdatePhase } from './update-phase-types.js';
 export type { UpdateStatus } from './ipc-contract/updates-api.js';
+export type { LogListGroup, LogListItem } from './ipc-contract/logs-list.js';
 export type {
   CustomIconAddResult,
   CustomIconUploadResult,
@@ -97,28 +99,6 @@ interface GroupLogsSnapshot {
   /** Per source, how far its count had got — the snapshot/stream boundary. */
   seqs: Record<string, number>;
 }
-export interface LogListItem {
-  id: string;
-  type: 'command' | 'action' | 'prescript' | 'pipeline';
-  name: string;
-  icon: string | null;
-  iconColor: string | null;
-  lineCount: number;
-  status: ProcessStatus;
-  warnCount: number;
-  errorCount: number;
-  startedAt: number | null;
-  lastFinishedAt: number | null;
-  /** What main actually retains for this item, frozen at start. */
-  logLimit: number;
-}
-export interface LogListGroup {
-  groupId: string;
-  groupName: string;
-  groupIcon: string;
-  groupIconColor: string | null;
-  items: LogListItem[];
-}
 /** One pickable icon: a Lucide name (what Group/Command/Action.icon store)
  *  and the search tags it is found by. */
 export interface IconBatteryItem {
@@ -154,6 +134,14 @@ export interface PrescriptConfirmContext {
   detail?: string;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Offers «Posponer…»: a second view picks when to install the update,
+   *  answered as `later` with that time. */
+  postpone?: boolean;
+  /** An update install: how many services, actions and workflow runs
+   *  «Volver a iniciar lo que esté en marcha» would bring back. */
+  resumeCounts?: { services: number; actions: number; workflows: number };
+  /** The names of those actions and workflows, for the same hint. */
+  resumeNames?: string[];
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;
@@ -373,7 +361,10 @@ export interface DevBarApi
   ): Promise<PrescriptConfirmContext | null>;
   resolvePrescriptConfirm(
     token: string,
-    decision: 'confirm' | 'cancel',
+    decision: 'confirm' | 'cancel' | 'later',
+    /** `at` with `later` (when to install, epoch ms); `resume` with an
+     *  update install (bring back what runs). */
+    extras?: { at?: number; resume?: boolean },
   ): Promise<SimpleResult>;
   quit(): Promise<SimpleResult>;
   /**
@@ -399,14 +390,28 @@ export interface DevBarApi
   /** Copies the bug report to the clipboard and opens GitHub's new-issue
    *  form; bodyIncluded says whether the body rides in the URL or the
    *  user has to paste it. */
-  reportIssue(): Promise<{
+  /** With gh, `body` is the text the user reviewed; main redacts it again
+   *  and fits it to GitHub's limit before publishing. */
+  reportIssue(options?: { viaGh?: boolean; body?: string }): Promise<{
     ok: boolean;
     bodyIncluded?: boolean;
+    /** `viaGh` worked: the issue exists (its page may have failed to
+     *  open: then `ok` is false and `url` names it). */
+    createdWithGh?: boolean;
+    url?: string;
+    /** `viaGh` failed: the pre-filled form opened instead. */
+    ghFailed?: boolean;
+    /** gh may have created the issue (it timed out, or gave no URL): the
+     *  issue list opened, to check, instead of a second form. */
+    ghUncertain?: boolean;
     /** True when the failure happened AFTER the copy: the report is on
      *  the clipboard and manual pasting remains an option. */
     copied?: boolean;
     error?: string;
   }>;
+  /** Whether gh is installed and logged in, so `reportIssue` may create
+   *  the issue directly with the user's account. */
+  reportGhAvailable(): Promise<boolean>;
   /** Same report to the clipboard, but nothing opens: for the user who
    *  prefers pasting it wherever they like. */
   copyReport(): Promise<{ ok: boolean; error?: string }>;
@@ -417,6 +422,8 @@ export interface DevBarApi
     text?: string;
     errors?: number;
     warnings?: number;
+    /** What gh would publish, for the review before it does. */
+    ghBody?: string;
     error?: string;
   }>;
   /**

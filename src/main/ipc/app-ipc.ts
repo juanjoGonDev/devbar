@@ -16,6 +16,7 @@ import type {
 import type { ImportPreview, UpdateStatus } from '../../ipc-contract.js';
 import type { ApplyUpdateResult } from '../assisted-update.js';
 import { applyConfigImport } from '../config-import.js';
+import { ghBodyError } from '../../gh-body.js';
 
 /**
  * App-level entry points: updates, configuration export/import, the icon
@@ -85,6 +86,9 @@ export interface AppIpcDeps {
     applyUpdate: () => Promise<ApplyUpdateResult>;
     copyInstallCommand: () => Promise<{ ok: boolean; error?: string }>;
     showDownloadedFile: () => { ok: boolean; error?: string };
+    canInstallStaged: () => boolean;
+    installStagedHeadless: (resume?: boolean) => Promise<ApplyUpdateResult>;
+    cancelScheduledInstall: () => void;
   };
   /** stopAll wiped every log buffer, so a stale run id must not linger. */
   /** An import replaces every workflow: no run may outlive its own. */
@@ -107,9 +111,32 @@ export interface AppIpcDeps {
   openExternalAsync: (url: string) => Promise<unknown>;
   /** Builds the GitHub issue report, copies it to the clipboard and
    *  answers the URL to open (host-provided; see src/report-issue.ts). */
-  reportIssue: () => Promise<{ url: string; bodyIncluded: boolean }>;
+  /** `body`, with gh: the text the user reviewed, redacted again and
+   *  fitted to GitHub's limit before it is published. */
+  reportIssue: (
+    viaGh: boolean,
+    body?: string,
+  ) => Promise<{
+    url: string;
+    bodyIncluded: boolean;
+    createdWithGh?: boolean;
+    ghFailed?: boolean;
+    /** gh may have created it: `url` is the issue list to check. */
+    ghUncertain?: boolean;
+    /** DevBar is quitting: no browser opens. */
+    quitting?: boolean;
+  }>;
+  reportGhAvailable: () => Promise<boolean>;
+  /** gh publishes only from the window whose dialog shows the review. */
+  isConfigWindowSender: (sender: unknown) => boolean;
   copyReport: () => Promise<{ ok: boolean; error?: string }>;
-  reportPreview: () => { text: string; errors: number; warnings: number };
+  reportPreview: () => {
+    text: string;
+    errors: number;
+    warnings: number;
+    /** What gh would publish: the report fitted to GitHub's limit. */
+    ghBody: string;
+  };
   setTimer?: (fn: () => void, ms: number) => unknown;
   newImportToken?: () => string;
 }
@@ -130,6 +157,18 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
     deps.updater.runUpdateCheck({ manual: true }),
   );
   ipc.handle('updates:apply', () => deps.updater.applyUpdate());
+  // «Instalar ahora» on a postponed install: the user picked the moment, so
+  // no modal asks again (as from a phone). The updater keeps the schedule's
+  // «Volver a iniciar…» choice and forgets the schedule once the swap starts.
+  ipc.handle('updates:installNow', () => {
+    if (!deps.updater.canInstallStaged())
+      return { ok: false, error: 'not_staged' };
+    return deps.updater.installStagedHeadless();
+  });
+  ipc.handle('updates:cancelSchedule', () => {
+    deps.updater.cancelScheduledInstall();
+    return { ok: true };
+  });
   // No arguments on purpose: the command and the file come from main's own
   // update state, never from the renderer.
   ipc.handle('updates:copyCommand', () => deps.updater.copyInstallCommand());
@@ -294,10 +333,31 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   );
   // One-click bug report: the host assembles the report (and copies it to
   // the clipboard); here we only route the browser and surface failures.
-  ipc.handle('app:reportIssue', async () => {
-    let report: { url: string; bodyIncluded: boolean };
+  // One gh publication at a time: a concurrent request (a second window, a
+  // double click) shares the one in flight instead of opening a duplicate.
+  let ghReport: Promise<unknown> | null = null;
+  ipc.handle('app:reportIssue', (event, options: unknown) => {
+    // gh only on an explicit request from the config window, whose dialog
+    // shows the text for review first; anything else is the browser flow.
+    const viaGh =
+      typeof options === 'object' &&
+      options !== null &&
+      (options as { viaGh?: unknown }).viaGh === true &&
+      deps.isConfigWindowSender(event.sender);
+    if (!viaGh) return sendReport(false);
+    // gh publishes only the body the user reviewed in the dialog.
+    const body = (options as { body?: unknown }).body;
+    const invalid = ghBodyError(body);
+    if (invalid !== null) return { ok: false, error: invalid };
+    ghReport ??= sendReport(true, String(body)).finally(() => {
+      ghReport = null;
+    });
+    return ghReport;
+  });
+  async function sendReport(viaGh: boolean, body?: string) {
+    let report: Awaited<ReturnType<AppIpcDeps['reportIssue']>>;
     try {
-      report = await deps.reportIssue();
+      report = await deps.reportIssue(viaGh, body);
     } catch (err) {
       return { ok: false, error: errorMessage(err) };
     }
@@ -305,13 +365,38 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       // Awaited on purpose: the synchronous void-launch could not reject
       // inside a try, so a browser that never opened still answered
       // { ok: true }.
-      await deps.openExternalAsync(report.url);
-      return { ok: true, bodyIncluded: report.bodyIncluded };
+      if (!report.quitting) await deps.openExternalAsync(report.url);
+      return {
+        ok: true,
+        bodyIncluded: report.bodyIncluded,
+        ...(report.createdWithGh ? { createdWithGh: true } : {}),
+        ...(report.ghFailed ? { ghFailed: true } : {}),
+        ...(report.ghUncertain ? { ghUncertain: true } : {}),
+      };
     } catch (err) {
       // The report IS on the clipboard already (reportIssue copies before
       // launching): say so, or the renderer would claim total failure and
       // the user would never think of pasting what they have.
-      return { ok: false, copied: true, error: errorMessage(err) };
+      // An issue gh already created stays created: say where it is, so the
+      // dialog neither claims a failure nor publishes it again.
+      return {
+        ok: false,
+        copied: true,
+        ...(report.createdWithGh
+          ? { createdWithGh: true, url: report.url }
+          : {}),
+        ...(report.ghUncertain ? { ghUncertain: true } : {}),
+        error: errorMessage(err),
+      };
+    }
+  }
+  // Whether the dialog may offer creating the issue with gh. A probe that
+  // throws means no: the browser flow is always there.
+  ipc.handle('app:reportGhAvailable', async () => {
+    try {
+      return await deps.reportGhAvailable();
+    } catch {
+      return false;
     }
   });
   // Copy-only report: the same clipboard content, nothing opens.

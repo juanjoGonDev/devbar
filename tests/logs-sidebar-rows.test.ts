@@ -33,6 +33,7 @@ function item(overrides: Partial<LogListItem> = {}): LogListItem {
     errorCount: 0,
     startedAt: null,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 5000,
     ...overrides,
   };
@@ -122,6 +123,23 @@ describe('renderer/logs/sidebar-rows.ts', () => {
       expect(dot(item({ status: 'stopped', errorCount: 3 }))).toBe('dot');
     });
 
+    it('shows a stop under way as a disabled «Deteniendo…», and one that gave up as a stop to retry', () => {
+      const run = (shown: LogListItem): HTMLButtonElement =>
+        buildRow(shown).getElementsByClassName('s-run')[0] as HTMLButtonElement;
+      const stopping = run(item({ status: 'stopping' }));
+      expect(stopping.disabled).toBe(true);
+      expect(stopping.title).toBe('Deteniendo…');
+      expect(stopping.getAttribute('aria-label')).toBe('Deteniendo…');
+      expect(stopping.dataset.icon).toBe('square');
+      const stuck = run(item({ status: 'stopping', lastError: 'queda algo' }));
+      expect(stuck.disabled).toBe(false);
+      expect(stuck.title).toBe('Forzar la detención');
+      expect(stuck.getAttribute('aria-label')).toBe('Forzar la detención');
+      expect(stuck.dataset.icon).toBe('square');
+      expect(run(item({ status: 'running' })).disabled).toBe(false);
+      expect(run(item({ status: 'stopped' })).title).toBe('Arrancar');
+    });
+
     it('dims a stopped service', () => {
       expect(buildRow(item({ status: 'stopped' })).classList).toContain(
         'stopped',
@@ -161,7 +179,7 @@ describe('renderer/logs/sidebar-rows.ts', () => {
       );
       const run = running.getElementsByClassName('s-run')[0] as HTMLElement;
       expect(iconText(run)).toBe('[square]');
-      expect(run.title).toBe('Parar');
+      expect(run.title).toBe('Detener');
       expect(run.classList.contains('on')).toBe(true);
 
       const stopped = buildRow(item({ status: 'stopped' }));

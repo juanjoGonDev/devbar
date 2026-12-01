@@ -494,51 +494,59 @@ describe('scripts/register-launcher.ts', () => {
       expect(fs.existsSync(fixture.desktopFile)).toBe(false);
     });
 
-    it('writes the .desktop entry and refreshes the menu database', () => {
-      const fixture = makeInstall('linux');
-      const recorder = recordingReporter();
-      const spawner = recordingSpawn();
-      registerLauncher(optionsFor('linux', fixture, recorder, spawner));
+    it.skipIf(process.platform !== 'linux')(
+      'writes the .desktop entry and refreshes the menu database',
+      () => {
+        const fixture = makeInstall('linux');
+        const recorder = recordingReporter();
+        const spawner = recordingSpawn();
+        registerLauncher(optionsFor('linux', fixture, recorder, spawner));
 
-      const icon = path.join(fixture.install, 'resources', 'icon.png');
-      expect(fs.readFileSync(icon, 'utf8')).toBe('png-256');
-      expect(fs.readFileSync(fixture.desktopFile, 'utf8').split('\n')).toEqual([
-        '[Desktop Entry]',
-        'Type=Application',
-        'Name=DevBar',
-        'Comment=Menu bar launcher for local development services',
-        `Exec=${fixture.appPath}`,
-        `Icon=${icon}`,
-        'Terminal=false',
-        'Categories=Development;Utility;',
-        '',
-      ]);
-      expect(spawner.calls).toEqual([
-        {
-          command: 'update-desktop-database',
-          args: [path.dirname(fixture.desktopFile)],
-        },
-      ]);
-      expect(recorder.messages).toEqual([
-        '→ Registering in the app menu…',
-        `✓ App menu entry: ${fixture.desktopFile}`,
-      ]);
-    });
+        const icon = path.join(fixture.install, 'resources', 'icon.png');
+        expect(fs.readFileSync(icon, 'utf8')).toBe('png-256');
+        expect(
+          fs.readFileSync(fixture.desktopFile, 'utf8').split('\n'),
+        ).toEqual([
+          '[Desktop Entry]',
+          'Type=Application',
+          'Name=DevBar',
+          'Comment=Menu bar launcher for local development services',
+          `Exec=${fixture.appPath}`,
+          `Icon=${icon}`,
+          'Terminal=false',
+          'Categories=Development;Utility;',
+          '',
+        ]);
+        expect(spawner.calls).toEqual([
+          {
+            command: 'update-desktop-database',
+            args: [path.dirname(fixture.desktopFile)],
+          },
+        ]);
+        expect(recorder.messages).toEqual([
+          '→ Registering in the app menu…',
+          `✓ App menu entry: ${fixture.desktopFile}`,
+        ]);
+      },
+    );
 
-    it('registers without an icon when neither install nor repo has one', () => {
-      const fixture = makeInstall('linux', false);
-      const recorder = recordingReporter();
-      const spawner = recordingSpawn();
-      registerLauncher(optionsFor('linux', fixture, recorder, spawner));
-      const content = fs.readFileSync(fixture.desktopFile, 'utf8');
-      expect(content).not.toContain('Icon=');
-      expect(content).toContain(`Exec=${fixture.appPath}`);
-      expect(recorder.messages).toEqual([
-        '→ Registering in the app menu…',
-        '! no icon available — the launcher entry will have none',
-        `✓ App menu entry: ${fixture.desktopFile}`,
-      ]);
-    });
+    it.skipIf(process.platform !== 'linux')(
+      'registers without an icon when neither install nor repo has one',
+      () => {
+        const fixture = makeInstall('linux', false);
+        const recorder = recordingReporter();
+        const spawner = recordingSpawn();
+        registerLauncher(optionsFor('linux', fixture, recorder, spawner));
+        const content = fs.readFileSync(fixture.desktopFile, 'utf8');
+        expect(content).not.toContain('Icon=');
+        expect(content).toContain(`Exec=${fixture.appPath}`);
+        expect(recorder.messages).toEqual([
+          '→ Registering in the app menu…',
+          '! no icon available — the launcher entry will have none',
+          `✓ App menu entry: ${fixture.desktopFile}`,
+        ]);
+      },
+    );
 
     it('warns but still registers when the icon cannot be installed', () => {
       const fixture = makeInstall('linux');

@@ -57,17 +57,21 @@ function state(
   groupId: string,
   options: {
     branch?: string | null;
-    commands?: Array<[string, ProcessStatus]>;
+    /** A third element: the error its stop gave up with. */
+    commands?: Array<[string, ProcessStatus, string?]>;
     actions?: Array<[string, ProcessStatus]>;
   } = {},
 ): GroupState {
   return {
     groupId,
     currentBranch: options.branch ?? null,
-    commands: (options.commands ?? []).map(([commandId, status]) => ({
-      commandId,
-      status,
-    })),
+    commands: (options.commands ?? []).map(
+      ([commandId, status, lastError]) => ({
+        commandId,
+        status,
+        lastError: lastError ?? null,
+      }),
+    ),
     actions: (options.actions ?? []).map(([actionId, status]) => ({
       actionId,
       status,
@@ -140,6 +144,28 @@ describe('renderer/config/group-header.ts', () => {
       ]);
       expect(pill().textContent).toBe('3 en marcha');
       expect(pill().classList.contains('is-running')).toBe(true);
+    });
+
+    it('reads «Deteniendo…» while what ran is on its way out', async () => {
+      const w = await open({ commands: [command('web')] });
+      await w.settle('getGroupStates', [
+        state('group-api', { commands: [['cmd-web', 'stopping']] }),
+      ]);
+      expect(pill().textContent).toBe('Deteniendo…');
+      expect(pill().classList.contains('is-running')).toBe(false);
+      expect(pill().classList.contains('is-stopping')).toBe(true);
+    });
+
+    it('reads «No se pudo detener» once a stop gave up', async () => {
+      const w = await open({ commands: [command('web')] });
+      await w.settle('getGroupStates', [
+        state('group-api', {
+          commands: [['cmd-web', 'stopping', 'queda algún proceso']],
+        }),
+      ]);
+      expect(pill().textContent).toBe('No se pudo detener');
+      expect(pill().classList.contains('is-stuck')).toBe(true);
+      expect(pill().classList.contains('is-running')).toBe(false);
     });
 
     it('follows live updates even while the pane has unsaved edits', async () => {

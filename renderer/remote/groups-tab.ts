@@ -13,6 +13,7 @@ import { countdown, mmss, plural, uptime } from './format.js';
 import { glyph } from './glyphs.js';
 import { button, el } from './view.js';
 import { spinPhase } from '../spin-phase.js';
+import { stuckStopping } from '../log-status.js';
 
 /**
  * «Grupos»: the computer, the error and warning totals, the banners (a
@@ -119,6 +120,7 @@ export function createGroupsTab(
       paint();
       ticks.push(paint);
     } else if (command.status === 'starting') sub.textContent = 'Arrancando…';
+    else if (stuckStopping(command)) sub.textContent = 'No se pudo detener';
     else if (command.status === 'stopping') sub.textContent = 'Deteniendo…';
     else if (command.status === 'error')
       sub.textContent = 'Error · mira los logs';
@@ -132,19 +134,27 @@ export function createGroupsTab(
       ctx.openLogs(command.processId),
     );
     logs.append(glyph('logs'));
+    // Still on its way out: a stop glyph nobody can press yet — unless the
+    // stop gave up, when it may be asked for again.
+    const retry = stuckStopping(command);
+    const stopping = command.status === 'stopping' && !retry;
     const toggle = button(
-      `square-button ${up ? 'is-danger' : 'is-go'}`,
-      `${up ? 'Detener' : 'Iniciar'} ${command.name}`,
+      `square-button ${up || stopping || retry ? 'is-danger' : 'is-go'}`,
+      stopping
+        ? `${command.name} se está deteniendo`
+        : retry
+          ? `Forzar la detención de ${command.name}`
+          : `${up ? 'Detener' : 'Iniciar'} ${command.name}`,
       () =>
         void send(
           command.processId,
-          up ? 'process.stop' : 'process.start',
+          up || retry ? 'process.stop' : 'process.start',
           { processId: command.processId },
-          up ? undefined : PENDING,
+          up || retry ? undefined : PENDING,
         ),
     );
-    toggle.append(glyph(up ? 'stop' : 'play', 16));
-    toggle.disabled = busy.has(command.processId);
+    toggle.append(glyph(up || stopping || retry ? 'stop' : 'play', 16));
+    toggle.disabled = stopping || busy.has(command.processId);
     row.append(dot, textBox);
     if (port) row.append(portPill(command, port));
     row.append(logs, toggle);
@@ -190,6 +200,8 @@ export function createGroupsTab(
 
   function actionChip(group: RemoteGroupView, action: RemoteActionView) {
     const running = action.status === 'running';
+    // Its run is still on its way out: nothing to run yet.
+    const stopping = action.status === 'stopping';
     const chip = button(
       'chip-button',
       `Ejecutar ${action.name}`,
@@ -203,9 +215,17 @@ export function createGroupsTab(
     );
     chip.append(
       running ? spinPhase(el('span', 'spinner is-small')) : glyph('play', 12),
-      el('span', '', running ? `${action.name} · en curso` : action.name),
+      el(
+        'span',
+        '',
+        running
+          ? `${action.name} · en curso`
+          : stopping
+            ? `${action.name} · deteniéndose`
+            : action.name,
+      ),
     );
-    chip.disabled = running || busy.has(action.processId);
+    chip.disabled = running || stopping || busy.has(action.processId);
     return chip;
   }
 
@@ -339,8 +359,15 @@ export function createGroupsTab(
     )
       return;
     void ctx.run('stopAll').then((answer) => {
-      const stopped = answer?.body.stopped;
-      if (answer?.status === 200 && typeof stopped === 'number')
+      const { stopped, failed } = answer?.body ?? {};
+      if (answer?.status !== 200 || typeof stopped !== 'number') return;
+      // Some would not stop: how many did, of all, as an error.
+      if (typeof failed === 'number' && failed > 0)
+        ctx.toast(
+          `${String(stopped)} de ${plural(stopped + failed, 'servicio detenido', 'servicios detenidos')}`,
+          'error',
+        );
+      else
         ctx.toast(
           `${plural(stopped, 'servicio detenido', 'servicios detenidos')}`,
         );

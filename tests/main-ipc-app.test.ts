@@ -18,7 +18,13 @@ const payload = {
   globalSettings: {},
 } as unknown as ImportPayload;
 
-function harness(overrides: Partial<AppIpcDeps> = {}) {
+/** The config window's webContents: the only sender gh publishes for. */
+const CONFIG = { id: 'config' };
+
+function harness(
+  overrides: Partial<AppIpcDeps> = {},
+  { installable = true }: { installable?: boolean } = {},
+) {
   const calls: string[] = [];
   const written: { path: string; contents: string }[] = [];
   const timers: (() => void)[] = [];
@@ -78,6 +84,7 @@ function harness(overrides: Partial<AppIpcDeps> = {}) {
         available: null,
         staged: null,
         lastCheckAt: null,
+        scheduledInstall: null,
         currentVersion: '1.2.0',
         phase: { state: 'idle' },
       }),
@@ -97,6 +104,12 @@ function harness(overrides: Partial<AppIpcDeps> = {}) {
         calls.push('showDownload');
         return { ok: false, error: 'no_file' };
       },
+      canInstallStaged: () => installable,
+      installStagedHeadless: (resume) => {
+        calls.push(`installHeadless:${String(resume)}`);
+        return Promise.resolve({ ok: true, quitting: true });
+      },
+      cancelScheduledInstall: () => calls.push('cancelSchedule'),
     },
     workflowRunner: { cancelAll: () => calls.push('cancelWorkflows') },
     expandTilde: (value) => value.replace('~', '/home/me'),
@@ -124,7 +137,14 @@ function harness(overrides: Partial<AppIpcDeps> = {}) {
       calls.push('copyReport');
       return Promise.resolve({ ok: true });
     },
-    reportPreview: () => ({ text: 'REPORT', errors: 2, warnings: 1 }),
+    reportPreview: () => ({
+      text: 'REPORT',
+      errors: 2,
+      warnings: 1,
+      ghBody: 'REPORT',
+    }),
+    reportGhAvailable: () => Promise.resolve(true),
+    isConfigWindowSender: (sender) => sender === CONFIG,
     setTimer: (fn) => timers.push(fn),
     newImportToken: () => 'tok',
     ...overrides,
@@ -168,6 +188,8 @@ describe('src/main/ipc/app-ipc.ts', () => {
         'updates:status',
         'updates:check',
         'updates:apply',
+        'updates:installNow',
+        'updates:cancelSchedule',
         'updates:copyCommand',
         'updates:showDownload',
         'updates:changelog',
@@ -182,6 +204,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         'app:version',
         'app:openNotificationSettings',
         'app:reportIssue',
+        'app:reportGhAvailable',
         'app:copyReport',
         'app:reportPreview',
         'app:openExternal',
@@ -217,6 +240,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         text: 'REPORT',
         errors: 2,
         warnings: 1,
+        ghBody: 'REPORT',
       });
       expect(h.calls).not.toContain('copyReport');
     });
@@ -242,6 +266,210 @@ describe('src/main/ipc/app-ipc.ts', () => {
       // browser stays closed rather than opening an issue with no report.
       expect(res).toEqual({ ok: false, error: 'clipboard busy' });
       expect(h.calls.some((call) => call.startsWith('external:'))).toBe(false);
+    });
+
+    it('creates the issue with gh only when the dialog announced it', async () => {
+      const asked: boolean[] = [];
+      const h = harness({
+        reportIssue: (viaGh) => {
+          asked.push(viaGh);
+          return Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: viaGh,
+          });
+        },
+      });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
+      ).toEqual({
+        ok: true,
+        bodyIncluded: true,
+        createdWithGh: true,
+      });
+      expect(h.calls).toContain('external:https://github.test/issues/7');
+      // Anything but an explicit `viaGh: true` is the URL flow.
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', { viaGh: 'yes' });
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue');
+      // …and so is gh asked for by any window but the config one, whose
+      // dialog is the only one that shows the text for review.
+      await h.ipc.invoke('app:reportIssue', { viaGh: true, body: 'B' });
+      expect(asked).toEqual([true, false, false, false]);
+    });
+
+    it('publishes with gh exactly the body the user reviewed, and nothing else', async () => {
+      const bodies: (string | undefined)[] = [];
+      const h = harness({
+        reportIssue: (_viaGh, body) => {
+          bodies.push(body);
+          return Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: true,
+          });
+        },
+      });
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'Edited',
+      });
+      expect(bodies).toEqual(['Edited']);
+      for (const body of [undefined, '', '   ', 42])
+        expect(
+          await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+            viaGh: true,
+            body,
+          }),
+        ).toEqual({ ok: false, error: 'El texto está vacío' });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'x'.repeat(70_000),
+        }),
+      ).toEqual({ ok: false, error: 'El texto supera el límite de GitHub' });
+      expect(bodies).toEqual(['Edited']);
+    });
+
+    it('still says gh created the issue when its page fails to open', async () => {
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: true,
+          }),
+        openExternalAsync: () => Promise.reject(new Error('no browser')),
+      });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
+      ).toEqual({
+        ok: false,
+        copied: true,
+        createdWithGh: true,
+        url: 'https://github.test/issues/7',
+        error: 'no browser',
+      });
+    });
+
+    it('opens no browser for a gh run DevBar ended by quitting', async () => {
+      const opened: string[] = [];
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues',
+            bodyIncluded: true,
+            ghUncertain: true,
+            quitting: true,
+          }),
+        openExternalAsync: (url: string) => {
+          opened.push(url);
+          return Promise.resolve();
+        },
+      });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
+      ).toEqual({ ok: true, bodyIncluded: true, ghUncertain: true });
+      expect(opened).toEqual([]);
+    });
+
+    it('runs one gh publication for concurrent requests', async () => {
+      let finish = (): void => undefined;
+      let runs = 0;
+      const h = harness({
+        reportIssue: () => {
+          runs += 1;
+          return new Promise((resolve) => {
+            finish = () =>
+              resolve({
+                url: 'https://github.test/issues/7',
+                bodyIncluded: true,
+                createdWithGh: true,
+              });
+          });
+        },
+      });
+      const first = h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+      });
+      const second = h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+      });
+      finish();
+      const expected = { ok: true, bodyIncluded: true, createdWithGh: true };
+      await expect(first).resolves.toEqual(expected);
+      await expect(second).resolves.toEqual(expected);
+      expect(runs).toBe(1);
+      expect(
+        h.calls.filter((c) => c === 'external:https://github.test/issues/7'),
+      ).toHaveLength(1);
+      // Once settled, a new report runs again.
+      void h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+      });
+      expect(runs).toBe(2);
+    });
+
+    it('says when gh may have created the issue, opening the issue list', async () => {
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues',
+            bodyIncluded: true,
+            ghUncertain: true,
+          }),
+      });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
+      ).toEqual({
+        ok: true,
+        bodyIncluded: true,
+        ghUncertain: true,
+      });
+      expect(h.calls).toContain('external:https://github.test/issues');
+    });
+
+    it('says when gh failed and the URL flow took over', async () => {
+      const h = harness({
+        reportIssue: () =>
+          Promise.resolve({
+            url: 'https://github.test/issues/new?title=x',
+            bodyIncluded: true,
+            ghFailed: true,
+          }),
+      });
+      expect(
+        await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+          viaGh: true,
+          body: 'B',
+        }),
+      ).toEqual({
+        ok: true,
+        bodyIncluded: true,
+        ghFailed: true,
+      });
+    });
+
+    it('answers whether gh can create the issue', async () => {
+      expect(await harness().ipc.invoke('app:reportGhAvailable')).toBe(true);
+      const broken = harness({
+        reportGhAvailable: () => Promise.reject(new Error('boom')),
+      });
+      expect(await broken.ipc.invoke('app:reportGhAvailable')).toBe(false);
     });
 
     it('reports failure when the browser refuses to open', async () => {
@@ -277,6 +505,31 @@ describe('src/main/ipc/app-ipc.ts', () => {
         error: 'no_file',
       });
       expect(h.calls).toEqual(['copyCommand', 'showDownload']);
+    });
+
+    it('installs a postponed update now, with no modal', async () => {
+      const h = harness();
+      await expect(h.ipc.invoke('updates:installNow')).resolves.toEqual({
+        ok: true,
+        quitting: true,
+      });
+      // The updater supplies the schedule's resume choice and forgets it.
+      expect(h.calls).toEqual(['installHeadless:undefined']);
+    });
+
+    it('installs nothing when no staged copy can be swapped in', () => {
+      const h = harness({}, { installable: false });
+      expect(h.ipc.invoke('updates:installNow')).toEqual({
+        ok: false,
+        error: 'not_staged',
+      });
+      expect(h.calls).toEqual([]);
+    });
+
+    it('cancels a postponed install', () => {
+      const h = harness();
+      expect(h.ipc.invoke('updates:cancelSchedule')).toEqual({ ok: true });
+      expect(h.calls).toEqual(['cancelSchedule']);
     });
 
     it('serves the last five releases with the repo link', async () => {

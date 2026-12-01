@@ -9,6 +9,8 @@ export interface UpdateStatus {
   lastCheckAt: string | null;
   currentVersion: string;
   phase: UpdatePhase;
+  /** «Posponer…»: the version and the ISO instant it installs. */
+  scheduledInstall: { version: string; at: string; resume: boolean } | null;
 }
 
 /** The self-update calls of the window API (part of `DevBarApi`). */
@@ -16,6 +18,10 @@ export interface UpdatesApi {
   getUpdateStatus(): Promise<UpdateStatus>;
   checkForUpdates(): Promise<UpdateStatus>;
   applyUpdate(): Promise<Record<string, unknown>>;
+  /** Installs the staged update right away, forgetting its scheduled time. */
+  installUpdateNow(): Promise<Record<string, unknown>>;
+  /** Forgets «Posponer…»; the update waits to be installed. */
+  cancelScheduledInstall(): Promise<SimpleResult>;
   onUpdateStatus(callback: (payload: UpdateStatus) => void): () => void;
   /** Live phase pushes, download progress included. */
   onUpdatePhase(callback: (phase: UpdatePhase) => void): () => void;

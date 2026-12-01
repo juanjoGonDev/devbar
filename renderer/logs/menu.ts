@@ -6,7 +6,7 @@
  *
  * The entries are built when the menu opens, so «Copiar» can say whether it
  * copies the selection or everything the filter leaves — and so a narrow
- * toolbar, which stops drawing Reiniciar, Parar and Silenciados, finds them
+ * toolbar, which stops drawing Reiniciar, Detener and Silenciados, finds them
  * here instead.
  */
 import {
@@ -47,15 +47,14 @@ function foldedEntries(): MenuEntry[] {
       icon: 'rotate-cw',
       run: () => restartBtn.click(),
     });
-  if (folded(runBtn)) {
-    // The name, not the title: the tooltip layer moves every title away.
-    const label = runBtn.getAttribute('aria-label') ?? 'Iniciar';
+  // Not while it is disabled (a stop under way): nothing to press there.
+  if (folded(runBtn) && !runBtn.disabled)
     entries.push({
-      label,
-      icon: label === 'Parar' ? 'square' : 'play',
+      // The name, not the title: the tooltip layer moves every title away.
+      label: runBtn.getAttribute('aria-label') ?? 'Iniciar',
+      icon: runBtn.dataset.glyph === 'square' ? 'square' : 'play',
       run: () => runBtn.click(),
     });
-  }
   if (folded(silenceToggleBtn)) {
     const count = silenceToggleCountEl.textContent;
     entries.push({

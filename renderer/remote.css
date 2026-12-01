@@ -1547,3 +1547,8 @@ button.port-pill.is-muted {
   font-size: 15px;
   text-align: center;
 }
+
+.toast.is-error {
+  /* White on it reads at 6:1, in either theme: the toast is always dark. */
+  background: #c4000f;
+}

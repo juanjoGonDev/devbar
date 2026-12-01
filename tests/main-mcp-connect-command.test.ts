@@ -81,4 +81,16 @@ describe('src/main/mcp/connect-command.ts', () => {
       'set ELECTRON_RUN_AS_NODE=1 && "C:\\Program Files\\DevBar\\DevBar.exe" "C:\\Program Files\\DevBar\\resources\\app.asar\\cli.js" --home "C:\\Users\\ana\\AppData\\Roaming\\DevBar\\mcp"',
     );
   });
+
+  it('asks an assistant to connect itself with the exact command, args and env', () => {
+    const prompt = connectCommands(MAC).aiPrompt;
+
+    expect(prompt).toContain('- nombre: devbar');
+    expect(prompt).toContain(`- comando: ${JSON.stringify(MAC.execPath)}`);
+    expect(prompt).toContain(
+      `- argumentos: ${JSON.stringify([MAC.cliPath, '--home', MAC.home])}`,
+    );
+    expect(prompt).toContain('ELECTRON_RUN_AS_NODE=1');
+    expect(prompt).toContain('DevBar › Ajustes › MCP');
+  });
 });

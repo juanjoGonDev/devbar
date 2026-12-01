@@ -14,3 +14,4 @@ src/icon-battery.ts
 
 # Agent worktrees: full checkouts of this repo, formatted in their own right.
 .claude/
+.codex-worktrees/

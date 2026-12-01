@@ -28,9 +28,12 @@ function prettyJson(raw: string): string {
   }
 }
 
+/** A client to connect, or `ai`: let the assistant connect itself. */
+export type ConnectKind = McpClientKind | 'ai';
+
 export function connectSnippet(
   commands: McpConnectCommands,
-  kind: McpClientKind,
+  kind: ConnectKind,
 ): ConnectSnippet {
   switch (kind) {
     case 'claude-code':
@@ -62,6 +65,11 @@ export function connectSnippet(
       return {
         code: commands.generic,
         hint: 'Para cualquier cliente MCP por stdio.',
+      };
+    case 'ai':
+      return {
+        code: commands.aiPrompt,
+        hint: 'Pégalo en el chat de tu asistente y él mismo se configura. Su primer uso aparece abajo para darle permisos.',
       };
   }
 }

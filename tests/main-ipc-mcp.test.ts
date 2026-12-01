@@ -13,6 +13,7 @@ const STATE: McpState = {
     opencodeJson: '',
     codexToml: '',
     generic: '',
+    aiPrompt: '',
   },
   listening: true,
   error: null,

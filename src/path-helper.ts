@@ -40,6 +40,23 @@ function winStandardPathDirs(): string[] {
   ];
 }
 
+/**
+ * A Windows tool by its absolute System32 path: never resolved through
+ * PATH or the working directory, where a planted `taskkill.exe` could run
+ * in its place.
+ */
+export function windowsTool(
+  name: 'taskkill.exe' | 'powershell.exe' | 'netstat.exe',
+): string {
+  const systemRoot = (process.env.SystemRoot || 'C:\\Windows').replace(
+    /[/\\]+$/u,
+    '',
+  );
+  return name === 'powershell.exe'
+    ? path.win32.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', name)
+    : path.win32.join(systemRoot, 'System32', name);
+}
+
 function standardPathDirs(): readonly string[] {
   return isWin ? winStandardPathDirs() : POSIX_STANDARD_PATH_DIRS;
 }

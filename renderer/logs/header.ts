@@ -6,7 +6,7 @@
  * `renderHeaderRunState` runs once a second for the ticking uptime, so every
  * write here is guarded against rewriting the same string.
  */
-import { canRun, isRunning, runtimeOf } from '../log-status.js';
+import { canRun, isRunning, runtimeOf, stuckStopping } from '../log-status.js';
 import { icon } from '../icon.js';
 import { dropPendingQueue } from './status.js';
 import { renderLevelChips, resetBuffer } from './pane.js';
@@ -26,7 +26,7 @@ import { currentItem, itemById, view } from './view.js';
 import type { LogListItem } from '../../src/ipc-contract.js';
 
 async function toggleRun(item: LogListItem): Promise<void> {
-  if (isRunning(item)) {
+  if (isRunning(item) || stuckStopping(item)) {
     await window.api.stopProcess(item.id);
     return;
   }
@@ -81,15 +81,24 @@ function renderRunControls(item: LogListItem | null): void {
   }
   renderPortPill(item);
   const runnable = canRun(item);
-  const running = isRunning(item);
+  // A stop that gave up may be asked for again; one under way may not.
+  const running = isRunning(item) || (!!item && stuckStopping(item));
+  const stopping = item?.status === 'stopping' && !running;
   runBtn.hidden = !runnable;
+  runBtn.disabled = stopping;
   if (runnable) {
-    const glyph = running ? 'square' : 'play';
+    const glyph = running || stopping ? 'square' : 'play';
     if (runBtn.dataset.glyph !== glyph) {
       runBtn.dataset.glyph = glyph;
       runBtn.replaceChildren(icon(glyph));
     }
-    runBtn.title = running ? 'Parar' : 'Iniciar';
+    runBtn.title = stopping
+      ? 'Deteniendo…'
+      : item && stuckStopping(item)
+        ? 'Forzar la detención'
+        : running
+          ? 'Detener'
+          : 'Iniciar';
     runBtn.setAttribute('aria-label', runBtn.title);
     runBtn.classList.toggle('on', running);
   }
@@ -124,7 +133,9 @@ runBtn.addEventListener('click', () => {
 
 restartBtn.addEventListener('click', () => {
   const item = currentItem();
-  if (item?.type === 'command' && isRunning(item)) void restart(item.id);
+  // The same test that shows the control: a stop that gave up is retried.
+  if (item?.type === 'command' && (isRunning(item) || stuckStopping(item)))
+    void restart(item.id);
 });
 
 /**

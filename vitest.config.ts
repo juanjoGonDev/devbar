@@ -3,10 +3,17 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
+    // Some Windows hosts expose hundreds of logical CPUs. Keep process-tree
+    // integration tests away from other suites that also spawn real children.
+    maxWorkers: process.platform === 'win32' ? 2 : undefined,
     // Drops the GIT_* variables a git hook exports, so tests that drive git
     // over throwaway repositories cannot reach the real one.
     setupFiles: ['tests/setup/isolate-git-env.ts'],
-    reporters: ['tree', 'hanging-process'],
+    // Keep Windows output bounded; failures still include their full details.
+    reporters: [
+      process.platform === 'win32' ? 'dot' : 'tree',
+      'hanging-process',
+    ],
     slowTestThreshold: 300,
     // The whole suite runs in ~7s and the slowest test that relies on this
     // generic budget takes ~3.8s locally (it spawns a real CLI). 15s leaves

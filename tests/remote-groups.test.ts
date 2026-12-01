@@ -154,6 +154,45 @@ describe('renderer/remote/groups-tab.ts', () => {
   });
 
   describe('starting and stopping', () => {
+    it('lets a stop that gave up be asked for again', async () => {
+      const h = await startLinked();
+      const next = state();
+      const api = next.groups[0]?.commands[0];
+      if (api)
+        Object.assign(api, {
+          status: 'stopping',
+          lastError: 'child still alive after forced kill',
+        });
+      h.source().emit('state', next);
+      h.answer('process.stop', { status: 200, body: { ok: true } });
+
+      const toggle = buttonNamed('Forzar la detención de API');
+      expect(toggle.disabled).toBe(false);
+      expect(rowText(rowsOf(cards()[0])[0], '.command-sub')).toBe(
+        'No se pudo detener',
+      );
+      tap(toggle);
+      await settle();
+      expect(h.callsTo('process.stop')[0]?.body).toEqual({
+        processId: 'cmd:g1:api',
+      });
+    });
+
+    it('holds a service that is still stopping: a stop glyph, nothing to press', async () => {
+      const h = await startLinked();
+      const next = state();
+      const api = next.groups[0]?.commands[0];
+      if (api) Object.assign(api, { status: 'stopping' });
+      h.source().emit('state', next);
+
+      const toggle = buttonNamed('API se está deteniendo');
+      expect(toggle.disabled).toBe(true);
+      expect(rowText(rowsOf(cards()[0])[0], '.command-sub')).toBe(
+        'Deteniendo…',
+      );
+      expect(document.querySelector('[aria-label="Iniciar API"]')).toBeNull();
+    });
+
     it('stops a running service and starts a stopped one', async () => {
       const h = await startLinked();
       h.answer('process.stop', { status: 200, body: { ok: true } });
@@ -221,6 +260,18 @@ describe('renderer/remote/groups-tab.ts', () => {
       });
     });
 
+    it('holds an action chip whose run is still stopping', async () => {
+      const h = await startLinked();
+      const next = state();
+      const seed = next.groups[0]?.actions[0];
+      if (seed) Object.assign(seed, { status: 'stopping' });
+      h.source().emit('state', next);
+
+      const chip = buttonNamed('Ejecutar Seed de datos');
+      expect(chip.disabled).toBe(true);
+      expect(chip.textContent).toContain('Seed de datos · deteniéndose');
+    });
+
     it('asks before stopping everything', async () => {
       const h = await startLinked();
       h.refuseConfirm();
@@ -244,6 +295,21 @@ describe('renderer/remote/groups-tab.ts', () => {
 
       expect(h.callsTo('stopAll')).toHaveLength(1);
       expect(text('toast')).toBe('2 servicios detenidos');
+      expect(byId('toast').classList.contains('is-error')).toBe(false);
+    });
+
+    it('says how many of them stopped, as an error, when some would not', async () => {
+      const h = await startLinked();
+      h.answer('stopAll', {
+        status: 200,
+        body: { ok: false, stopped: 2, failed: 1 },
+      });
+
+      tapId('stop-all');
+      await settle();
+
+      expect(text('toast')).toBe('2 de 3 servicios detenidos');
+      expect(byId('toast').classList.contains('is-error')).toBe(true);
     });
 
     it('opens the logs of a service', async () => {

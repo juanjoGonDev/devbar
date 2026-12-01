@@ -117,6 +117,8 @@ const api: DevBarApi = {
   getUpdateStatus: () => ipcRenderer.invoke('updates:status'),
   checkForUpdates: () => ipcRenderer.invoke('updates:check'),
   applyUpdate: () => ipcRenderer.invoke('updates:apply'),
+  installUpdateNow: () => ipcRenderer.invoke('updates:installNow'),
+  cancelScheduledInstall: () => ipcRenderer.invoke('updates:cancelSchedule'),
   onUpdateStatus: (cb) => subscribe('updates:status', cb),
   onUpdatePhase: (cb) => subscribe('updates:phase', cb),
   copyUpdateCommand: () => ipcRenderer.invoke('updates:copyCommand'),
@@ -217,8 +219,12 @@ const api: DevBarApi = {
     ipcRenderer.invoke('preScripts:reorder', { groupId, orderedIds }),
   getPrescriptConfirmContext: (token) =>
     ipcRenderer.invoke('prescriptConfirm:getContext', token),
-  resolvePrescriptConfirm: (token, decision) =>
-    ipcRenderer.invoke('prescriptConfirm:resolve', { token, decision }),
+  resolvePrescriptConfirm: (token, decision, extras) =>
+    ipcRenderer.invoke('prescriptConfirm:resolve', {
+      token,
+      decision,
+      ...extras,
+    }),
   quit: () => ipcRenderer.invoke('app:quit'),
   // Static platform value (not IPC) so renderers can adapt their text to the
   // OS synchronously at load time.
@@ -227,7 +233,8 @@ const api: DevBarApi = {
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   getChangelog: () => ipcRenderer.invoke('updates:changelog'),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
-  reportIssue: () => ipcRenderer.invoke('app:reportIssue'),
+  reportIssue: (options) => ipcRenderer.invoke('app:reportIssue', options),
+  reportGhAvailable: () => ipcRenderer.invoke('app:reportGhAvailable'),
   copyReport: () => ipcRenderer.invoke('app:copyReport'),
   reportPreview: () => ipcRenderer.invoke('app:reportPreview'),
   openNotificationSettings: () =>

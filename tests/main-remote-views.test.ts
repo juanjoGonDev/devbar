@@ -79,6 +79,7 @@ const status = (overrides: Partial<UpdateStatus> = {}): UpdateStatus => ({
   available: null,
   staged: null,
   lastCheckAt: null,
+  scheduledInstall: null,
   currentVersion: '0.11.0',
   phase: { state: 'idle' },
   ...overrides,

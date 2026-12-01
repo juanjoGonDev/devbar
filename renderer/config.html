@@ -151,6 +151,36 @@
                   ></span
                 >
               </label>
+              <div class="settings-row">
+                <label class="settings-row-label" for="set-resume-window"
+                  >Volver a iniciar lo que estaba en marcha
+                  <small id="resume-window-hint"
+                    >Tras apagar el equipo, cerrar sesión o un cierre
+                    inesperado. Después de una actualización manda la casilla
+                    del aviso de instalación, y siempre se aplica durante al
+                    menos 30 minutos.</small
+                  ></label
+                >
+                <select id="set-resume-window">
+                  <option value="never">Nunca</option>
+                  <option value="10m">
+                    Si vuelves a abrir DevBar en 10 minutos
+                  </option>
+                  <option value="30m">
+                    Si vuelves a abrir DevBar en 30 minutos
+                  </option>
+                  <option value="1h">
+                    Si vuelves a abrir DevBar en 1 hora
+                  </option>
+                  <option value="4h">
+                    Si vuelves a abrir DevBar en 4 horas
+                  </option>
+                  <option value="24h">
+                    Si vuelves a abrir DevBar en 24 horas
+                  </option>
+                  <option value="unlimited">Siempre</option>
+                </select>
+              </div>
             </section>
           </div>
           <div class="settings-group">
@@ -700,6 +730,10 @@
                     <input type="radio" name="mcp-connect-kind" value="other" />
                     <span>Otro</span>
                   </label>
+                  <label class="mode-segment">
+                    <input type="radio" name="mcp-connect-kind" value="ai" />
+                    <span>Con tu IA</span>
+                  </label>
                 </div>
                 <pre id="mcp-connect-code" class="mcp-code"></pre>
                 <div class="mcp-connect-foot">
@@ -1069,6 +1103,16 @@
                   >
                     <span class="icon" data-icon="refresh-cw"></span
                     ><span class="btn-label">Buscar ahora</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="cancel-scheduled-install"
+                    class="small-btn"
+                    aria-label="Cancelar la instalación programada"
+                    title="Cancelar la instalación programada"
+                    hidden
+                  >
+                    Cancelar
                   </button>
                   <button
                     type="button"

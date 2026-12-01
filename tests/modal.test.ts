@@ -54,8 +54,27 @@ describe('renderer/modal.ts', () => {
     it('closes when the click landed on the backdrop', () => {
       // A click whose target is the dialog ITSELF never reached its content,
       // so it fell on the backdrop around it.
+      dialog.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       expect(dialog.open).toBe(false);
+    });
+
+    it('stays open when a press inside ends on the backdrop', () => {
+      // Selecting text and releasing past the edge is not a click outside.
+      document
+        .getElementById('inside')
+        ?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      dialog.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(dialog.open).toBe(true);
+    });
+
+    it('stays open on the backdrop while the dialog says to keep it', () => {
+      document.body.innerHTML = '<dialog id="k" open></dialog>';
+      const kept = document.getElementById('k') as HTMLDialogElement;
+      wireModal(kept, { keepOpen: () => true });
+      kept.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      kept.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(kept.open).toBe(true);
     });
 
     it('stays open for a click inside the dialog body', () => {

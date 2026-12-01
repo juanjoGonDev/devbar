@@ -2,6 +2,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import Store from 'electron-store';
 import { DEFAULT_MAX_LOG_LINES } from '../domain-types.js';
+import { DEFAULT_RESUME_WINDOW, isResumeWindow } from '../session-resume.js';
 import type {
   CustomIcon,
   GlobalSettings,
@@ -25,6 +26,10 @@ import {
   type PinnedPopover,
 } from '../main/pinned-popover-geometry.js';
 import type { RemoteControlState } from '../main/remote/device-store.js';
+import {
+  normalizeScheduledInstall,
+  type ScheduledInstall,
+} from '../main/install-schedule.js';
 import {
   legacyLinuxConfigFile,
   migrateLegacyLinuxStore,
@@ -53,6 +58,7 @@ const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   showHiddenGroupsFold: true,
   showHiddenWorkflowsFold: false,
   autoUpdate: true,
+  resumeWindow: DEFAULT_RESUME_WINDOW,
   mcp: {
     enabled: false,
     transport: 'stdio',
@@ -94,6 +100,8 @@ type StoreState = {
   customIcons: CustomIcon[];
   /** Where the user pinned the tray popover; absent while it is anchored. */
   trayPopover?: PinnedPopover;
+  /** «Posponer…»: absent while no update install is postponed. */
+  scheduledInstall?: ScheduledInstall;
   /** «Control remoto»: switches and linked devices (token hashes only). */
   remoteControl?: RemoteControlState;
   /** The AI assistants that connected over MCP, with their permissions. */
@@ -342,6 +350,9 @@ export function getGlobalSettings(): GlobalSettings {
   return {
     ...DEFAULT_GLOBAL_SETTINGS,
     ...stored,
+    resumeWindow: isResumeWindow(stored.resumeWindow)
+      ? stored.resumeWindow
+      : DEFAULT_RESUME_WINDOW,
     mcp: normalizeMcpSettings(stored.mcp),
   };
 }
@@ -359,6 +370,9 @@ export function saveGlobalSettings(
   next.showHiddenGroupsFold = Boolean(next.showHiddenGroupsFold);
   next.showHiddenWorkflowsFold = Boolean(next.showHiddenWorkflowsFold);
   next.autoUpdate = Boolean(next.autoUpdate);
+  next.resumeWindow = isResumeWindow(next.resumeWindow)
+    ? next.resumeWindow
+    : DEFAULT_RESUME_WINDOW;
   // Only saveMcpSettings (Settings › MCP's switch) moves the MCP server: not
   // the general settings save, nor an imported backup, nor an assistant.
   next.mcp = getGlobalSettings().mcp;
@@ -384,6 +398,19 @@ export function setScheduleLastRun(processId: string, iso: string): void {
   const state = { ...store.get('scheduleState', {}) };
   state[processId] = iso;
   store.set('scheduleState', state);
+}
+
+/**
+ * The update install the user scheduled, read through
+ * normalizeScheduledInstall so a hand-edited record means "none scheduled".
+ * Null deletes the key.
+ */
+export function getScheduledInstall(): ScheduledInstall | null {
+  return normalizeScheduledInstall(store.get('scheduledInstall'));
+}
+export function saveScheduledInstall(value: ScheduledInstall | null): void {
+  if (value) store.set('scheduledInstall', value);
+  else store.delete('scheduledInstall');
 }
 
 /**

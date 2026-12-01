@@ -9,7 +9,9 @@ import {
   MAX_URL_CHARS_WINDOWS,
   maxUrlCharsFor,
   prepareIssueReport,
+  reviewedIssueUrl,
 } from '../src/report-issue.js';
+import { redactSecrets } from '../src/report-redaction.js';
 
 const ctx = {
   version: '0.9.3',
@@ -262,6 +264,88 @@ describe('secret redaction at the export boundary', () => {
     expect(report.clipboardText).toContain('https://example.com/home/public');
   });
 
+  it('also finds home paths quoted, parenthesized, assigned, with / or with spaces', () => {
+    const log = [
+      'spawn cwd="/Users/juan/proj"',
+      "open 'C:\\Users\\Juan Pérez\\AppData\\x'",
+      'failed (C:\\Users\\juan\\a)',
+      'path C:/Users/juan/a',
+    ].join('\n');
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    expect(text).toContain('cwd="~/proj"');
+    expect(text).toContain("open '~\\AppData\\x'");
+    expect(text).toContain('failed (~\\a)');
+    expect(text).toContain('path ~/a');
+    expect(text).not.toMatch(/juan/i);
+  });
+
+  it('finds Windows home paths inside JSON, with escaped separators', () => {
+    const log = `spawn ${JSON.stringify({ cwd: 'C:\\Users\\Jose Perez\\proj' })}`;
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    expect(text).not.toContain('Jose');
+    expect(text).toContain('{"cwd":"~\\\\proj"}');
+    const own = prepareIssueReport(
+      ctx,
+      `at ${JSON.stringify({ p: 'D:\\Datos\\Ana\\x' })}`,
+      { homeDir: 'D:\\Datos\\Ana' },
+    ).clipboardText;
+    expect(own).not.toContain('Ana');
+  });
+
+  it('replaces the literal home dir anywhere, either separator, any case on Windows', () => {
+    const log = [
+      'at D:\\Datos\\Ana Gómez\\repo',
+      'at d:/datos/ana gómez/repo',
+      'at /srv/people/ana/repo',
+    ].join('\n');
+    const win = prepareIssueReport(ctx, log, {
+      homeDir: 'D:\\Datos\\Ana Gómez',
+    }).clipboardText;
+    expect(win).toContain('at ~\\repo');
+    expect(win).toContain('at ~/repo');
+    const posix = prepareIssueReport(ctx, log, {
+      homeDir: '/srv/people/ana',
+    }).clipboardText;
+    expect(posix).toContain('at ~/repo');
+  });
+
+  it('redacts secrets inside escaped JSON, API keys and more key names', () => {
+    const log = [
+      'body {\\"password\\":\\"hunter2\\",\\"ok\\":1}',
+      'key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA used',
+      'key sk-proj-BBBBBBBBBBBBBBBBBBBBBBBB used',
+      'Authorization: token ghx0123456789abcdef',
+      'cookie=abc123def session: s3ss10n credentials="c" private_key=pk1',
+    ].join('\n');
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    for (const secret of [
+      'hunter2',
+      'AAAAAAAA',
+      'BBBBBBBB',
+      'ghx0123456789abcdef',
+      'abc123def',
+      's3ss10n',
+      '"c"',
+      'pk1',
+    ])
+      expect(text).not.toContain(secret);
+    expect(text).toContain('\\"ok\\":1');
+  });
+
+  it('finds home paths after more separators, with parens or short names', () => {
+    const log = [
+      'cwd:/Users/juan/x',
+      'open file:///Users/juan/y',
+      'at \\\\?\\C:\\Users\\juan\\z',
+      'in C:\\Users\\Juan (Work)\\w',
+      'tmp C:\\Users\\JUANPE~1\\AppData',
+      'pipe |/home/juan/q',
+    ].join('\n');
+    const text = prepareIssueReport(ctx, log).clipboardText;
+    expect(text).not.toMatch(/juan|JUANPE|Work/i);
+    expect(text).toContain('cwd:~/x');
+  });
+
   it('redacts query-string and CLI-assignment secrets', () => {
     const log = [
       'https://example.test/path?token=query-secret',
@@ -281,6 +365,204 @@ describe('secret redaction at the export boundary', () => {
     expect(report.clipboardText).toContain(
       'enlace inocuo https://example.test/plain',
     );
+  });
+
+  it('redacts userinfo of any shape, more vendor secrets and short key names', () => {
+    // Built from parts: a whole token in the source would trip scanners.
+    const gitlab = ['glpat', 'Ab1Cd2Ef3Gh4Ij5Kl6Mn7'].join('-');
+    const slack = [
+      'https://hooks.slack.com',
+      'services/T0A1B2C3D/B4E5F6/xyzSecret',
+    ].join('/');
+    const discord = [
+      'https://discord.com/api/webhooks',
+      '123456789/hookSecret_x',
+    ].join('/');
+    const log = [
+      'redis://:redispw@cache:6379/0',
+      'postgres://ana:p@ss@db:5432/app',
+      `gitlab ${gitlab}`,
+      `post ${slack}`,
+      `post ${discord}`,
+      'pwd=mypwdvalue pass: mypassvalue MYSQL_PWD=mysqlpwdvalue',
+      'token: "abc\\"escapedtail" done',
+    ].join('\n');
+    const text = redactSecrets(log);
+    for (const secret of [
+      'redispw',
+      'p@ss',
+      gitlab,
+      'xyzSecret',
+      'hookSecret_x',
+      'mypwdvalue',
+      'mypassvalue',
+      'mysqlpwdvalue',
+      'escapedtail',
+    ])
+      expect(text, secret).not.toContain(secret);
+    expect(text).toContain('@cache:6379/0');
+    expect(text).toContain(' done');
+  });
+
+  it('redacts passwords holding a slash, over-redacting a port path instead', () => {
+    const text = redactSecrets(
+      [
+        'postgres://u:ab/cd@db/x',
+        'amqp://guest:k8s/Xy+z==@rabbit:5672',
+        'http://host:8080/x@y',
+      ].join('\n'),
+    );
+    expect(text).not.toContain('ab/cd');
+    expect(text).not.toContain('k8s/Xy');
+    expect(text).toContain('postgres://[redacted]@db/x');
+    expect(text).toContain('amqp://[redacted]@rabbit:5672');
+    // A port and a path with an @ are taken for credentials: the safe side.
+    expect(text).toContain('http://[redacted]@y');
+  });
+
+  it('leaves URLs with an @ in the path and words starting with pass alone', () => {
+    const log = [
+      'https://example.com/a@b',
+      'passenger: 3, bypass: true, compass=north',
+    ].join('\n');
+    expect(redactSecrets(log)).toBe(log);
+  });
+
+  it('replaces the home dir only whole, never the start of a longer name', () => {
+    const text = redactSecrets(
+      'open /Users/jo/app and /Users/john/app',
+      '/Users/jo',
+    );
+    expect(text).toContain('open ~/app');
+    expect(text).not.toContain('~hn');
+    expect(text).not.toContain('john');
+  });
+
+  it('redacts an unquoted value whole, commas, braces and backslashes included', () => {
+    const cases: Array<[string, string]> = [
+      ['password=hunter2,more', 'more'],
+      ['DB_PASSWORD=p,ss}word', 'ss}word'],
+      ['x-api-key: abc,def', 'def'],
+      ['export API_KEY=abc\\def', 'def'],
+      ['token=abc,def123456', 'def123456'],
+      ['Server=db;Password=p@ss,w0rd;', 'w0rd'],
+    ];
+    for (const [line, tail] of cases)
+      expect(redactSecrets(line), line).not.toContain(tail);
+  });
+
+  it('stays fast on lines built to make the URL and home rules backtrack', () => {
+    const json = JSON.stringify(
+      Array.from({ length: 4_000 }, (_, i) => ({ k: `v${String(i)}`, n: i })),
+    ).slice(0, 64 * 1024);
+    const KIB64 = 64 * 1024;
+    for (const line of [
+      json,
+      `x://${':'.repeat(200_000)}`,
+      ':'.repeat(200_000),
+      '/'.repeat(KIB64),
+      '\\'.repeat(KIB64),
+      'ab12'.repeat(KIB64 / 4),
+      'abcd'.repeat(KIB64 / 4),
+      'a://:'.repeat(KIB64 / 5),
+      // A scheme may start after a digit or a dot now, and a long password
+      // run is looked for in every URL.
+      '1a://:'.repeat(KIB64 / 6),
+      '.a://:@'.repeat(KIB64 / 7),
+      `a://u:${'x'.repeat(300)}@`.repeat(KIB64 / 310),
+      // origin/main's userinfo shape, linear here: URLs with no `@`, a
+      // user as long as the line, a scheme run as long as the line.
+      'x://u:p'.repeat(KIB64 / 7),
+      `1a://${'u'.repeat(KIB64)}:p@h`,
+      `${'a1'.repeat(KIB64 / 2)}://u:p@h`,
+      // key=value pairs back to back, and a CLI flag before each.
+      '{"session":true},'.repeat(KIB64 / 17),
+      '--token a,'.repeat(KIB64 / 10),
+    ]) {
+      // The home dir too: its leading separators met every slash of a run.
+      for (const home of ['/Users/jo', 'C:\\Users\\jo']) {
+        const started = performance.now();
+        redactSecrets(line, home);
+        expect(
+          performance.now() - started,
+          `${line.slice(0, 8)}… with ${home}`,
+        ).toBeLessThan(100);
+      }
+    }
+    // …and still catches the connection strings it is for.
+    const text = redactSecrets(
+      [
+        'redis://:redispw@cache:6379',
+        'postgres://u:ab/cd@db/x',
+        'mongodb+srv://app:m0ng0pw@cluster0.example.net/db',
+        'postgres://user:p@ss@db/x',
+      ].join('\n'),
+    );
+    for (const secret of ['redispw', 'ab/cd', 'm0ng0pw', 'p@ss'])
+      expect(text).not.toContain(secret);
+    expect(text).toContain('postgres://[redacted]@db/x');
+    expect(text).toContain('redis://[redacted]@cache:6379');
+    // The home dir is still found after one or more separators.
+    expect(redactSecrets('at //Users/jo/app', '/Users/jo')).toBe('at ~/app');
+  });
+
+  it('takes an apostrophe in a user name as part of it', () => {
+    const text = redactSecrets(
+      `at /home/o'brien/app and C:\\Users\\O'Brien\\x and "/home/ana" ok`,
+    );
+    expect(text).not.toMatch(/brien/i);
+    expect(text).toContain('"~" ok');
+  });
+
+  it('redacts a quoted value whose escaped quote is never closed', () => {
+    const text = redactSecrets('password="abc\\" next');
+    expect(text).not.toContain('abc');
+    expect(text).toContain(' next');
+  });
+
+  it('redacts a credential inside a list, or cut off before its quote closes', () => {
+    const cases: Array<[string, string]> = [
+      ['{"authorization":["Bearer short1"]}', 'short1'],
+      ['Authorization: ["Basic dXNlcjpwYXNz"]', 'dXNlcjpwYXNz'],
+      ["headers: { authorization: [ 'Bearer abc.def' ] }", 'abc.def'],
+      ['{"user":"a","password":"hunter2', 'hunter2'],
+      ["password='hunter2", 'hunter2'],
+      ['{"token":"ghx_abcdef', 'ghx_abcdef'],
+    ];
+    for (const [line, secret] of cases)
+      expect(redactSecrets(line), line).not.toContain(secret);
+    expect(redactSecrets('{"user":"a","password":"hunter2')).toContain(
+      '"user":"a"',
+    );
+  });
+
+  it('redacts a whole cookie header, every pair of it', () => {
+    const text = redactSecrets(
+      [
+        'Cookie: _ga=GA1.1; connect.sid=s%3AabcSECRETvalue',
+        'cookie: theme=dark; sid=SECRETVALUE',
+        'Set-Cookie: session=SECRET2; Path=/; HttpOnly',
+        'next line stays',
+      ].join('\n'),
+    );
+    expect(text).not.toMatch(/SECRET/);
+    expect(text).toContain('Cookie: [redacted]');
+    expect(text).toContain('next line stays');
+  });
+
+  it('redacts inside a nested object instead of swallowing it', () => {
+    const cases: Array<[string, string]> = [
+      ['{"credentials":{"password":"pw"}}', '"pw"'],
+      ['{"session":{"token":"zz"}}', '"zz"'],
+      ['{"cookie":{"secret":"s3"}}', '"s3"'],
+      ['{"private_key":{"password":"pw"}}', '"pw"'],
+      ['{"credential":{"client_secret":"cs"}}', '"cs"'],
+      ['{"session":{"csrfSecret":"abc"}}', '"abc"'],
+      ['{"auth":[{"token":"x"}]}', '"x"'],
+    ];
+    for (const [line, secret] of cases)
+      expect(redactSecrets(line), line).not.toContain(secret);
+    expect(redactSecrets('password=hunter2')).toBe('password=[redacted]');
   });
 
   it('leaves ordinary log lines untouched', () => {
@@ -491,5 +773,27 @@ describe('src/report-issue.ts', () => {
       expect(clipboardTail).toContain(excerpt);
       expect(report.url.length).toBeLessThanOrEqual(MAX_URL_CHARS);
     });
+  });
+});
+
+describe('reviewedIssueUrl', () => {
+  it('pre-fills the reviewed text whole when it fits', () => {
+    const report = reviewedIssueUrl(ctx, 'Texto revisado');
+    expect(report.bodyIncluded).toBe(true);
+    expect(urlBody(report)).toBe('Texto revisado');
+  });
+
+  it('keeps the head of a reviewed text the URL cannot hold', () => {
+    const body = `inicio ${'é'.repeat(5_000)}`;
+    const report = reviewedIssueUrl({ ...ctx, platform: 'win32' }, body);
+    expect(report.url.length).toBeLessThanOrEqual(MAX_URL_CHARS_WINDOWS);
+    expect(body.startsWith(urlBody(report))).toBe(true);
+    expect(urlBody(report).length).toBeGreaterThan(100);
+  });
+
+  it('never cuts an emoji in half at the budget', () => {
+    const report = reviewedIssueUrl(ctx, '😀'.repeat(4_000));
+    expect(() => urlBody(report)).not.toThrow();
+    expect(urlBody(report).length % 2).toBe(0);
   });
 });

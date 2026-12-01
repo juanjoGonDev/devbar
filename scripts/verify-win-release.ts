@@ -64,6 +64,25 @@ export function looksLikeWindowsExe(filePath: string): boolean {
   }
 }
 
+/**
+ * koffi's binary for each Windows build, as electron-builder leaves it
+ * unpacked next to the asar (a `.node` file cannot load from inside it).
+ * Without it the app cannot reach job objects, and a stop would leave the
+ * processes a service's root no longer leads.
+ */
+export const KOFFI_BINARIES = (['x64', 'arm64'] as const).map((arch) =>
+  path.join(
+    arch === 'x64' ? 'win-unpacked' : `win-${arch}-unpacked`,
+    'resources',
+    'app.asar.unpacked',
+    'node_modules',
+    '@koromix',
+    `koffi-win32-${arch}`,
+    `win32_${arch}`,
+    'koffi.node',
+  ),
+);
+
 export async function main({
   directory = DEFAULT_OUTPUT_DIRECTORY,
   version = DEFAULT_VERSION,
@@ -85,6 +104,14 @@ export async function main({
     if (!looksLikeWindowsExe(filePath))
       throw new Error(`${name} is not a valid Windows executable`);
     console.log(`ok: ${name} (MZ header)`);
+  }
+
+  // 3. Native code: each build ships koffi's binary for its own CPU.
+  for (const binary of KOFFI_BINARIES) {
+    const filePath = path.join(directory, binary);
+    if (!existsSync(filePath) || !looksLikeWindowsExe(filePath))
+      throw new Error(`koffi's binary is missing from the build: ${binary}`);
+    console.log(`ok: ${binary}`);
   }
 }
 

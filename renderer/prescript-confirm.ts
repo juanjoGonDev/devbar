@@ -2,6 +2,12 @@ import './report-uncaught.js';
 import { byId } from './dom.js';
 import { installTooltips } from './tooltip.js';
 import { initTheme } from './theme.js';
+import { hydrateIcons } from './icon.js';
+import {
+  clockLabel,
+  postponeAt,
+  type PostponeChoice,
+} from './postpone-choices.js';
 initTheme();
 const token = new URLSearchParams(window.location.search).get('token');
 let countdownInterval: ReturnType<typeof setInterval> | null = null;
@@ -13,11 +19,58 @@ let keyboardConfirms = false;
 // No yes at all, not even a click, before the question is on screen: the
 // window may show while its context is still loading. A no is always fine.
 let asked = false;
-function decide(decision: 'confirm' | 'cancel'): void {
+/** An update install: its answer carries «Volver a iniciar…». */
+let installsUpdate = false;
+function decide(decision: 'confirm' | 'cancel'): void;
+function decide(decision: 'later', at: number): void;
+function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
   if (decided || !token) return;
   decided = true;
   if (countdownInterval) clearInterval(countdownInterval);
-  void window.api.resolvePrescriptConfirm(token, decision);
+  const resume = byId('pc-resume-check', HTMLInputElement).checked;
+  if (decision === 'later' && at !== undefined)
+    // Main may refuse the time (it went by meanwhile, say): the window then
+    // takes a new answer, recomputed from the clock on the next click.
+    window.api
+      .resolvePrescriptConfirm(token, decision, { at, resume })
+      .catch(() => {
+        decided = false;
+        const error = byId('pc-postpone-error', HTMLElement);
+        error.textContent = 'Esa hora ya no vale: elige otra';
+        error.hidden = false;
+      });
+  else if (decision === 'confirm' && installsUpdate)
+    void window.api.resolvePrescriptConfirm(token, decision, { resume });
+  else void window.api.resolvePrescriptConfirm(token, decision);
+}
+
+const plural = (n: number, one: string, many: string): string =>
+  `${String(n)} ${n === 1 ? one : many}`;
+
+/** How many re-run names the hint lists before «y N más». */
+const MAX_NAMES = 3;
+
+/**
+ * «3 servicios, «Build», «Deploy»»: what «Volver a iniciar…» brings back —
+ * the services counted, the actions and workflows by name when known.
+ */
+function resumeHint(
+  counts: { services: number; actions: number; workflows: number },
+  names: readonly string[] | undefined,
+): string {
+  const parts = counts.services
+    ? [plural(counts.services, 'servicio', 'servicios')]
+    : [];
+  if (names) {
+    parts.push(...names.slice(0, MAX_NAMES).map((name) => `«${name}»`));
+    const rest = names.length - MAX_NAMES;
+    const listed = parts.join(', ');
+    return rest > 0 ? `${listed} y ${String(rest)} más` : listed;
+  }
+  if (counts.actions) parts.push(plural(counts.actions, 'acción', 'acciones'));
+  if (counts.workflows)
+    parts.push(plural(counts.workflows, 'workflow', 'workflows'));
+  return parts.join(', ');
 }
 async function init(): Promise<void> {
   if (!token) {
@@ -53,6 +106,16 @@ async function init(): Promise<void> {
       context.confirmLabel;
   if (context.cancelLabel)
     byId('pc-btn-cancel', HTMLButtonElement).textContent = context.cancelLabel;
+  // A third answer (installing an update later): shown only when offered.
+  byId('pc-btn-later', HTMLButtonElement).hidden = context.postpone !== true;
+  // Installing an update: whether the relaunch brings back what runs.
+  installsUpdate = context.postpone === true;
+  byId('pc-resume', HTMLElement).hidden = !installsUpdate;
+  const hint = byId('pc-resume-hint', HTMLElement);
+  hint.textContent = context.resumeCounts
+    ? resumeHint(context.resumeCounts, context.resumeNames)
+    : '';
+  hint.title = hint.textContent; // clamped to one line: the whole text here
   if (context.secs != null) {
     const button = byId(
       context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',
@@ -83,10 +146,108 @@ byId('pc-btn-confirm', HTMLButtonElement).addEventListener('click', (event) => {
 byId('pc-btn-cancel', HTMLButtonElement).addEventListener('click', () =>
   decide('cancel'),
 );
+// «Posponer…»: the same window switches to a view that picks when.
+let postponeChoice: PostponeChoice | null = null;
+const otherTime = byId('pc-other-time', HTMLInputElement);
+const postponeError = byId('pc-postpone-error', HTMLElement);
+const choices = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-postpone]'),
+);
+
+function showPostpone(open: boolean): void {
+  byId('pc-ask', HTMLElement).hidden = open;
+  byId('pc-postpone', HTMLElement).hidden = !open;
+  if (!open) {
+    // Back where the user left: on «Posponer…».
+    byId('pc-btn-later', HTMLButtonElement).focus();
+    return;
+  }
+  const now = new Date();
+  for (const button of choices) {
+    const time = button.querySelector('[data-postpone-time]');
+    const at = postponeAt(button.dataset.postpone as PostponeChoice, now);
+    if (time && at) time.textContent = clockLabel(at);
+    // Past 22:00, «tonight» is tomorrow's; past midnight, «tomorrow
+    // morning» is today's: say so.
+    const label = button.querySelector('[data-postpone-label]');
+    const today = at?.getDate() === now.getDate();
+    if (label && at)
+      label.textContent =
+        button.dataset.postpone === 'tonight'
+          ? today
+            ? 'Esta noche'
+            : 'Mañana por la noche'
+          : today
+            ? 'Esta mañana'
+            : 'Mañana';
+  }
+  // Into the group, on its tab stop: the checked choice, or the first.
+  (choices.find((b) => b.tabIndex === 0) ?? choices[0])?.focus();
+}
+
+/** `fromArrow`: keyboard navigation keeps the focus on the radio itself. */
+function pick(choice: PostponeChoice, fromArrow = false): void {
+  postponeChoice = choice;
+  for (const button of choices) {
+    const on = button.dataset.postpone === choice;
+    button.classList.toggle('is-on', on);
+    button.setAttribute('aria-checked', on ? 'true' : 'false');
+    // A radio group is one tab stop: the checked radio.
+    button.tabIndex = on ? 0 : -1;
+  }
+  otherTime.hidden = choice !== 'other';
+  if (choice === 'other' && !fromArrow) otherTime.focus();
+  postponeError.hidden = true;
+}
+
+byId('pc-btn-later', HTMLButtonElement).addEventListener('click', () => {
+  if (asked) showPostpone(true);
+});
+const ARROW_STEP: Record<string, number> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+for (const [index, button] of choices.entries()) {
+  button.addEventListener('click', () =>
+    pick(button.dataset.postpone as PostponeChoice),
+  );
+  // Radio keyboard: the arrows move the choice (and the focus), wrapping.
+  button.addEventListener('keydown', (event) => {
+    const step = ARROW_STEP[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const next = choices[(index + step + choices.length) % choices.length];
+    if (!next) return;
+    next.focus();
+    pick(next.dataset.postpone as PostponeChoice, true);
+  });
+}
+byId('pc-btn-back', HTMLButtonElement).addEventListener('click', () =>
+  showPostpone(false),
+);
+byId('pc-btn-schedule', HTMLButtonElement).addEventListener('click', () => {
+  // Computed now, not when the view opened: «En 1 hora» means from the click.
+  const at = postponeChoice
+    ? postponeAt(postponeChoice, new Date(), otherTime.value)
+    : null;
+  if (!at) {
+    postponeError.textContent = 'Elige una hora primero';
+    postponeError.hidden = false;
+    return;
+  }
+  decide('later', at.getTime());
+});
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && keyboardConfirms) decide('confirm');
+  // In the «Posponer…» view, Escape goes back instead of answering.
+  const postponing = !byId('pc-postpone', HTMLElement).hidden;
+  if (event.key === 'Escape' && postponing) showPostpone(false);
+  else if (event.key === 'Enter' && keyboardConfirms && !postponing)
+    decide('confirm');
   else if (event.key === 'Escape') decide('cancel');
 });
+hydrateIcons(document.body);
 void init();
 
 installTooltips();

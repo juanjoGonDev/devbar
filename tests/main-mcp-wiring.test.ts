@@ -22,6 +22,7 @@ function harness() {
   const sent: { channel: string; payload: unknown }[] = [];
   const pushedSettings: GlobalSettings[] = [];
   let confirmationsShown = 0;
+  const banners: { title: string; body: string; options: unknown }[] = [];
   const parts = createMcp(
     {
       appHome,
@@ -44,6 +45,8 @@ function harness() {
       showConfirmations: () => {
         confirmationsShown += 1;
       },
+      showBanner: (title, body, options) =>
+        banners.push({ title, body, options }),
     },
     {
       endpointFor: () => ({
@@ -61,6 +64,7 @@ function harness() {
     pushedSettings,
     clients: () => clients,
     confirmationsShown: () => confirmationsShown,
+    banners,
   };
 }
 
@@ -146,6 +150,23 @@ describe('src/main/mcp/mcp-wiring.ts', () => {
     ]);
   });
 
+  it('tells the user on the desktop when an assistant asks to connect', () => {
+    const h = harness();
+
+    h.parts.clients.identify({ name: 'claude-code' });
+
+    expect(h.banners).toEqual([
+      {
+        title: 'DevBar — MCP',
+        body: '«Claude Code» quiere conectarse a DevBar. Apruébalo o recházalo en Ajustes › MCP.',
+        options: {
+          cta: { label: 'Revisar', action: 'open-mcp' },
+          record: false,
+        },
+      },
+    ]);
+  });
+
   it('shows a confirmation in the windows and brings Settings up', () => {
     const h = harness();
 
@@ -167,9 +188,12 @@ describe('src/main/mcp/mcp-wiring.ts', () => {
 
   it('points the connect lines at the bridge next to the main process', () => {
     const h = harness();
+    const config = JSON.parse(
+      h.parts.control.state().connectCommand.claudeDesktopJson,
+    ) as { mcpServers: { devbar: { args: string[] } } };
 
-    expect(h.parts.control.state().connectCommand.claudeDesktopJson).toContain(
-      '/app/build/src/mcp/cli.js',
+    expect(config.mcpServers.devbar.args[0]).toBe(
+      path.join(path.sep, 'app', 'build', 'src', 'mcp', 'cli.js'),
     );
   });
 

@@ -12,6 +12,17 @@ export function isRunning(item: LogListItem | null): boolean {
   return !!item && RUNNING.has(item.status);
 }
 
+/**
+ * Still `stopping` after its stop gave up (a process of it would not end):
+ * the stop can be asked for again, and only then reaches all of it.
+ */
+export function stuckStopping(item: {
+  status: string;
+  lastError: string | null;
+}): boolean {
+  return item.status === 'stopping' && item.lastError !== null;
+}
+
 /** Commands and actions can be launched from the logs window; logs cannot. */
 export function canRun(item: LogListItem | null): boolean {
   return !!item && (item.type === 'command' || item.type === 'action');

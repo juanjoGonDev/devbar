@@ -329,8 +329,23 @@ describe('src/config-store/store.ts', () => {
         showHiddenGroupsFold: true,
         showHiddenWorkflowsFold: false,
         autoUpdate: true,
+        resumeWindow: '10m',
         mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
       });
+    });
+
+    it('keeps a valid resume window and reads anything else as 10 minutes', async () => {
+      const store = await harness.open();
+      expect(
+        store.saveGlobalSettings({ resumeWindow: '4h' }).resumeWindow,
+      ).toBe('4h');
+      expect(
+        store.saveGlobalSettings({ resumeWindow: 'never' }).resumeWindow,
+      ).toBe('never');
+      expect(
+        store.saveGlobalSettings({ resumeWindow: 'forever' as never })
+          .resumeWindow,
+      ).toBe('10m');
     });
 
     it('keeps automatic updates on for settings saved before the switch existed', async () => {

@@ -1,4 +1,5 @@
 import https from 'node:https';
+import { isReleaseVersion } from './release-version.js';
 import type { AvailableUpdate, ReleaseSummary } from './domain-types.js';
 
 type UnknownRecord = Record<string, unknown>;
@@ -141,6 +142,11 @@ export function checkForUpdate({
           const release = record(raw),
             version = String(release.tag_name ?? '').replace(/^v/, ''),
             suffixes = releaseAssetSuffixes(platform, arch);
+          if (version && !isReleaseVersion(version)) {
+            console.warn(`[updates] versión de release ignorada: ${version}`);
+            resolve(null);
+            return;
+          }
           resolve(
             version && isNewerVersion(version, currentVersion)
               ? {

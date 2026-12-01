@@ -107,15 +107,15 @@ describe('src/logger.ts', () => {
     it('creates the log directory and announces the session and its cap', async () => {
       const file = path.join(tempDir(), 'nested', 'deeper', 'app.log');
 
-      init({ filePath: file, maxBytes: 1234 });
+      init({ filePath: file, version: '1.2.3', maxBytes: 1234 });
 
       const text = await readLogUntil(file, 'Log session started');
       expect(text).toContain(`Log session started → ${file} (cap 1234 bytes)`);
-      expect(text).toContain('[info ] [logger]');
+      expect(text).toContain('[v1.2.3] [info ] [logger]');
     });
 
     it('rejects a call with no file path', () => {
-      expect(() => init({ filePath: '' })).toThrow(
+      expect(() => init({ filePath: '', version: '1.2.3' })).toThrow(
         'logger.init requires { filePath }',
       );
     });
@@ -127,7 +127,7 @@ describe('src/logger.ts', () => {
     ])('falls back to the 5 MiB default for a %s cap', async (_label, cap) => {
       const file = path.join(tempDir(), 'app.log');
 
-      init({ filePath: file, maxBytes: cap });
+      init({ filePath: file, version: '1.2.3', maxBytes: cap });
 
       const text = await readLogUntil(file, 'Log session started');
       expect(text).toContain(`(cap ${5 * 1024 * 1024} bytes)`);
@@ -140,7 +140,7 @@ describe('src/logger.ts', () => {
       fs.writeFileSync(previous, 'OLDEST RUN\n');
       fs.writeFileSync(file, 'STALE FROM AN EARLIER RUN\n');
 
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
 
       const text = await readLogUntil(file, 'Log session started');
       expect(text).not.toContain('STALE FROM AN EARLIER RUN');
@@ -159,7 +159,7 @@ describe('src/logger.ts', () => {
         throw new Error('EBUSY');
       });
 
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
 
       const text = await readLogUntil(file, 'Log session started');
       expect(text).not.toContain('STALE');
@@ -169,7 +169,7 @@ describe('src/logger.ts', () => {
       const dir = tempDir();
       const file = path.join(dir, 'app.log');
 
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
 
       await readLogUntil(file, 'Log session started');
       expect(fs.existsSync(path.join(dir, 'app.previous.log'))).toBe(false);
@@ -183,7 +183,7 @@ describe('src/logger.ts', () => {
         .spyOn(process.stderr, 'write')
         .mockImplementation(() => true);
 
-      expect(() => init({ filePath: file })).not.toThrow();
+      expect(() => init({ filePath: file, version: '1.2.3' })).not.toThrow();
 
       expect(stderr).toHaveBeenCalledWith(
         expect.stringContaining('[logger] init failed:'),
@@ -206,7 +206,7 @@ describe('src/logger.ts', () => {
       'records a console.%s call as main output',
       async (level, label) => {
         const file = path.join(tempDir(), 'app.log');
-        init({ filePath: file });
+        init({ filePath: file, version: '1.2.3' });
         attachMainConsole();
 
         console[level]('hello', 'world');
@@ -220,7 +220,7 @@ describe('src/logger.ts', () => {
       const file = path.join(tempDir(), 'app.log');
       const seen: unknown[][] = [];
       console.info = (...args: unknown[]) => void seen.push(args);
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
 
       console.info('passed through', 42);
@@ -234,13 +234,13 @@ describe('src/logger.ts', () => {
       console.warn = () => {
         throw new Error('a broken console');
       };
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
 
       expect(() => console.warn('survives')).not.toThrow();
 
       const text = await readLogUntil(file, 'survives');
-      expect(text).toContain('[warn ] [main] survives');
+      expect(text).toContain('[v1.2.3] [warn ] [main] survives');
     });
 
     it.each([
@@ -253,7 +253,7 @@ describe('src/logger.ts', () => {
       ['an object', { a: 1 }, '{"a":1}'],
     ])('formats %s argument', async (_label, value, expected) => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
 
       console.log('marker', value);
@@ -264,7 +264,7 @@ describe('src/logger.ts', () => {
 
     it('formats an Error with its name, message and stack', async () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
       const error = new TypeError('boom');
 
@@ -277,7 +277,7 @@ describe('src/logger.ts', () => {
 
     it('does not let an unserializable argument kill the line', async () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
       const circular: Record<string, unknown> = { name: 'loop' };
       circular.self = circular;
@@ -294,7 +294,7 @@ describe('src/logger.ts', () => {
       const file = path.join(tempDir(), 'app.log');
       // The session header alone is already over this cap, so the very next
       // entry is the one that trips it.
-      init({ filePath: file, maxBytes: 10 });
+      init({ filePath: file, version: '1.2.3', maxBytes: 10 });
       attachMainConsole();
 
       console.log('DROPPED-ONE');
@@ -309,7 +309,7 @@ describe('src/logger.ts', () => {
 
     it('keeps writing while there is budget left', async () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file, maxBytes: 5_000 });
+      init({ filePath: file, version: '1.2.3', maxBytes: 5_000 });
       attachMainConsole();
 
       console.log('UNDER-THE-CAP');
@@ -357,7 +357,7 @@ describe('src/logger.ts', () => {
       ['error', 'error'],
     ])('maps renderer level %s to its label', async (level, label) => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       const { win, emit } = fakeWindow();
       attachWindowConsole(win, 'config');
 
@@ -369,7 +369,7 @@ describe('src/logger.ts', () => {
 
     it('locates an error by source and line, so a packaged crash is findable', () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       const { win, emit } = fakeWindow();
       attachWindowConsole(win, 'tray');
 
@@ -382,7 +382,7 @@ describe('src/logger.ts', () => {
 
     it('does not clutter a non-error line with its source', () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       const { win, emit } = fakeWindow();
       attachWindowConsole(win, 'tray');
 
@@ -395,19 +395,19 @@ describe('src/logger.ts', () => {
 
     it('falls back to "log" for a level it does not know', async () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       const { win, emit } = fakeWindow();
       attachWindowConsole(win, 'tray');
 
       emit('catastrophe', 'from-the-future');
 
       const text = await readLogUntil(file, 'from-the-future');
-      expect(text).toContain('[log  ] [tray] from-the-future');
+      expect(text).toContain('[v1.2.3] [log  ] [tray] from-the-future');
     });
 
     it('labels an empty origin rather than dropping the line', async () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       const { win, emit } = fakeWindow();
       attachWindowConsole(win, '');
 
@@ -426,7 +426,7 @@ describe('src/logger.ts', () => {
   describe('recent problems', () => {
     it('keeps warnings and errors apart from the log, tagged by source', () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
 
       console.log('not a problem');
@@ -446,7 +446,7 @@ describe('src/logger.ts', () => {
 
     it('tags a renderer problem with its window', () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       const handlers: ((d: object) => void)[] = [];
       const win = {
         webContents: {
@@ -472,7 +472,7 @@ describe('src/logger.ts', () => {
 
     it('still records problems once the byte cap drops log lines', () => {
       const file = path.join(tempDir(), 'app.log');
-      init({ filePath: file, maxBytes: 10 });
+      init({ filePath: file, version: '1.2.3', maxBytes: 10 });
       attachMainConsole();
 
       console.error('past the cap');
@@ -483,7 +483,7 @@ describe('src/logger.ts', () => {
     it('persists them next to app.log and reloads them on the next launch', () => {
       const dir = tempDir();
       const file = path.join(dir, 'app.log');
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       attachMainConsole();
       console.error('before the crash');
       flushProblems();
@@ -494,7 +494,7 @@ describe('src/logger.ts', () => {
       expect(saved.entries.map((e) => e.message)).toEqual(['before the crash']);
 
       // The relaunch: a new session that still knows what the last one hit.
-      init({ filePath: file });
+      init({ filePath: file, version: '1.2.3' });
       expect(recentProblems().map((p) => p.message)).toEqual([
         'before the crash',
       ]);

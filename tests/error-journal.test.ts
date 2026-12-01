@@ -77,6 +77,7 @@ function journal(
     fs: memory.fs,
     now: () => new Date(clock),
     session: options.session ?? 'S2',
+    appVersion: '1.2.3',
     setTimer: timers.setTimer,
     clearTimer: timers.clearTimer,
     ...(options.capacity ? { capacity: options.capacity } : {}),
@@ -100,12 +101,13 @@ function persisted(files: Map<string, string>): ProblemEntry[] {
 }
 
 describe('src/error-journal.ts', () => {
-  it('records warnings and errors with time, level, source and session', () => {
+  it('records warnings and errors with time, version, level, source and session', () => {
     const { j } = journal();
     j.record('error', 'main', 'download failed');
     expect(j.entries()).toEqual([
       {
         ts: '2026-09-30T10:00:00.000Z',
+        version: '1.2.3',
         level: 'error',
         source: 'main',
         message: 'download failed',
@@ -185,6 +187,8 @@ describe('src/error-journal.ts', () => {
     });
     j.record('warn', 'renderer:config', 'slow');
     expect(j.entries().map((e) => e.session)).toEqual(['S1', 'S2']);
+    // Written before entries carried a version: kept, just without one.
+    expect(j.entries().map((e) => e.version)).toEqual([undefined, '1.2.3']);
   });
 
   it('does not group a new message with an identical one from an older session', () => {

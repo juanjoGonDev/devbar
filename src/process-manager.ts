@@ -3,16 +3,19 @@ import { EventEmitter } from 'node:events';
 import { isWin } from './platform.js';
 import { expandTilde } from './path-helper.js';
 import { buildCmdline, buildCmdlineWindows } from './parse-command.js';
-import { parseProcessId } from './compound-id.js';
 import { matchesPattern, stripAnsi } from './process/log-filters.js';
 import { readLines } from './process/line-splitter.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
-  killGroup,
+  forceKillTrees,
   resolveSpawnEnv,
   serviceSpawnOptions,
+  serviceStdioOptions,
+  stopLabel,
 } from './process/spawn.js';
+import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
+import { ServiceJobs } from './process/service-jobs.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
   defaultState,
@@ -22,11 +25,23 @@ import {
   type ProcessEntry,
   type ProcessManagerEvents,
   type ResolvedTarget,
+  resolveTarget,
+  sysLine,
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
+
+/** What a service's log says when its stop gave up: its root exited
+ * (stuck «Deteniendo…», forced by a retry) or still runs. */
+const STOP_STUCK =
+  '■ No se pudo detener del todo: queda algún proceso. Pulsa «Forzar la detención» para terminarlo.';
+const STOP_FAILED =
+  '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.';
+/** Running, or still on its way out after a stop. */
+const live = (status: string): boolean =>
+  status === 'running' || status === 'stopping';
 export { deriveColor } from './process/tray-color.js';
 export type { ProcessEntry } from './process/state.js';
 
@@ -41,8 +56,17 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   // may already have run against a replaced state) could match a REUSED
   // pid and mislabel an unrelated process's natural exit as "stopped".
   private readonly killRequested = new Set<number>();
+  /** Each Windows service's job: every process it starts lives in it. */
+  private readonly jobs = new ServiceJobs();
+  /** The stop under way for each child: asking again joins it. */
+  private readonly stops = new WeakMap<object, Promise<StopResult>>();
   /** Port detection mutes its own probe's echo here (src/ports/probe-noise). */
   readonly probeNoise = createProbeNoise();
+  /** The quit's cleanup began: nothing new may start behind its stopAll. */
+  private closing = false;
+  shutdown(): void {
+    this.closing = true;
+  }
   constructor(private readonly configStore: ConfigStoreLike) {
     super();
   }
@@ -84,13 +108,9 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   pushLog(id: string, entry: LogEntry): void {
     let buffer = this.logs.get(id);
-    if (!buffer) {
-      buffer = [];
-      this.logs.set(id, buffer);
-    }
+    if (!buffer) this.logs.set(id, (buffer = []));
     const seq = this.getLogSeq(id) + 1;
-    this.logSeqs.set(id, seq);
-    entry.seq = seq;
+    this.logSeqs.set(id, (entry.seq = seq));
     buffer.push(entry);
     const limit = this.getLogLimit(id);
     if (buffer.length > limit) buffer.shift();
@@ -109,8 +129,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       return;
     }
     const seq = this.getLogSeq(id) + 1;
-    this.logSeqs.set(id, seq);
-    entry.seq = seq;
+    this.logSeqs.set(id, (entry.seq = seq));
     entry.replaces = previous.seq;
     buffer[buffer.length - 1] = entry;
     this.emit('log', { id, entry });
@@ -119,27 +138,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     this.states.delete(id);
   }
   resolveTarget(processId: unknown): ResolvedTarget | null {
-    const parsed = parseProcessId(processId);
-    if (parsed.kind === 'unknown' || parsed.kind === 'preAggregator')
-      return null;
-    const group = this.configStore.getGroup(parsed.groupId);
-    if (!group) return null;
-    if (parsed.kind === 'command') {
-      const target = group.commands.find(
-        (command) => command.id === parsed.commandId,
-      );
-      return target ? { group, target, kind: 'command' } : null;
-    }
-    if (parsed.kind === 'action') {
-      const target = group.actions.find(
-        (action) => action.id === parsed.actionId,
-      );
-      return target ? { group, target, kind: 'action' } : null;
-    }
-    const target = group.preScripts.find(
-      (script) => script.id === parsed.scriptId,
-    );
-    return target ? { group, target, kind: 'prescript' } : null;
+    return resolveTarget(this.configStore, processId);
   }
   recount(id: string): void {
     const state = this.states.get(id);
@@ -209,6 +208,24 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       .filter((entry) => entry.kind === 'command' && entry.status === 'running')
       .map((entry) => entry.id);
   }
+  /** The actions in flight: an update's restart re-runs them. */
+  runningActionIds(): string[] {
+    return this.allStates()
+      .filter((entry) => entry.kind === 'action' && entry.status === 'running')
+      .map((entry) => entry.id);
+  }
+  /** Everything still running, pre-scripts and confirm-gated ones included. */
+  runningIds(): string[] {
+    return [...this.states].flatMap(([id, s]) => (live(s.status) ? [id] : []));
+  }
+  /**
+   * Whether `id` ends with DevBar whatever happens: a Windows service in its
+   * job (see ./process/windows-job.ts). A POSIX process group does not.
+   */
+  endsWithDevBar(id: string): boolean {
+    const child = this.states.get(id)?.child;
+    return isWin && !!child && this.jobs.get(child) !== null;
+  }
   /** Root pid of every running command: what a socket scan walks down from. */
   runningCommandRoots(): Array<{ id: string; pid: number }> {
     return this.runningCommandIds().flatMap((id) => {
@@ -226,11 +243,15 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     );
   }
   start(processId: string): { ok: boolean; error?: string | undefined } {
+    if (this.closing) return { ok: false, error: 'DevBar se está cerrando' };
     const resolved = this.resolveTarget(processId);
     if (!resolved) return { ok: false, error: 'Process not found' };
     const { group, target, kind } = resolved,
       current = this.getState(processId);
     if (current.status === 'running') return { ok: true };
+    // Its port is not free yet: a second copy would collide with it.
+    if (current.status === 'stopping')
+      return { ok: false, error: 'Todavía se está deteniendo' };
     if (!target.command) {
       this.setState(processId, {
         status: 'stopped',
@@ -250,19 +271,31 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         : buildCmdline(target.command, target.args),
       spawnSpec = buildSpawnArgs(cmdline);
     const spawnEnv = resolveSpawnEnv(resolved);
+    // Only services get a job: what an action or a pre-script launches
+    // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
+    const makeJob = kind === 'command' ? this.jobs.factory() : null;
     let child: ChildProcessWithoutNullStreams;
+    let childStdio: ReturnType<typeof serviceStdioOptions> | null = null;
     try {
+      childStdio = serviceStdioOptions(kind === 'command');
+      // Slots 0–2 are always pipes; only internal fd 3 may be extra.
       child = spawn(spawnSpec.file, spawnSpec.args, {
         cwd,
         env: spawnEnv,
         shell: false,
+        stdio: childStdio.stdio,
         ...serviceSpawnOptions(),
-      });
+      }) as ChildProcessWithoutNullStreams;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       this.setState(processId, { status: 'stopped', lastError: message });
       return { ok: false, error: message };
+    } finally {
+      childStdio?.release();
     }
+    // Into a job at once: everything it starts from now on inherits it. A
+    // process it spawns in the microseconds before this call would not.
+    this.jobs.attach(child, child.pid, makeJob);
     const { warnRegex, errorRegex } = levelDetectors(resolved);
     // Until the process prints a real line, on either stream, a blank one is
     // an rc file starting up — however long that takes.
@@ -276,12 +309,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       child,
       logLimit,
     });
-    this.pushLog(processId, {
-      ts: Date.now(),
-      stream: 'sys',
-      level: null,
-      line: `▶ start: ${spawnSpec.description}  (cwd=${cwd})`,
-    });
+    this.pushLog(
+      processId,
+      sysLine(`▶ start: ${spawnSpec.description}  (cwd=${cwd})`),
+    );
     this.emit('change', this.getState(processId));
     const lines = {
       warnRegex,
@@ -290,9 +321,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       // badge the script in the logs sidebar for a line its run never judged.
       countsLevels: kind !== 'prescript',
       printedYet: () => printed,
-      printing: () => {
-        printed = true;
-      },
+      printing: () => void (printed = true),
       isProbeNoise: (cleaned: string) =>
         this.probeNoise.isNoise(processId, cleaned),
       silencedPatterns: (level: LogLevel) => {
@@ -310,12 +339,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     readLines(child.stdout, outputLines('stdout', lines));
     readLines(child.stderr, outputLines('stderr', lines));
     child.on('error', (error) => {
-      this.pushLog(processId, {
-        ts: Date.now(),
-        stream: 'sys',
-        level: 'error',
-        line: `✕ spawn error: ${error.message}`,
-      });
+      this.pushLog(
+        processId,
+        sysLine(`✕ spawn error: ${error.message}`, 'error'),
+      );
+      this.jobs.close(child);
       this.setState(processId, {
         status: 'stopped',
         lastError: `spawn error: ${error.message}`,
@@ -329,43 +357,50 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         signal === 'SIGTERM' ||
         signal === 'SIGKILL' ||
         (child.pid != null && this.killRequested.delete(child.pid));
-      this.pushLog(processId, {
-        ts: Date.now(),
-        stream: 'sys',
-        level: killed ? null : code !== 0 ? 'error' : null,
-        // On Windows the kill arrives via taskkill with a NULL signal (the
-        // killRequested set is win-only, so a signalless killed exit can
-        // only be a taskkill) — label it instead of logging "(null)".
-        line: killed
-          ? `■ stopped (${signal ?? 'taskkill'})`
-          : `■ exited with code ${code}`,
-      });
-      if (kind === 'action' || kind === 'prescript') {
+      // On Windows a stop ends it with no signal (the killRequested set is
+      // win-only): labelled by what ended it, never as "(null)".
+      this.pushLog(
+        processId,
+        killed
+          ? sysLine(stopLabel(child, signal))
+          : sysLine(`■ exited with code ${code}`, code !== 0 ? 'error' : null),
+      );
+      const lastError =
+        killed || code === 0 ? null : `exited with code ${code}`;
+      const ended = { lastError, lastFinishedAt: Date.now(), child: null };
+      const end = (): void => {
+        if (!this.owns(processId, child)) return;
+        // Its job is let go of, never ended: what the root left running on
+        // its own (a turbo or Gradle daemon) is the user's to keep.
+        this.jobs.close(child);
+        if (kind === 'command')
+          return void this.setState(processId, { ...ended, status: 'stopped' });
         this.setState(processId, {
+          ...ended,
           status: 'done',
-          lastError: killed
-            ? null
-            : code !== 0
-              ? `exited with code ${code}`
-              : null,
           lastExitCode: code,
-          lastFinishedAt: Date.now(),
-          child: null,
         });
         this.emit('action:done', { processId, code, group, target });
-      } else
-        this.setState(processId, {
-          status: 'stopped',
-          lastError: killed
-            ? null
-            : code !== 0
-              ? `exited with code ${code}`
-              : null,
-          lastFinishedAt: Date.now(),
-          child: null,
-        });
+      };
+      // A stop under way settles a service once its job is empty too.
+      if (this.stops.has(child) && this.jobs.holdEnding(child, end)) return;
+      end();
     });
     return { ok: true };
+  }
+  /**
+   * The last resort when the process is about to be terminated (Windows
+   * ending the session): every tree forced down at once, waited for while
+   * its budget lasts, only dispatched after (see `forceKillTrees`).
+   */
+  forceKillAll(): void {
+    const children = [...this.states.values()].flatMap((state) =>
+      live(state.status) && state.child ? [state.child] : [],
+    );
+    for (const child of children)
+      if (isWin && child.pid != null) this.killRequested.add(child.pid);
+    // A job ends every process of its service at once; the rest by tree.
+    forceKillTrees(this.jobs.forceAll(children));
   }
   /**
    * Stops every running service. A service whose stop FAILED (kill error or
@@ -375,70 +410,88 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    * survives for a later stop() to retry/escalate.
    */
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
-    const running = [...this.states]
-      .filter(([, state]) => state.status === 'running' && state.child)
-      .map(([id]) => id);
+    const ids = this.runningIds();
     const results = await Promise.all(
-      running.map(async (id) => ({ id, result: await this.stop(id) })),
+      ids.map(async (id) => ({ id, result: await this.stop(id) })),
     );
     const failed = results.filter((r) => !r.result.ok).map((r) => r.id);
     // Confirmed-stopped entries (including earlier stopped ones) release
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
-      if (state.status !== 'running' || !state.child) {
+      if (!live(state.status) || !state.child) {
         this.states.delete(id);
         this.logs.delete(id);
       }
     }
     return { ok: failed.length === 0, failed };
   }
-  async stop(id: string): Promise<{ ok: boolean; error?: string | undefined }> {
+  stop(id: string): Promise<StopResult> {
     const state = this.states.get(id);
-    if (!state?.child || state.status !== 'running') {
+    // A second click, or stopAll during a stop: no second helper or timer.
+    const inFlight = state?.child && this.stops.get(state.child);
+    if (inFlight) return inFlight;
+    // A failed stop whose root had exited is still `stopping`: stoppable.
+    if (!state?.child || !live(state.status)) {
       this.setState(id, { status: 'stopped', child: null });
-      return { ok: true };
+      return Promise.resolve({ ok: true });
     }
     const child = state.child;
     // Windows-only: on macOS/Linux the kill arrives as a signal, which the
     // exit handler sees directly (see killRequested).
     if (isWin && child.pid != null) this.killRequested.add(child.pid);
-    return new Promise((resolve) => {
-      let settled = false;
-      const timers = new Set<NodeJS.Timeout>();
-      const finish = (ok: boolean, error?: string) => {
-        if (settled) return;
-        settled = true;
-        // Drop the pid BEFORE resolving: the 6.5 s give-up path settles
-        // while the child is still alive, so its later exit may run
-        // against a replaced state and never delete it — a stale entry
-        // could then match a reused pid.
-        if (child.pid != null) this.killRequested.delete(child.pid);
-        for (const timer of timers) clearTimeout(timer);
-        if (!ok) {
-          // Failed stop (kill error or the 6.5 s give-up): the child may
-          // still be alive. Keep it tracked as RUNNING with its handle so
-          // a later start() cannot launch a duplicate on the same port —
-          // the exit handler settles it to stopped when it actually dies.
-          if (error) this.setState(id, { lastError: error });
-          resolve({ ok: false, error });
-          return;
-        }
-        this.setState(id, { status: 'stopped', child: null });
-        resolve({ ok: true });
-      };
-      timers.add(setTimeout(() => killGroup(child, 'SIGKILL'), 5000));
-      timers.add(
-        setTimeout(() => {
-          // Both kill attempts (initial + the 5 s SIGKILL / taskkill
-          // repeat) failed to reap the child. Resolve instead of
-          // hanging until the shutdown deadline — the caller can see
-          // the failure and the log line from killGroup says why.
-          finish(false, 'child still alive after forced kill');
-        }, 6500),
-      );
-      child.once('exit', () => finish(true));
-      const error = killGroup(child, 'SIGTERM');
-      if (error) finish(false, error.message);
-    });
+    // «Deteniendo…» until every process of it is gone: no stop or start
+    // meanwhile.
+    this.setState(id, { status: 'stopping', lastError: null });
+    const stopping = stopTree(child, ...this.jobs.stopPlan(child), id).then(
+      (result) => this.settleStop(id, child, result),
+    );
+    this.stops.set(child, stopping);
+    void stopping.finally(() => this.stops.delete(child));
+    return stopping;
+  }
+  /** Whether `id`'s current run is still `child`'s. */
+  private owns(id: string, child: object): boolean {
+    return this.states.get(id)?.child === child;
+  }
+  private settleStop(
+    id: string,
+    child: ChildProcessWithoutNullStreams,
+    result: StopResult,
+  ): StopResult {
+    // Drop the pid BEFORE resolving: the give-up path settles while the
+    // child may still be alive, so its later exit may run against a
+    // replaced state and never delete it — a stale entry could then match
+    // a reused pid.
+    if (child.pid != null) this.killRequested.delete(child.pid);
+    // Left by a service's root exit, settled once its job is empty (with
+    // no job, its exit already settled it).
+    const end =
+      this.jobs.takeEnding(child) ??
+      (() => {
+        this.jobs.close(child);
+        if (this.owns(id, child))
+          this.setState(id, { status: 'stopped', child: null });
+      });
+    const ours = this.owns(id, child);
+    // A stop succeeds only once its root's exit was told (stopTree). A
+    // failed one is said in the service's own log too: the control alone
+    // does not say why.
+    if (result.ok) end();
+    else if (!result.ok && ours && rootExited(child)) {
+      // Its root is gone but something of it is not: never `running` again
+      // (a later stop reaches the job only); stopped once the job drains.
+      this.setState(id, { lastError: result.error ?? null });
+      this.jobs.holdUntilDrained(child, end, () => this.owns(id, child));
+      // Unless the job drained right then: nothing is left to force.
+      if (this.owns(id, child) && this.getState(id).status === 'stopping')
+        this.pushLog(id, sysLine(STOP_STUCK));
+    } else if (!result.ok && ours) {
+      // Failed stop (kill error or the give-up) with the root alive: keep
+      // it RUNNING with its handle so a later start() cannot launch a
+      // duplicate on the same port — its exit settles it when it dies.
+      this.setState(id, { status: 'running', lastError: result.error ?? null });
+      this.pushLog(id, sysLine(STOP_FAILED));
+    }
+    return result;
   }
 }

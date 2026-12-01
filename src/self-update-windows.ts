@@ -1,4 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { isReleaseVersion } from './release-version.js';
+import { windowsTool } from './path-helper.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -174,7 +177,7 @@ export function portableContainerPath(execPath: string): string | null {
       // wmic is gone from current Windows images; CIM via powershell is
       // the portable way to ask "which exe is my parent".
       const out = execFileSync(
-        'powershell.exe',
+        windowsTool('powershell.exe'),
         [
           '-NoProfile',
           '-NonInteractive',
@@ -205,23 +208,71 @@ export function portableContainerPath(execPath: string): string | null {
   return result;
 }
 
-export function stageWindowsArtifact({
+export async function stageWindowsArtifact({
   filePath,
   destDir,
   fileName,
+  digest,
 }: {
   filePath: string;
   destDir: string;
   fileName: string;
-}): string {
+  /** The download's verified SHA-256: a staged copy with it is reused. */
+  digest?: string | undefined;
+}): Promise<string> {
   // Both the NSIS installer and the portable app are PE executables.
   if (!looksLikeWindowsExe(filePath))
     throw new Error('la descarga no parece un ejecutable de Windows válido');
-  fs.rmSync(destDir, { recursive: true, force: true });
-  fs.mkdirSync(destDir, { recursive: true });
-  const staged = path.join(destDir, fileName);
+  const existing = path.join(destDir, fileName);
+  // Every launch downloads the pending release again: the copy a previous
+  // launch staged is reused as is, never deleted from under whatever (an
+  // installer that ran, an antivirus scan) may still hold that dir.
+  const stagedDigest = digest
+    ? await sha256File(existing).catch(() => null)
+    : null;
+  if (stagedDigest !== null && stagedDigest === digest?.toLowerCase())
+    return existing;
+  const dir = clearStagingDir(destDir);
+  const staged = path.join(dir, fileName);
   fs.copyFileSync(filePath, staged);
   return staged;
+}
+
+/**
+ * Empty `destDir` for a new copy. When Windows refuses (the dir or a file in
+ * it is still held open), stage into a fresh sibling instead of failing the
+ * update: the caller swaps from, and keeps from pruning, the path returned.
+ */
+function clearStagingDir(destDir: string): string {
+  try {
+    fs.rmSync(destDir, { recursive: true, force: true });
+    fs.mkdirSync(destDir, { recursive: true });
+    return destDir;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code ?? '';
+    // ENOTEMPTY / EEXIST: a file appeared or stayed mid-removal (another
+    // process writing into the dir) — the same «held» case.
+    if (!['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY', 'EEXIST'].includes(code))
+      throw err;
+    const fallback = `${destDir}-${Date.now()}`;
+    fs.mkdirSync(fallback, { recursive: true });
+    return fallback;
+  }
+}
+
+/**
+ * A file's SHA-256 (lowercase hex), streamed: a ~100 MB installer must not
+ * hold the main thread. Rejects when it cannot be read (a copy still held
+ * open, say) — staging then clears the dir, or falls back to a sibling.
+ */
+function sha256File(filePath: string): Promise<string> {
+  const hash = createHash('sha256');
+  return new Promise((resolve, reject) => {
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk: Buffer | string) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
+  });
 }
 
 const BAT_ENV_CLEAR_LINES = [
@@ -243,6 +294,47 @@ const BAT_ENV_CLEAR_LINES = [
  * a path or argument would be consumed before assignment or use.
  */
 const batPct = (value: string): string => value.replaceAll('%', '%%');
+
+/** The paths a bat works on, by the name it uses for each. */
+type BatPaths = Partial<Record<'target' | 'staged' | 'installer', string>>;
+
+/** The environment variable carrying each path into the bat. */
+const batPathVar = (name: keyof BatPaths): string =>
+  `DEVBAR_SWAP_${name.toUpperCase()}`;
+
+/**
+ * The paths travel to the bat in its ENVIRONMENT, never in its text: the
+ * environment is UTF-16, while cmd.exe reads the .bat in the console's OEM
+ * code page, which mangles a non-ASCII user name («José») into a path that
+ * does not exist. It also needs no %-escaping: cmd expands a variable once.
+ */
+function batPathEnv(paths: BatPaths): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(paths).map(([name, value]) => [
+      batPathVar(name as keyof BatPaths),
+      value,
+    ]),
+  );
+}
+
+/**
+ * Copy each path into the bat's own short name, then drop the variable so
+ * the relaunched app does not inherit it. No quotes inside the stored value:
+ * the later `"%var%"` expansions add their own pair.
+ */
+function pathLines(names: Array<keyof BatPaths>): string[] {
+  return names.flatMap((name) => [
+    `set "${name}=%${batPathVar(name)}%"`,
+    `set "${batPathVar(name)}="`,
+  ]);
+}
+
+/** The version lands in the bat: anything but a plain semver is refused. */
+function batVersion(version: string): string {
+  if (!isReleaseVersion(version))
+    throw new Error(`versión de actualización no válida: ${version}`);
+  return version;
+}
 
 /** Double-quote for .bat embedding, doubling any inner quote AND percent. */
 function batQuote(value: string): string {
@@ -268,7 +360,7 @@ const PID_WAIT_LINES = (pid: number): string[] => [
   'if errorlevel 1 goto :pidgone',
   'set /a tries+=1',
   'if %tries% geq 150 (',
-  '  echo [%date% %time%] giving up: old pid still present >> "%log%"',
+  '  echo [%date% %time%] [%ver%] giving up: old pid still present >> "%log%"',
   '  del /q "%~dp0devbar-pid.tmp" 2>nul',
   '  exit /b 1',
   ')',
@@ -291,14 +383,13 @@ const PID_WAIT_LINES = (pid: number): string[] => [
  */
 export function buildSwapBat({
   pid,
-  target,
-  staged,
+  version,
   relaunchArgs,
   markerPath,
 }: {
   pid: number;
-  target: string;
-  staged: string;
+  /** The version being installed: every swap.log line names it. */
+  version: string;
   relaunchArgs?: string[] | null | undefined;
   markerPath?: string | null | undefined;
 }): string {
@@ -308,20 +399,14 @@ export function buildSwapBat({
   return [
     '@echo off',
     'setlocal',
-    // NO quotes inside the stored value: `set "name=value"` keeps
-    // everything to the final quote as the value, and the later `"%var%"`
-    // expansions add their own pair. batQuote here would embed literal
-    // quotes in %target%, producing double-quoted (broken) paths —
-    // exactly the case with a space in the directory.
-    `set "target=${batPct(target)}"`,
-    `set "staged=${batPct(staged)}"`,
-    // (batPct: a literal % in a path would be expanded by cmd.exe on the SET line itself)
+    ...pathLines(['target', 'staged']),
     'set "backup=%target%.devbar-old"',
+    `set "ver=v${batVersion(version)}"`,
     'set "log=%~dp0swap.log"',
-    'echo [%date% %time%] swap bat started >> "%log%"',
+    'echo [%date% %time%] [%ver%] swap bat started >> "%log%"',
     ...BAT_ENV_CLEAR_LINES,
     ...PID_WAIT_LINES(pid),
-    'echo [%date% %time%] pid gone, swapping >> "%log%"',
+    'echo [%date% %time%] [%ver%] pid gone, swapping >> "%log%"',
     'rem let the GPU/render helper processes wind down before we move the file',
     'ping -n 3 127.0.0.1 >nul',
     ':swap',
@@ -332,11 +417,11 @@ export function buildSwapBat({
     'copy /y "%staged%" "%target%" >> "%log%" 2>&1 || goto :fail',
     'del /f /q "%backup%" 2>nul',
     ...(markerLine ? [markerLine] : []),
-    'echo [%date% %time%] swap done, relaunching >> "%log%"',
+    'echo [%date% %time%] [%ver%] swap done, relaunching >> "%log%"',
     relaunch,
     'exit /b 0',
     ':fail',
-    'echo [%date% %time%] swap failed, rolling back >> "%log%"',
+    'echo [%date% %time%] [%ver%] swap failed, rolling back >> "%log%"',
     'if exist "%backup%" (',
     '  del /f /q "%target%" 2>nul',
     '  move /y "%backup%" "%target%"',
@@ -361,7 +446,7 @@ export function buildSwapBat({
  * dangling quote after cmd's reduction and the bat would silently never
  * run — verified on CI.
  */
-function spawnBat(scriptPath: string): void {
+function spawnBat(scriptPath: string, paths: BatPaths): void {
   // `||`, not `??`: `??` only catches undefined, so COMSPEC="" would
   // reach spawn('') — the swap bat would never launch, and since the app
   // quits straight after, the user would be left with no update and no
@@ -371,6 +456,7 @@ function spawnBat(scriptPath: string): void {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
+    env: { ...process.env, ...batPathEnv(paths) },
   }).unref();
 }
 
@@ -378,6 +464,7 @@ function spawnBat(scriptPath: string): void {
 export function spawnSwapBat({
   scriptPath,
   pid,
+  version,
   target,
   staged,
   relaunchArgs,
@@ -385,6 +472,7 @@ export function spawnSwapBat({
 }: {
   scriptPath: string;
   pid: number;
+  version: string;
   target: string;
   staged: string;
   relaunchArgs?: string[] | null | undefined;
@@ -393,9 +481,9 @@ export function spawnSwapBat({
   fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
   fs.writeFileSync(
     scriptPath,
-    buildSwapBat({ pid, target, staged, relaunchArgs, markerPath }),
+    buildSwapBat({ pid, version, relaunchArgs, markerPath }),
   );
-  spawnBat(scriptPath);
+  spawnBat(scriptPath, { target, staged });
 }
 
 /**
@@ -413,14 +501,13 @@ export function spawnSwapBat({
  */
 export function buildInstallerBat({
   pid,
-  installer,
-  target,
+  version,
   relaunchArgs,
   markerPath,
 }: {
   pid: number;
-  installer: string;
-  target: string;
+  /** The version being installed: every install.log line names it. */
+  version: string;
   relaunchArgs?: string[] | null | undefined;
   markerPath?: string | null | undefined;
 }): string {
@@ -432,29 +519,27 @@ export function buildInstallerBat({
   return [
     '@echo off',
     'setlocal',
-    // NO quotes inside the stored value (same rule as buildSwapBat):
-    // `set "name=value"` keeps everything to the final quote as the
-    // value, and the later `start "" "%target%"` adds its own pair.
-    `set "target=${batPct(target)}"`,
+    ...pathLines(['target', 'installer']),
+    `set "ver=v${batVersion(version)}"`,
     'set "log=%~dp0install.log"',
-    'echo [%date% %time%] installer bat started (waiting for old pid) >> "%log%"',
+    'echo [%date% %time%] [%ver%] installer bat started (waiting for old pid) >> "%log%"',
     ...BAT_ENV_CLEAR_LINES,
     ...PID_WAIT_LINES(pid),
-    'echo [%date% %time%] pid gone, launching installer >> "%log%"',
+    'echo [%date% %time%] [%ver%] pid gone, launching installer >> "%log%"',
     'rem let the GPU/render helper processes release their file locks',
     'ping -n 3 127.0.0.1 >nul',
     // Run the installer directly: a plain PE launch that also yields the
     // installer's exit code for the log.
-    `${batQuote(installer)} /S`,
+    '"%installer%" /S',
     'if not errorlevel 1 goto :relaunch',
     'rem one retry: a lingering helper process may still hold a file lock',
     'ping -n 5 127.0.0.1 >nul',
-    `${batQuote(installer)} /S`,
+    '"%installer%" /S',
     'if not errorlevel 1 goto :relaunch',
-    'echo [%date% %time%] installer FAILED with code %errorlevel%, not relaunching >> "%log%"',
+    'echo [%date% %time%] [%ver%] installer FAILED with code %errorlevel%, not relaunching >> "%log%"',
     'exit /b 1',
     ':relaunch',
-    'echo [%date% %time%] installer done, relaunching app >> "%log%"',
+    'echo [%date% %time%] [%ver%] installer done, relaunching app >> "%log%"',
     relaunch,
     ...(markerLine ? [markerLine] : []),
     'exit /b 0',
@@ -466,6 +551,7 @@ export function buildInstallerBat({
 export function spawnInstallerBat({
   scriptPath,
   pid,
+  version,
   installer,
   target,
   relaunchArgs,
@@ -473,6 +559,7 @@ export function spawnInstallerBat({
 }: {
   scriptPath: string;
   pid: number;
+  version: string;
   installer: string;
   target: string;
   relaunchArgs?: string[] | null | undefined;
@@ -481,7 +568,7 @@ export function spawnInstallerBat({
   fs.mkdirSync(path.dirname(scriptPath), { recursive: true });
   fs.writeFileSync(
     scriptPath,
-    buildInstallerBat({ pid, installer, target, relaunchArgs, markerPath }),
+    buildInstallerBat({ pid, version, relaunchArgs, markerPath }),
   );
-  spawnBat(scriptPath);
+  spawnBat(scriptPath, { target, installer });
 }

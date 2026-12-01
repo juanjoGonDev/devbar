@@ -23,6 +23,7 @@ describe('src/main/updater.ts', () => {
         lastCheckAt: null,
         currentVersion: '1.2.0',
         phase: { state: 'idle' },
+        scheduledInstall: null,
       });
       expect(h.updater.available()).toBeNull();
       expect(h.updater.staged()).toBeNull();
@@ -289,6 +290,95 @@ describe('src/main/updater.ts', () => {
       log.mockRestore();
     });
 
+    it('checks every five minutes until stopped', async () => {
+      vi.useFakeTimers();
+      try {
+        let checks = 0;
+        const h = harness({
+          checkForUpdate: () => {
+            checks += 1;
+            return Promise.resolve(null);
+          },
+        });
+        h.updater.startCheckLoop({ on: () => undefined });
+        h.updater.startCheckLoop({ on: () => undefined }); // one loop, however often it is started
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        expect(checks).toBe(2);
+        h.updater.stop();
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        expect(checks).toBe(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('aborts an in-flight download once stopped for the quit', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const signals: (AbortSignal | undefined)[] = [];
+      const h = harness({
+        downloadFile: (_url, dest, options) => {
+          signals.push(options?.signal);
+          return Promise.resolve(dest);
+        },
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      expect(signals[0]?.aborted).toBe(false);
+      h.updater.stop();
+      expect(signals[0]?.aborted).toBe(true);
+      log.mockRestore();
+    });
+
+    it('treats a download the quit aborted as no failure', async () => {
+      const abort = Object.assign(new Error('The operation was aborted'), {
+        name: 'AbortError',
+        code: 'ABORT_ERR',
+      });
+      let downloads = 0;
+      const h = harness({
+        downloadFile: (_url, dest) => {
+          downloads += 1;
+          return downloads === 1
+            ? Promise.reject(abort)
+            : Promise.resolve(dest);
+        },
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() => expect(downloads).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.banners).toEqual([]);
+      // Not marked as failed: the next check may stage it again.
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() => expect(downloads).toBe(2));
+      log.mockRestore();
+    });
+
+    it('keeps the dir a locked staging fell back to out of the prune', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const h = harness({
+        stageDownloadedArtifact: (input) => {
+          // The version dir was held open, so the copy went to a sibling.
+          const fallback = `${input.destDir}-1700000000000`;
+          h.dirs.set(updatesDir, [
+            ...(h.dirs.get(updatesDir) ?? []),
+            path.basename(input.destDir),
+            path.basename(fallback),
+          ]);
+          return Promise.resolve({
+            version: input.version,
+            appPath: path.join(fallback, 'DevBar-setup.exe'),
+          });
+        },
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() =>
+        expect(h.removed).toContain(path.join(updatesDir, '1.2.0')),
+      );
+      expect(h.dirs.get(updatesDir)).toContain('1.3.0-1700000000000');
+      log.mockRestore();
+    });
+
     it('survives an unreadable updates directory while pruning', () => {
       const warn = vi
         .spyOn(console, 'warn')
@@ -367,7 +457,7 @@ describe('src/main/updater.ts', () => {
           version: update.version,
           appPath: '/staged',
         });
-        h.confirm.answer = true;
+        h.confirm.answer = 'confirm';
         await expect(h.updater.applyUpdate()).resolves.toEqual({
           ok: true,
           quitting: true,
@@ -394,7 +484,7 @@ describe('src/main/updater.ts', () => {
       const h = harness();
       await h.updater.runUpdateCheck();
       await stagedAndAsked(h);
-      h.confirm.answer = true;
+      h.confirm.answer = 'confirm';
       await expect(h.updater.applyUpdate()).resolves.toEqual({
         ok: true,
         quitting: true,
@@ -444,7 +534,7 @@ describe('src/main/updater.ts', () => {
       });
       await h.updater.runUpdateCheck();
       await stagedAndAsked(h);
-      h.confirm.answer = true;
+      h.confirm.answer = 'confirm';
       await expect(h.updater.applyUpdate()).resolves.toMatchObject({
         ok: false,
         error: 'permission denied',

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   loadRendererWindow,
@@ -30,6 +30,7 @@ function updateStatus(version: string | null): UpdateStatus {
       : null,
     staged: null,
     lastCheckAt: null,
+    scheduledInstall: null,
     currentVersion: '0.0.0',
     phase: { state: 'idle' },
   };
@@ -224,6 +225,127 @@ describe('renderer/tray.ts status strips', () => {
       await win.push('onUpdatePhase', { state: 'idle' });
       expect(strip().hidden).toBe(true);
       expect(strips().hidden).toBe(true);
+    });
+
+    describe('an install postponed to a time', () => {
+      const today = new Date();
+      const at = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        // Tomorrow: today's 22:00 is already past late in the evening.
+        today.getDate() + 1,
+        22,
+        0,
+      ).toISOString();
+      const scheduled = (): UpdateStatus => ({
+        ...updateStatus('9.9.9'),
+        staged: { version: '9.9.9', appPath: '/tmp/DevBar.app' },
+        scheduledInstall: { version: '9.9.9', at, resume: true },
+      });
+
+      it('says when it installs, with install now and cancel', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        expect(strip().hidden).toBe(false);
+        expect(stripText(strip())).toBe(
+          '[clock] Se instalará mañana a las 22:00 Instalar ahora [x]',
+        );
+        click(strip().querySelector('.strip-text-btn') ?? strip());
+        expect(win.callCount('installUpdateNow')).toBe(1);
+        const cancel = strip().querySelector('.prestep-cancel');
+        expect(cancel?.getAttribute('aria-label')).toBe(
+          'Cancelar la instalación programada',
+        );
+        click(cancel ?? strip());
+        expect(win.callCount('cancelScheduledInstall')).toBe(1);
+      });
+
+      it('keeps its time current while it shows: pending once it has passed', async () => {
+        const win = await openTray();
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+        try {
+          const soon = new Date(Date.now() + 90_000).toISOString();
+          await win.push('onUpdateStatus', {
+            ...scheduled(),
+            scheduledInstall: { version: '9.9.9', at: soon, resume: true },
+          });
+          expect(stripText(strip())).toContain('Se instalará');
+          vi.setSystemTime(Date.now() + 120_000);
+          vi.advanceTimersByTime(60_000);
+          expect(stripText(strip())).toContain('Instalación pendiente');
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('shows the phase a pushed status carries, not an older pushed one', async () => {
+        const win = await openTray();
+        await win.push('onUpdatePhase', {
+          state: 'restarting',
+          version: '9.9.9',
+        });
+        await win.push('onUpdateStatus', {
+          ...scheduled(),
+          phase: { state: 'idle' },
+        });
+        expect(stripText(strip())).toContain('Se instalará mañana a las 22:00');
+      });
+
+      it('runs «Instalar ahora» once while its first click is pending', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        const install =
+          strip().querySelector<HTMLButtonElement>('.strip-text-btn');
+        click(install ?? strip());
+        expect(install?.disabled).toBe(true);
+        click(install ?? strip());
+        expect(win.callCount('installUpdateNow')).toBe(1);
+      });
+
+      it('words a copy that is no longer staged', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        click(strip().querySelector('.strip-text-btn') ?? strip());
+        await win.settle('installUpdateNow', {
+          ok: false,
+          error: 'not_staged',
+        });
+        expect(byId('toast').textContent).toBe(
+          'No se pudo actualizar: la actualización ya no está preparada; busca de nuevo',
+        );
+      });
+
+      it('says so when «Instalar ahora» could not even be asked', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        const install =
+          strip().querySelector<HTMLButtonElement>('.strip-text-btn');
+        click(install ?? strip());
+        await win.fail('installUpdateNow', new Error('ipc gone'));
+        expect(byId('toast').textContent).toBe(
+          'No se pudo actualizar: ipc gone',
+        );
+        expect(install?.disabled).toBe(false);
+      });
+
+      it('gives way to a running update step', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', scheduled());
+        await win.push('onUpdatePhase', {
+          state: 'restarting',
+          version: '9.9.9',
+        });
+        expect(stripText(strip())).not.toContain('Se instalará');
+      });
+
+      it('shows nothing for a schedule of a version no longer staged', async () => {
+        const win = await openTray();
+        await win.push('onUpdateStatus', {
+          ...scheduled(),
+          staged: { version: '9.9.8', appPath: '/tmp/DevBar.app' },
+        });
+        expect(strip().hidden).toBe(true);
+      });
     });
 
     it('shows the phase from the initial read when nothing was pushed', async () => {

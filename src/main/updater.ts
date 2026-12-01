@@ -1,22 +1,25 @@
 import path from 'node:path';
 import { errorMessage } from './ipc-validators.js';
-import {
-  installedBundleIdOf,
-  shouldNotifyUpdate,
-  shouldStageUpdate,
-} from './update-plan.js';
+import { installedBundleIdOf, shouldStageUpdate } from './update-plan.js';
 import {
   runAssistedUpdate,
   type ApplyUpdateResult,
   type AssistedUpdateDeps,
 } from './assisted-update.js';
 import { createLinuxUpdateFlow, type LinuxUpdateDeps } from './linux-update.js';
+import { createUpdateStopper } from './update-stopper.js';
+import {
+  createInstallSchedule,
+  type InstallScheduleStore,
+} from './install-schedule.js';
+import type { ConfirmAnswer } from './confirm-queue.js';
 import { pruneStagedVersions } from './update-prune.js';
-import { downloadVerified } from './update-download.js';
+import { createStagingRetries, downloadVerified } from './update-download.js';
 import { installStagedUpdate } from './install-staged-update.js';
 import {
   applyAndReport,
   copyPhaseCommand,
+  createAvailableNotifier,
   noticeReady,
   showPhaseFile,
 } from './update-actions.js';
@@ -75,6 +78,7 @@ export interface UpdaterDeps extends AssistedUpdateDeps, LinuxUpdateDeps {
     destDir: string;
     version: string;
     kind: StagedKind;
+    digest?: string | undefined;
   }) => Promise<StagedUpdate>;
   extractUpdate: (input: {
     zipPath: string;
@@ -98,10 +102,13 @@ export interface UpdaterDeps extends AssistedUpdateDeps, LinuxUpdateDeps {
   ) => void;
   refreshTrayIcon: () => void;
   configFocused: () => boolean;
+  configOpen: () => boolean;
   /** The «Actualizar automáticamente» switch, read on every automatic check. */
   autoUpdate: () => boolean;
-  /** The «Reiniciar e instalar» modal (see install-staged-update.ts). */
-  confirmInstall: (version: string) => Promise<boolean>;
+  /** The install modal; «Posponer…» answers `later` with its chosen time. */
+  confirmInstall: (version: string) => Promise<ConfirmAnswer>;
+  /** Where an install postponed to a time is kept (the config store). */
+  installSchedule: InstallScheduleStore;
   copyText: (text: string) => Promise<void>;
   showItemInFolder: (target: string) => void;
 }
@@ -115,10 +122,19 @@ const BANNER_TITLE = 'DevBar — actualización';
 const MODAL_OWNS_UPDATE = 'aviso de instalación abierto o descarga en curso';
 const OPEN_UPDATES = { cta: { label: 'Ver', action: 'open-about' } };
 
-export function createUpdater(deps: UpdaterDeps): Updater {
+export function createUpdater(injected: UpdaterDeps): Updater {
+  const stopper = createUpdateStopper(injected.downloadFile);
+  const deps = {
+    ...injected,
+    downloadFile: stopper.downloadFile,
+    confirmInstall: (version: string) => schedule.confirm(version),
+    // An install that starts, by whatever route, is the one a schedule
+    // waited for: it must not run (or ask) again after the relaunch.
+    markUpdateExit: (resume: boolean) =>
+      schedule.forgetOn(injected.markUpdateExit, resume),
+  };
   let availableUpdate: AvailableUpdate | null = null;
   let lastUpdateCheckAt: string | null = null; // ISO of the last completed check
-  let updateNotifiedThisLaunch = false; // banner shown at most once per launch
   let stagedUpdate: StagedUpdate | null = null; // downloaded, waiting for restart
   let stagingVersion: string | null = null; // download in flight, avoid duplicates
   let asking = false; // the install modal is waiting for an answer
@@ -126,8 +142,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   // check was asked for: it gets the slot when the download ends.
   let pendingStage: { update: AvailableUpdate; manual: boolean } | null = null;
   // The automatic loop must not re-pull ~100 MB every 5 minutes after a
-  // failure; an explicit retry from the user clears the entry.
-  const stagingFailedVersions = new Set<string>();
+  // failure: a version waits for an explicit retry, or, when it is the one
+  // scheduled to install, for a growing wait between tries.
+  const failures = createStagingRetries();
   // Versions this Mac cannot launch, with the reason. Unlike a failed
   // download, retrying cannot help, and the assisted .dmg route never runs
   // the check: a retry must answer the reason instead of taking that route.
@@ -135,41 +152,29 @@ export function createUpdater(deps: UpdaterDeps): Updater {
   let devUpdateSimulated = false;
   const phase = createPhaseStore((next) => deps.send('updates:phase', next));
   const linux = createLinuxUpdateFlow(deps, phase);
+  const schedule = createInstallSchedule({
+    ...deps, // its store and configOpen
+    confirmInstall: injected.confirmInstall,
+    stagedVersion: () => stagedUpdate?.version ?? null,
+    busy: () => asking || stagingVersion !== null || isBusyPhase(phase.get()),
+    installable: () => swappable() !== null,
+    install: (resume) => updater.installStagedHeadless(resume),
+    ask: () => void applyUpdateAndReport(),
+    changed: () => broadcastStatus(),
+  });
 
-  function status(): UpdateStatus {
-    return {
-      available: availableUpdate,
-      staged: stagedUpdate,
-      lastCheckAt: lastUpdateCheckAt,
-      currentVersion: deps.appVersion(),
-      phase: phase.get(),
-    };
-  }
-
-  function broadcastStatus(): void {
-    deps.send('updates:status', status());
-  }
+  const status = (): UpdateStatus => ({
+    available: availableUpdate,
+    staged: stagedUpdate,
+    lastCheckAt: lastUpdateCheckAt,
+    currentVersion: deps.appVersion(),
+    phase: phase.get(),
+    scheduledInstall: schedule.current(),
+  });
+  const broadcastStatus = (): void => deps.send('updates:status', status());
 
   /** Non-insistent notice for the manual (assisted) route. */
-  function notifyUpdateAvailable(
-    update: AvailableUpdate,
-    manual: boolean,
-  ): void {
-    if (
-      !shouldNotifyUpdate({
-        manual,
-        notifiedThisLaunch: updateNotifiedThisLaunch,
-        configFocused: deps.configFocused(),
-      })
-    )
-      return;
-    updateNotifiedThisLaunch = true;
-    deps.showBannerNotification(
-      BANNER_TITLE,
-      `v${update.version} disponible.`,
-      OPEN_UPDATES,
-    );
-  }
+  const notifyUpdateAvailable = createAvailableNotifier(deps, BANNER_TITLE);
 
   function announceStaged(staged: StagedUpdate): void {
     // A newer release turned up while this one downloaded: this copy is no
@@ -197,14 +202,21 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     // check's to stage and ask about, never an unrequested assisted download.
     // `swappable`: the staged copy is still the release and still fits the
     // install folder; otherwise there is nothing to ask about here.
-    if (swappable()) void applyUpdateAndReport();
+    // Unless the user already chose a time for it.
+    if (swappable() && !schedule.holds(staged.version))
+      void applyUpdateAndReport();
   }
 
-  /** Drop the other staged versions, never the one being unpacked now. */
+  /**
+   * Drop the other staged versions, never the one being unpacked now nor the
+   * dir the staged copy actually lives in (a sibling of its version dir when
+   * Windows held that one open).
+   */
   const pruneStagedUpdates = (keep: string): void =>
     pruneStagedVersions(deps.updaterFs, deps.updatesDir(), [
       keep,
       stagingVersion,
+      stagedUpdate ? path.basename(path.dirname(stagedUpdate.appPath)) : null,
     ]);
 
   /**
@@ -230,15 +242,14 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         version,
         stagedVersion: stagedUpdate?.version ?? null,
         stagingVersion,
-        failedVersions: stagingFailedVersions,
+        failedVersions: failures,
       })
     )
       return null;
     // The open install modal is about the staged copy: staging a newer one
     // would prune it from under the answer. The next check stages it.
-    if (asking) return null;
     const plan = deps.stageableAsset(update, deps.installedAppPath());
-    if (!plan) return null;
+    if (asking || !plan) return null;
     stagingVersion = version;
     const updatesDir = deps.updatesDir();
     const filePath = path.join(updatesDir, plan.fileName);
@@ -257,7 +268,10 @@ export function createUpdater(deps: UpdaterDeps): Updater {
           destDir: path.join(updatesDir, version),
           version,
           kind: plan.kind,
+          digest: download.digest,
         });
+      // The quit: no failure, no follow-up staging (`finally` still cleans).
+      else if (download.aborted) return null;
       else failure = download.reason;
     } catch (err) {
       failure = `no se pudo preparar: ${errorMessage(err)}`;
@@ -278,9 +292,20 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     }
     if (failure === null && stagedUpdate) announceStaged(stagedUpdate);
     if (failure !== null) {
-      stagingFailedVersions.add(version);
-      // Not the once-per-launch notice: a failure is news even after it.
-      if (!deps.configFocused())
+      // Retrying cannot help a copy that failed its check, or a system it
+      // does not support; a broken download may well work next time.
+      const permanent =
+        phase.get().state === 'verify-failed' ||
+        unsupportedVersions.has(version);
+      const scheduled = schedule.current()?.version === version;
+      // A version scheduled to install keeps being staged at each check
+      // until it works; a time chosen for one that never can is dropped,
+      // and the banner says why.
+      const first = failures.failed(version, permanent || !scheduled);
+      if (permanent && scheduled) schedule.cancel();
+      // Not the once-per-launch notice: a failure is news even after it —
+      // its first only: a scheduled version keeps retrying.
+      if (first && !deps.configFocused())
         deps.showBannerNotification(
           BANNER_TITLE,
           `No se pudo preparar v${version}: ${failure}`,
@@ -294,38 +319,6 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     if (next && (next.manual || deps.autoUpdate()))
       void stageUpdate(next.update, next.manual);
     return failure;
-  }
-
-  /**
-   * Linux, where the Updates pane drives each step: install a verified .deb,
-   * keep pointing at a manual download, retry a failed in-place staging, or
-   * download what this install shape wants.
-   */
-  async function applyLinuxUpdate(
-    update: AvailableUpdate,
-    current: UpdatePhase,
-    target: string | null,
-  ): Promise<ApplyUpdateResult> {
-    const sameVersion = phaseVersion(current) === update.version;
-    if (
-      sameVersion &&
-      linux.hasPackage(update.version) &&
-      (current.state === 'ready-to-install' ||
-        current.state === 'install-failed')
-    )
-      return linux.install(update.version);
-    if (
-      sameVersion &&
-      current.state === 'ready-to-install' &&
-      current.install === 'manual'
-    )
-      return { ok: true, path: current.path };
-    if (deps.stageableAsset(update, target)) {
-      stagingFailedVersions.delete(update.version); // the user asked to retry
-      const failure = await stageUpdate(update);
-      return failure === null ? { ok: true } : { ok: false, error: failure };
-    }
-    return linux.download(update);
   }
 
   async function applyUpdate(): Promise<ApplyUpdateResult> {
@@ -350,7 +343,16 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         () => (asking = false),
       );
     } else if (deps.platform === 'linux')
-      res = await applyLinuxUpdate(update, current, target);
+      res = await linux.apply(
+        update,
+        current,
+        deps.stageableAsset(update, target)
+          ? () => {
+              failures.delete(update.version); // a retry
+              return stageUpdate(update);
+            }
+          : null,
+      );
     else res = await runAssistedUpdate(deps, update, phase);
     // Failures that went through the phase store are logged there already.
     if (!res.ok && !res.cancelled && !isFailurePhase(phase.get()))
@@ -384,17 +386,22 @@ export function createUpdater(deps: UpdaterDeps): Updater {
     return { staged, target };
   };
 
-  return {
+  const updater: Updater = {
     status,
     broadcastStatus,
     pruneStagedUpdates,
     applyUpdate,
     canInstallStaged: () => swappable() !== null,
-    installStagedHeadless: async () => {
+    // Headless (a phone, «Instalar ahora»): a postponed install's own
+    // «Volver a iniciar…» choice still stands.
+    installStagedHeadless: async (resume?: boolean) => {
+      // A swap already under way (a double click): never a second one.
+      if (isBusyPhase(phase.get())) return { ok: false, busy: true };
       const ready = swappable();
       if (!ready) return { ok: false, error: 'not_staged' };
       return installStagedUpdate(deps, phase, ready.staged, ready.target, {
         ask: false,
+        resume: resume ?? schedule.current()?.resume ?? true,
       });
     },
     available: () => availableUpdate,
@@ -409,7 +416,12 @@ export function createUpdater(deps: UpdaterDeps): Updater {
      * is reported as such — never as "up to date".
      */
     async runUpdateCheck({ manual = false } = {}) {
-      if (!manual && !deps.autoUpdate()) return status();
+      // With automatic updates off, an install the user scheduled is still
+      // theirs: the check runs only to stage that version again (a restart
+      // forgot the staged copy), never to discover another one.
+      const automatic = manual || deps.autoUpdate();
+      const scheduled = schedule.current()?.version ?? null;
+      if (!automatic && scheduled === null) return status();
       if (manual && isSettledPhase(phase.get()))
         phase.set({ state: 'checking' });
       let found: AvailableUpdate | null;
@@ -427,6 +439,10 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         return status();
       }
       lastUpdateCheckAt = new Date().toISOString();
+      if (!automatic && found?.version !== scheduled) {
+        schedule.cancel(); // that release is no longer the one on offer
+        return status();
+      }
       // A simulated update owns the slot until the dev panel releases it, and
       // the install modal owns it while it waits (a phone installs that one);
       // a newer release is picked up by the next check.
@@ -451,8 +467,9 @@ export function createUpdater(deps: UpdaterDeps): Updater {
         // the download is on disk — one notice ("reinicia") beats two.
         if (deps.stageableAsset(found, deps.installedAppPath())) {
           // The switch may have gone off while the check was in flight.
-          if (manual || deps.autoUpdate()) void stageUpdate(found, manual);
-        } else notifyUpdateAvailable(found, manual);
+          if (manual || deps.autoUpdate() || found.version === scheduled)
+            void stageUpdate(found, manual);
+        } else notifyUpdateAvailable(found.version, manual);
       }
       broadcastStatus();
       return status();
@@ -487,10 +504,21 @@ export function createUpdater(deps: UpdaterDeps): Updater {
 
     installedBundleId: () => installedBundleIdOf(deps),
 
+    startCheckLoop: (power) => {
+      stopper.startLoop(() => void updater.runUpdateCheck());
+      schedule.follow(power); // a timer sleeps with the machine
+    },
+    cancelScheduledInstall: () => schedule.cancel(),
+    stop: () => {
+      stopper.stop();
+      schedule.stop(); // its record stays for the next launch
+    },
+
     setSimulatedUpdate(update): void {
       if (asking || stagingVersion !== null) throw new Error(MODAL_OWNS_UPDATE);
       devUpdateSimulated = update !== null;
       availableUpdate = update;
     },
   };
+  return updater;
 }

@@ -19,7 +19,10 @@ type PendingImpact = {
 const RELEASE_PREFIXES = ['assets/', 'renderer/', 'src/'];
 
 const RELEASE_EXACT_PATHS = new Set([
+  // Registry and auth still come from .npmrc; every other pnpm setting
+  // (overrides, node-linker, allowed builds) lives in pnpm-workspace.yaml.
   '.npmrc',
+  'pnpm-workspace.yaml',
   'scripts/build-macos-release.sh',
   'scripts/build.ts',
   // Shared by build.ts and the release verifiers; a change to it changes

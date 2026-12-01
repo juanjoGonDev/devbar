@@ -5,6 +5,7 @@ import {
 } from '../src/ports/socket-scanner.js';
 import { createPortWatcher } from '../src/ports/port-watcher.js';
 import type { ListenSocket } from '../src/ports/socket-parsers.js';
+import { windowsTool } from '../src/path-helper.js';
 
 const PS = ['  100     1', '  101   100', '  102   101', '  200     1'].join(
   '\n',
@@ -72,8 +73,8 @@ describe('src/ports/socket-scanner.ts + src/ports/port-watcher.ts', () => {
 
     it('uses netstat on Windows and keeps only the tree pids', async () => {
       const { run, calls } = fakeRunner({
-        'powershell.exe': '100 1\r\n101 100\r\n',
-        netstat:
+        [windowsTool('powershell.exe')]: '100 1\r\n101 100\r\n',
+        [windowsTool('netstat.exe')]:
           '  TCP    0.0.0.0:3000   0.0.0.0:0   LISTENING   101\r\n' +
           '  TCP    0.0.0.0:135    0.0.0.0:0   LISTENING   4\r\n',
       });
@@ -84,7 +85,11 @@ describe('src/ports/socket-scanner.ts + src/ports/port-watcher.ts', () => {
       expect(result.get(100)).toEqual([
         { pid: 101, host: '0.0.0.0', port: 3000 },
       ]);
-      expect(calls.map((c) => c.file)).toEqual(['powershell.exe', 'netstat']);
+      // Absolute System32 paths: a PATH lookup could run a planted copy.
+      expect(calls.map((c) => c.file)).toEqual([
+        windowsTool('powershell.exe'),
+        windowsTool('netstat.exe'),
+      ]);
     });
 
     it('runs nothing when there is no root', async () => {

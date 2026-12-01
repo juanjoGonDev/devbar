@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { ConfirmAnswer } from '../src/main/confirm-queue.js';
 import { harness, update } from './helpers/updater-harness.js';
 import type { UpdaterDeps } from '../src/main/updater.js';
 import type { AvailableUpdate } from '../src/domain-types.js';
@@ -151,13 +152,18 @@ describe('src/main/updater.ts — Linux flow and reporting', () => {
     it('restarts a staged AppImage once the install modal says yes', async () => {
       vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const box = vi.fn(() => Promise.resolve({ response: 0 }));
-      let answer: (yes: boolean) => void = () => undefined;
+      let answer: (decision: 'confirm' | 'cancel') => void = () => undefined;
       const h = linux({
         messageBox: box,
         confirmInstall: (version) => {
           h.asked.push(version);
-          return new Promise<boolean>((resolve) => {
-            answer = resolve;
+          return new Promise<ConfirmAnswer>((resolve) => {
+            answer = (decision) =>
+              resolve(
+                decision === 'confirm'
+                  ? { decision, resume: true }
+                  : { decision },
+              );
           });
         },
         stageableAsset: () => ({
@@ -175,7 +181,7 @@ describe('src/main/updater.ts — Linux flow and reporting', () => {
       expect(h.calls, 'nothing restarts before the answer').not.toContain(
         'spawnSwap',
       );
-      answer(true);
+      answer('confirm');
       await vi.waitFor(() => expect(h.calls).toContain('quit:200'));
       expect(h.calls.filter((call) => call === 'spawnSwap')).toHaveLength(1);
       expect(

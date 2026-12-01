@@ -9,8 +9,14 @@ import {
   withheldGroupIds,
   type AutoStartPlan,
 } from '../autostart-schedule.js';
-import type { Group, LogEntry, Workflow } from '../domain-types.js';
+import type {
+  Group,
+  LogEntry,
+  ResumeWindow,
+  Workflow,
+} from '../domain-types.js';
 import { runnableScriptCount } from '../pipeline-graph.js';
+import { resumeGate, type ResumeKind } from '../session-resume.js';
 import type { RunResult } from '../pre-script-runner.js';
 import { startupWorkflow } from '../workflows.js';
 
@@ -35,6 +41,7 @@ interface StartupProcessManager {
 }
 
 interface StartupConfigStore {
+  getGlobalSettings: () => { resumeWindow: ResumeWindow };
   listGroups: () => Group[];
   listWorkflows: () => Workflow[];
 }
@@ -45,10 +52,18 @@ export interface StartupDeps {
   workflowRunner: {
     run: (workflowId: string, cause: 'startup') => Promise<RunResult>;
     current: (workflowId: string) => Promise<RunResult> | null;
+    /** Which run is the latest, and whether it still runs. */
+    runState: (workflowId: string) => { runId: number; status: string } | null;
   };
-  /** Consumes (and deletes) the previous session's snapshot. */
-  consumeSnapshot: (canResume: (id: string) => boolean) => {
+  /** Consumes (and deletes) the previous session's snapshot, as fresh as
+   *  `resumeWindow` (the user's setting) allows. */
+  consumeSnapshot: (
+    canResume: (id: string, kind: ResumeKind) => boolean,
+    resumeWindow: ResumeWindow,
+  ) => {
     resume: string[];
+    actions: string[];
+    workflows: string[];
     reason: string;
   };
   broadcastToast: (kind: string, message: string) => void;
@@ -67,6 +82,8 @@ export interface Startup {
   onWorkflowBlockComplete: (event: {
     workflowId: string;
     blockId: string;
+    /** The run it belongs to: early completions keep only the latest's. */
+    runId?: number;
   }) => void;
   /** Whether the runner's generic failure toast would say anything new. */
   shouldShowGenericFailureToast: () => boolean;
@@ -89,6 +106,26 @@ export function createStartup(deps: StartupDeps): Startup {
     /** Awaiting groups already started — each starts at most once. */
     started: Set<string>;
   } | null = null;
+
+  /** Block completions seen before the boot auto-start, per workflow. */
+  const earlyCompleted = new Map<
+    string,
+    { runId: number | undefined; blocks: Set<string> }
+  >();
+  /** The boot auto-start began: later completions are no longer early. */
+  let bootStarted = false;
+
+  /** Start every group the completed blocks now release, each only once. */
+  function releaseCompleted(
+    active: NonNullable<typeof activeAutoStartRelease>,
+  ) {
+    for (const groupId of releasableGroupIds(active.plan, active.completed)) {
+      if (active.started.has(groupId)) continue;
+      active.started.add(groupId);
+      const group = active.groupsById.get(groupId);
+      if (group) startGroupAutoStartCommands(group);
+    }
+  }
 
   function startGroupAutoStartCommands(group: Group): void {
     const eligible = (group.commands || []).filter(
@@ -139,45 +176,114 @@ export function createStartup(deps: StartupDeps): Startup {
      * bypass a confirmation gate.
      */
     resumeSavedServices(): void {
-      const canResume = (id: string): boolean => {
-        const resolved = processManager.resolveTarget(id);
-        if (!resolved || resolved.kind !== 'command') return false;
-        if (!resolved.target.command || !resolved.target.command.trim())
-          return false;
-        return !resolved.target.confirm;
-      };
-      const decision = deps.consumeSnapshot(canResume);
-      if (decision.resume.length === 0) return;
-      let started = 0;
-      for (const id of decision.resume) {
-        const result = processManager.start(id);
-        if (result.ok) started++;
-        else console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
-      }
-      console.log(
-        `[resume] ${started}/${decision.resume.length} services restored (reason: ${decision.reason})`,
+      // Nothing that would ask first is resumed unattended: no confirm-gated
+      // command or action, no workflow whose manual trigger confirms.
+      const canResume = resumeGate({
+        resolveTarget: (id) => processManager.resolveTarget(id),
+        workflow: (id) =>
+          configStore.listWorkflows().find((w) => w.id === id) ?? null,
+      });
+      const decision = deps.consumeSnapshot(
+        canResume,
+        configStore.getGlobalSettings().resumeWindow,
       );
-      // No window may exist yet (tray app) — then this is a harmless no-op.
-      deps.broadcastToast(
-        'ok',
-        started === decision.resume.length
-          ? `Servicios restaurados: ${started}`
-          : `Servicios restaurados: ${started} de ${decision.resume.length}`,
+      const processes = [...decision.resume, ...decision.actions];
+      // No window may exist yet (tray app) — then a toast is a harmless no-op.
+      // «Restaurados: 2 servicios y 1 acción», or «Restaurados 1 de 2
+      // servicios y 1 de 1 acción» as an error when not everything came back.
+      // Each kind is [done, total, singular, plural].
+      const report = (
+        counts: Array<[number, number, string, string]>,
+        [one, many]: [string, string],
+      ): void => {
+        const kinds = counts.filter(([, total]) => total > 0);
+        const done = kinds.reduce((sum, [n]) => sum + n, 0);
+        const total = kinds.reduce((sum, [, n]) => sum + n, 0);
+        const noun = (n: number, single: string, plural: string): string =>
+          n === 1 ? single : plural;
+        console.log(
+          `[resume] ${many}: ${done}/${total} (reason: ${decision.reason})`,
+        );
+        if (done === total)
+          deps.broadcastToast(
+            'ok',
+            `${total === 1 ? one : many}: ${kinds
+              .map(([n, , single, plural]) => `${n} ${noun(n, single, plural)}`)
+              .join(' y ')}`,
+          );
+        else
+          deps.broadcastToast(
+            'error',
+            `${many} ${kinds
+              .map(
+                ([n, of, single, plural]) =>
+                  `${n} de ${of} ${noun(of, single, plural)}`,
+              )
+              .join(' y ')}`,
+          );
+      };
+      if (processes.length > 0) {
+        const startAll = (ids: readonly string[]): number =>
+          ids.filter((id) => {
+            const result = processManager.start(id);
+            if (!result.ok)
+              console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
+            return result.ok;
+          }).length;
+        report(
+          [
+            [
+              startAll(decision.resume),
+              decision.resume.length,
+              'servicio',
+              'servicios',
+            ],
+            [
+              startAll(decision.actions),
+              decision.actions.length,
+              'acción',
+              'acciones',
+            ],
+          ],
+          ['Restaurado', 'Restaurados'],
+        );
+      }
+      if (decision.workflows.length === 0) return;
+      // A workflow runs again from its start, as at boot (no manual confirm),
+      // and counts once its run succeeded: reported apart, when all settle.
+      let succeeded = 0;
+      const runs = decision.workflows.map(async (id) => {
+        const res = await workflowRunner.run(id, 'startup');
+        if (res.ok) succeeded++;
+        else console.warn(`[resume] ${id}: ${res.error ?? 'run failed'}`);
+      });
+      void Promise.all(runs).then(() =>
+        report(
+          [[succeeded, decision.workflows.length, 'workflow', 'workflows']],
+          ['Relanzado', 'Relanzados'],
+        ),
       );
     },
 
     startGroupAutoStartCommands,
 
-    onWorkflowBlockComplete({ workflowId, blockId }): void {
+    onWorkflowBlockComplete({ workflowId, blockId, runId }): void {
       const active = activeAutoStartRelease;
-      if (!active || active.workflowId !== workflowId) return;
-      active.completed.add(blockId);
-      for (const groupId of releasableGroupIds(active.plan, active.completed)) {
-        if (active.started.has(groupId)) continue;
-        active.started.add(groupId);
-        const group = active.groupsById.get(groupId);
-        if (group) startGroupAutoStartCommands(group);
+      if (!active) {
+        // A run already going before the boot release exists (one resumed
+        // after an update): kept, in case the boot run adopts that run.
+        if (bootStarted) return;
+        const known = earlyCompleted.get(workflowId);
+        // A newer run's blocks replace an older run's: only the run still
+        // going at boot can be the one adopted.
+        const blocks =
+          known && known.runId === runId ? known.blocks : new Set<string>();
+        earlyCompleted.set(workflowId, { runId, blocks: blocks.add(blockId) });
+        return;
       }
+      if (active.workflowId !== workflowId) return;
+      active.completed.add(blockId);
+      releaseCompleted(active);
     },
 
     /**
@@ -197,6 +303,7 @@ export function createStartup(deps: StartupDeps): Startup {
     },
 
     async autoStartAllMarkedCommands(): Promise<void> {
+      bootStarted = true;
       // Only run pre-scripts when DevBar was launched by the OS at login — not
       // on every manual app restart. This protects the user from re-running
       // expensive `make setup` style scripts every time they reopen DevBar.
@@ -252,14 +359,31 @@ export function createStartup(deps: StartupDeps): Startup {
       };
       activeAutoStartRelease = release;
       try {
-        // Capture the in-flight run BEFORE awaiting. `run()` returns its
-        // promise synchronously, so nothing can settle between these two
-        // statements; reading `current()` after the await instead loses a
-        // manual run that finished in that window, leaving the synthetic
-        // `already_running` result — which reports a cancellation as a failure
-        // and loses the real run's `aggregatorId`.
-        const attempt = workflowRunner.run(workflow.id, 'startup');
+        // Capture the run already in flight BEFORE starting one: after
+        // `run()`, `current()` answers the fresh run instead, and a run that
+        // was going (resumed, or a manual ▶▶) is the one to adopt. Not after
+        // the await either, which loses a manual run that finished in that
+        // window, leaving the synthetic `already_running` result — which
+        // reports a cancellation as a failure and loses the real run's
+        // `aggregatorId`.
         const inFlight = workflowRunner.current(workflow.id);
+        const attempt = workflowRunner.run(workflow.id, 'startup');
+        // Adopting a run that was already going: the blocks it finished
+        // before this release existed count too. Otherwise they belonged to
+        // a run that is over, and count for nothing.
+        const early = earlyCompleted.get(workflow.id);
+        earlyCompleted.clear();
+        // Only the very run adopted: blocks of an earlier one count for none.
+        const adopted = workflowRunner.runState(workflow.id);
+        if (
+          inFlight &&
+          early &&
+          adopted?.status === 'running' &&
+          adopted.runId === early.runId
+        ) {
+          for (const blockId of early.blocks) release.completed.add(blockId);
+          releaseCompleted(release);
+        }
         let res = await attempt;
         if (!res.ok && res.error === 'already_running' && inFlight) {
           // A manual run (e.g. the tray ▶▶) was already in flight when boot

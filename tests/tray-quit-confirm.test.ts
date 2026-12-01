@@ -175,6 +175,19 @@ describe('renderer/tray/quit-confirm.ts', () => {
       );
     });
 
+    it('counts a service whose stop gave up, not one still stopping', async () => {
+      const stuck = groupState('api', ['stopping', 'stopping']);
+      const first = stuck.commands[0];
+      if (first) first.lastError = 'No se pudo detener: queda algún proceso';
+      await openTray([stuck]);
+
+      click(power());
+
+      expect(squash(byId('quit-dialog-note'))).toBe(
+        'Se parará 1 servicio en marcha.',
+      );
+    });
+
     it('speaks in the singular for one', async () => {
       await openTray([groupState('api', ['running'])]);
 
@@ -277,7 +290,9 @@ describe('renderer/tray/quit-confirm.ts', () => {
       await openTray();
       click(power());
 
-      // A click whose target is the dialog itself fell on the backdrop.
+      // A press and click whose target is the dialog itself fell on the
+      // backdrop.
+      dialog().dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
       click(dialog());
       await drain();
 

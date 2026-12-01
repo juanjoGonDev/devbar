@@ -1,5 +1,6 @@
 import type { DetectedPort, ProcessStatus } from '../../src/domain-types.js';
 import type { GroupState } from '../../src/ipc-contract.js';
+import { stuckStopping } from '../log-status.js';
 
 /**
  * What the settings window knows about each group's live processes: main's
@@ -11,41 +12,65 @@ export interface GroupRuntime {
   set(states: readonly GroupState[]): void;
   /** Commands and actions of the group that are starting or running. */
   runningCount(groupId: string): number;
+  /** Those asked to stop and not gone yet. */
+  stoppingCount(groupId: string): number;
+  /** Of those, the ones whose stop gave up: something of them is left. */
+  stuckCount(groupId: string): number;
   /** The folder's checked-out branch, or null when main reports none. */
   branch(groupId: string): string | null;
-  isRunning(groupId: string, itemId: string): boolean;
+  /** What an item is doing now; null when it is settled. */
+  activity(groupId: string, itemId: string): Activity | null;
   /** The ports a command listens on now, primary first; [] when none. */
   ports(groupId: string, commandId: string): readonly DetectedPort[];
 }
 
-function inProgress(status: ProcessStatus | 'idle' | undefined): boolean {
+type Status = ProcessStatus | 'idle' | undefined;
+
+/** Running (or starting), on its way out, or stuck there: its stop gave up. */
+export type Activity = 'running' | 'stopping' | 'stuck';
+
+function inProgress(status: Status): boolean {
   return status === 'running' || status === 'starting';
 }
+
+const stopping = (status: Status): boolean => status === 'stopping';
 
 export function createGroupRuntime(): GroupRuntime {
   const byGroup = new Map<string, GroupState>();
 
-  function liveIds(groupId: string): string[] {
+  function idsWhere(groupId: string, test: (s: Status) => boolean): string[] {
     const found = byGroup.get(groupId);
     if (!found) return [];
     return [
       ...(found.commands ?? [])
-        .filter((c) => inProgress(c.status))
+        .filter((c) => test(c.status))
         .map((c) => c.commandId),
       ...(found.actions ?? [])
-        .filter((a) => inProgress(a.status))
+        .filter((a) => test(a.status))
         .map((a) => a.actionId),
     ];
   }
+
+  /** Only a service's stop can get stuck: an action has no job. */
+  const stuckIds = (groupId: string): string[] =>
+    (byGroup.get(groupId)?.commands ?? [])
+      .filter(stuckStopping)
+      .map((c) => c.commandId);
 
   return {
     set: (states) => {
       byGroup.clear();
       for (const entry of states) byGroup.set(entry.groupId, entry);
     },
-    runningCount: (groupId) => liveIds(groupId).length,
+    runningCount: (groupId) => idsWhere(groupId, inProgress).length,
+    stoppingCount: (groupId) => idsWhere(groupId, stopping).length,
+    stuckCount: (groupId) => stuckIds(groupId).length,
     branch: (groupId) => byGroup.get(groupId)?.currentBranch ?? null,
-    isRunning: (groupId, itemId) => liveIds(groupId).includes(itemId),
+    activity: (groupId, itemId) => {
+      if (idsWhere(groupId, inProgress).includes(itemId)) return 'running';
+      if (stuckIds(groupId).includes(itemId)) return 'stuck';
+      return idsWhere(groupId, stopping).includes(itemId) ? 'stopping' : null;
+    },
     ports: (groupId, commandId) =>
       byGroup
         .get(groupId)

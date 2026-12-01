@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { group } from './helpers/config-window.js';
 import {
   click,
+  clickOutside,
   el,
   mcpClient,
   mcpState,
@@ -399,7 +400,7 @@ describe('renderer/config/mcp-revoke-dialog.ts', () => {
   it('does nothing on a click outside it', async () => {
     win = await openWith([ALLOWED]);
     choose(ALLOWED.id, 'Revocar acceso');
-    click(dialog());
+    clickOutside(dialog());
     expect(dialog().open).toBe(false);
     expect(win.callCount('revokeMcpClient')).toBe(0);
   });

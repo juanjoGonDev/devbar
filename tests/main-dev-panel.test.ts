@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import {
   createDevHooks,
   createFixtureHost,
@@ -289,7 +290,7 @@ describe('src/main/dev-panel.ts', () => {
         fixtureEnvironment({
           ...base,
           isPackaged: false,
-          exists: (target) => target === '/repo/.git',
+          exists: (target) => target === path.join(base.appPath, '.git'),
         }),
       ).toEqual({
         platform: 'darwin',

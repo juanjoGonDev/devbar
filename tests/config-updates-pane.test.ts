@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openConfigWindow, updateStatus } from './helpers/config-window.js';
 import type { RendererWindow } from './helpers/renderer-dom.js';
@@ -121,6 +121,85 @@ describe('renderer/config/updates-pane.ts', () => {
       expect(button('apply-update').textContent).toBe(
         'Reiniciar e instalar v9.9.9',
       );
+    });
+
+    it('says when a postponed install runs, offering it now or not at all', async () => {
+      win = await openConfigWindow();
+      const today = new Date();
+      const at = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        // Tomorrow: today's 22:00 is already past late in the evening.
+        today.getDate() + 1,
+        22,
+        0,
+      ).toISOString();
+      await win.settle('getUpdateStatus', {
+        ...staged('9.9.9'),
+        scheduledInstall: { version: '9.9.9', at, resume: true },
+      });
+      expect(statusText()).toContain('Se instalará mañana a las 22:00');
+      expect(button('apply-update').textContent).toBe('Instalar ahora');
+      const cancel = button('cancel-scheduled-install');
+      expect(cancel.hidden).toBe(false);
+      button('apply-update').click();
+      expect(win.callCount('installUpdateNow')).toBe(1);
+      expect(win.callCount('applyUpdate')).toBe(0);
+      cancel.click();
+      expect(win.callCount('cancelScheduledInstall')).toBe(1);
+    });
+
+    it('keeps a schedule’s time current: pending once it has passed', async () => {
+      win = await openConfigWindow();
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+      try {
+        const soon = new Date(Date.now() + 90_000).toISOString();
+        await win.settle('getUpdateStatus', {
+          ...staged('9.9.9'),
+          scheduledInstall: { version: '9.9.9', at: soon, resume: true },
+        });
+        expect(statusText()).toContain('Se instalará');
+        vi.setSystemTime(Date.now() + 120_000);
+        vi.advanceTimersByTime(60_000);
+        expect(statusText()).toContain('Instalación pendiente');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('installs once however often «Instalar ahora» is clicked meanwhile', async () => {
+      win = await openConfigWindow();
+      const today = new Date();
+      const at = new Date(
+        today.getFullYear(),
+        today.getMonth(),
+        today.getDate(),
+        23,
+        0,
+      ).toISOString();
+      await win.settle('getUpdateStatus', {
+        ...staged('9.9.9'),
+        scheduledInstall: { version: '9.9.9', at, resume: true },
+      });
+      button('apply-update').click();
+      expect(button('apply-update').disabled).toBe(true);
+      button('apply-update').click();
+      expect(win.callCount('installUpdateNow')).toBe(1);
+    });
+
+    it('names what its cancel button cancels', async () => {
+      win = await openConfigWindow();
+      const cancel = button('cancel-scheduled-install');
+      expect(cancel.getAttribute('aria-label')).toBe(
+        'Cancelar la instalación programada',
+      );
+      expect(tipOf(cancel)).toBe('Cancelar la instalación programada');
+    });
+
+    it('hides the cancel button with nothing scheduled', async () => {
+      win = await openConfigWindow();
+      await win.settle('getUpdateStatus', staged('9.9.9'));
+      expect(button('cancel-scheduled-install').hidden).toBe(true);
     });
 
     it('ignores an empty status', async () => {

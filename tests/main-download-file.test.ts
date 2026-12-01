@@ -25,6 +25,8 @@ interface FakeRequest {
 
 let dir: string;
 let requested: string[];
+/** The request options each `https.get` was given, in order. */
+let requestOptions: { signal?: AbortSignal }[];
 
 /**
  * Replaces https.get with a scripted sequence and records the URLs asked for,
@@ -34,12 +36,13 @@ function script(responses: ScriptedResponse[], onRequest?: () => void): void {
   let index = 0;
   vi.spyOn(https, 'get').mockImplementation(((
     url: string,
-    _opts: unknown,
+    opts: { signal?: AbortSignal },
     cb: (
       res: Readable & { statusCode?: number; headers: Record<string, unknown> },
     ) => void,
   ) => {
     requested.push(url);
+    requestOptions.push(opts);
     const spec = responses[index++] ?? { status: 200, body: '' };
     const res = new Readable({ read() {} }) as Readable & {
       statusCode?: number;
@@ -77,6 +80,7 @@ describe('src/main/download-file.ts', () => {
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devbar-download-'));
     requested = [];
+    requestOptions = [];
   });
 
   afterEach(() => {
@@ -104,6 +108,18 @@ describe('src/main/download-file.ts', () => {
         'https://github.test/a.zip',
         'https://cdn.test/a.zip',
       ]);
+    });
+
+    it('hands the abort signal to every request, redirects included', async () => {
+      script([
+        { status: 302, location: 'https://cdn.test/a.zip' },
+        { status: 200, body: 'ok' },
+      ]);
+      const { signal } = new AbortController();
+      await downloadFile('https://github.test/a.zip', path.join(dir, 'a.zip'), {
+        signal,
+      });
+      expect(requestOptions.map((o) => o.signal)).toEqual([signal, signal]);
     });
 
     it('resolves a relative Location against the current URL', async () => {

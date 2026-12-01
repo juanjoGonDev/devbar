@@ -101,7 +101,7 @@ describe('src/process-manager.ts — spawn', () => {
    *  swapped and restored explicitly (vi.restoreAllMocks would not). */
   async function withStdoutIsTTY(
     isTTY: boolean | undefined,
-    fn: () => Promise<void>,
+    fn: () => void | Promise<void>,
   ): Promise<void> {
     const original = Object.getOwnPropertyDescriptor(process, 'stdout')!;
     // stdout is an accessor property; swap it for a plain data descriptor.
@@ -114,6 +114,20 @@ describe('src/process-manager.ts — spawn', () => {
       await fn();
     } finally {
       Object.defineProperty(process, 'stdout', original);
+    }
+  }
+
+  async function withIsolatedServiceConsole(
+    fn: () => void | Promise<void>,
+  ): Promise<void> {
+    const original = process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
+    process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE = '1';
+    try {
+      await fn();
+    } finally {
+      if (original === undefined)
+        delete process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
+      else process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE = original;
     }
   }
 
@@ -137,6 +151,21 @@ describe('src/process-manager.ts — spawn', () => {
   });
 
   describe('serviceSpawnOptions — Windows', () => {
+    it('isolates packaged GUI services even when the launcher supplied a terminal', async () => {
+      vi.resetModules();
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
+      const mod = await import('../src/process-manager.js');
+      await withIsolatedServiceConsole(() =>
+        withStdoutIsTTY(true, () => {
+          expect(mod.serviceSpawnOptions()).toStrictEqual({
+            detached: false,
+            windowsHide: true,
+            windowsVerbatimArguments: true,
+          });
+        }),
+      );
+    });
+
     it('attached, and NO windowsHide from a terminal: the service shares the console so Ctrl+C / closing the window reaches it too', async () => {
       vi.resetModules();
       vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');

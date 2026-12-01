@@ -75,7 +75,10 @@ export interface ScheduleRunner {
     startFn: () => Promise<boolean>,
   ) => Promise<boolean>;
   checkSchedules: (now: Date) => Promise<void>;
+  /** A first check a second after boot, then one every wall-clock minute. */
   startScheduleLoop: () => void;
+  /** DevBar is quitting: no check starts anything from now on. */
+  stopScheduleLoop: () => void;
   /** True exactly once per scheduled action start, on its `action:done`. */
   claimScheduledAction: (processId: string) => boolean;
 }
@@ -92,6 +95,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
   // watching).
   const scheduledActionPids = new Set<string>();
   let schedulesInFlight = false;
+  let stopped = false;
 
   /**
    * Evaluate one schedulable target (command or action) at `now`. Seeds
@@ -114,10 +118,12 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
       configStore.setScheduleLastRun(key, at.toISOString()); // seed only
       return false;
     }
-    if (!due(last)) return false;
+    // The quit: this occurrence is the next launch's, marker untouched.
+    if (!due(last) || stopped) return false;
     let didStart = false;
     if (running()) onSkip();
     else didStart = (await startFn()) === true;
+    if (stopped && !didStart) return false; // it began while one asked
     // Advance the marker even on a declined confirmation, so we don't re-prompt
     // for the same occurrence on every tick.
     configStore.setScheduleLastRun(key, at.toISOString());
@@ -135,7 +141,9 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
       pid,
       (last) => isDue(sched, last, at),
       at,
-      () => processManager.getState(pid).status === 'running',
+      // A stopping one is not started over: its previous run is still there.
+      () =>
+        ['running', 'stopping'].includes(processManager.getState(pid).status),
       startFn,
       () =>
         processManager.pushLog(pid, {
@@ -190,13 +198,16 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
               .map((c) => makeCommandId(group.id, c.id))
               .filter(
                 (p) =>
-                  p !== pid && processManager.getState(p).status === 'running',
+                  p !== pid &&
+                  ['running', 'stopping'].includes(
+                    processManager.getState(p).status,
+                  ),
               );
             for (const p of others) await processManager.stop(p);
           }
           try {
-            processManager.start(pid);
-            return true;
+            // Refused (DevBar quitting, still stopping…): not started.
+            return processManager.start(pid).ok;
           } catch (err) {
             console.error(`schedule start ${group.name}/${cmd.name}:`, err);
             return false;
@@ -209,7 +220,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
         const ran = await evaluateSchedule(pid, act.schedule, at, async () => {
           if (!(await confirmIfNeeded(act, group))) return false;
           try {
-            processManager.start(pid);
+            if (!processManager.start(pid).ok) return false;
             scheduledActionPids.add(pid); // notify on its action:done
             return true;
           } catch (err) {
@@ -228,7 +239,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
   // modal, so a tick/resume mid-run must not re-evaluate the still-due target
   // and queue another modal (or double-start it). One run at a time.
   async function checkSchedules(at: Date): Promise<void> {
-    if (schedulesInFlight) return;
+    if (schedulesInFlight || stopped) return;
     schedulesInFlight = true;
     try {
       await runSchedulesOnce(at);
@@ -248,11 +259,16 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
      * :00 second, then tick every 60s from there.
      */
     startScheduleLoop(): void {
+      setTimer(() => void checkSchedules(new Date()), 1000);
       const msToNextMinute = 60000 - (now() % 60000);
       setTimer(() => {
         void checkSchedules(new Date());
         setRepeatingTimer(() => void checkSchedules(new Date()), 60 * 1000);
       }, msToNextMinute);
+    },
+
+    stopScheduleLoop(): void {
+      stopped = true;
     },
 
     claimScheduledAction(processId: string): boolean {

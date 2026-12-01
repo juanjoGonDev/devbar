@@ -361,13 +361,19 @@ describe('scripts/release-artifacts.ts', () => {
         path.join(tmpdir(), 'devbar-release-caller-'),
       );
       temporaryDirectories.push(callerDirectory);
-      const tsc = path.join(repositoryRoot, 'node_modules', '.bin', 'tsc');
+      const tsc = path.join(
+        repositoryRoot,
+        'node_modules',
+        'typescript',
+        'bin',
+        'tsc',
+      );
       // These two timeouts are hang guards, not performance budgets. The
       // compile takes ~6s on an idle machine but comfortably passes 15s when
       // the rest of the suite is competing for the same cores, so a 15s guard
       // failed the whole gate on a healthy run. The test's own timeout below
       // stays above the sum of both.
-      await execFileAsync(tsc, ['-p', 'tsconfig.node.json'], {
+      await execFileAsync(process.execPath, [tsc, '-p', 'tsconfig.node.json'], {
         cwd: repositoryRoot,
         timeout: 60_000,
       });

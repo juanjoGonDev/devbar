@@ -60,7 +60,8 @@ export interface RuntimeActions {
   startProcess(processId: string): Promise<Outcome & { cancelled?: boolean }>;
   stopProcess(processId: string): Promise<Outcome>;
   /** Stops every running command service; one broadcast at the end. */
-  stopAll(): Promise<{ ok: boolean; stopped: number }>;
+  /** How many of the running services stopped, and how many did not. */
+  stopAll(): Promise<{ ok: boolean; stopped: number; failed: number }>;
   /** A manual run: it asks first when the workflow says so. */
   runWorkflow(workflowId: string): Promise<unknown>;
   stopWorkflow(workflowId: string): Outcome;
@@ -123,8 +124,9 @@ export function findRunnable(
 
 export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
   const { configStore, processManager, broadcast } = deps;
+  // A sibling still stopping holds its port too: its stop is joined.
   const running = (pid: string): boolean =>
-    processManager.getState(pid).status === 'running';
+    ['running', 'stopping'].includes(processManager.getState(pid).status);
 
   return {
     runAction: async (groupId, actionId) => {
@@ -191,7 +193,8 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         ids.map((pid) => processManager.stop(pid)),
       );
       broadcast();
-      return { ok: results.every((r) => r.ok), stopped: ids.length };
+      const failed = results.filter((r) => !r.ok).length;
+      return { ok: failed === 0, stopped: ids.length - failed, failed };
     },
 
     runWorkflow: (workflowId) => deps.workflowRunner.run(workflowId, 'manual'),
@@ -219,12 +222,18 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       const group = configStore.getGroup(groupId);
       if (!group) return { ok: false, error: 'Group not found' };
 
-      // Stop every running command in the group and await each exit, so the
-      // checkout never races a build watching the working tree.
-      const runningPids = (group.commands || [])
-        .map((c) => makeCommandId(group.id, c.id))
-        .filter(running);
-      await Promise.all(runningPids.map((pid) => processManager.stop(pid)));
+      // Stop every running command in the group — and wait for one already
+      // stopping — so the checkout never races a build watching the working
+      // tree. Only those the user left running come back after it.
+      const pids = (group.commands || []).map((c) =>
+        makeCommandId(group.id, c.id),
+      );
+      const runningPids = pids.filter(
+        (pid) => processManager.getState(pid).status === 'running',
+      );
+      await Promise.all(
+        pids.filter(running).map((pid) => processManager.stop(pid)),
+      );
 
       const result = await deps.gitManager.switchBranch(group.path, branch);
       if (!result.ok) {

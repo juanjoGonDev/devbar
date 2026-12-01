@@ -190,10 +190,16 @@ export async function runOne(
   }
   if (deps.shouldAbort?.() === true)
     return refuse('Cancelado', null, { error: 'aborted', cancelled: true });
-  if (processManager.getState?.(pid).status === 'running')
-    return refuse('Ya se está ejecutando (¿en otro workflow?)', 'error', {
-      error: 'already_running',
-    });
+  // Still stopping counts too: its earlier run has not let go yet.
+  const status = processManager.getState?.(pid).status;
+  if (status === 'running' || status === 'stopping')
+    return refuse(
+      status === 'stopping'
+        ? 'Todavía se está deteniendo'
+        : 'Ya se está ejecutando (¿en otro workflow?)',
+      'error',
+      { error: 'already_running' },
+    );
   handle.childPids.add(pid);
   const matchers = warnMatchers(group);
   let warned = false;

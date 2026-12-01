@@ -79,6 +79,16 @@ function harness(overrides: Partial<LinuxUpdateDeps> = {}) {
   };
 }
 
+/**
+ * Whether a verified .deb for 1.3.0 is waiting: `install` takes it on,
+ * or refuses with `no_package`.
+ */
+async function installs(flow: {
+  install: (version: string) => Promise<{ error?: string }>;
+}): Promise<boolean> {
+  return (await flow.install('1.3.0')).error !== 'no_package';
+}
+
 describe('src/main/linux-update.ts', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -105,7 +115,7 @@ describe('src/main/linux-update.ts', () => {
         install: 'package',
         command: `sudo apt install ${DEB}`,
       });
-      expect(h.flow.hasPackage('1.3.0')).toBe(true);
+      expect(await installs(h.flow)).toBe(true);
     });
 
     it('only hands out instructions when this copy is not a .deb install', async () => {
@@ -116,7 +126,7 @@ describe('src/main/linux-update.ts', () => {
         install: 'manual',
         command: `sudo apt install ${DEB}`,
       });
-      expect(h.flow.hasPackage('1.3.0')).toBe(false);
+      expect(await installs(h.flow)).toBe(false);
     });
 
     it('gives an AppImage install the AppImage, executable, with instructions', async () => {
@@ -195,7 +205,7 @@ describe('src/main/linux-update.ts', () => {
       const h = harness({ verifySha256: () => Promise.resolve(false) });
       await h.flow.download(update);
       expect(h.phase.get()).toMatchObject({ state: 'verify-failed' });
-      expect(h.flow.hasPackage('1.3.0')).toBe(false);
+      expect(await installs(h.flow)).toBe(false);
     });
   });
 
@@ -247,7 +257,7 @@ describe('src/main/linux-update.ts', () => {
       expect(h.calls).not.toContain(`remove:${DEB}`);
       expect(h.calls).not.toContain('relaunch');
       // Retry is possible: the package is still pending.
-      expect(h.flow.hasPackage('1.3.0')).toBe(true);
+      expect(await installs(h.flow)).toBe(true);
     });
 
     it('reports a missing pkexec as an install failure with instructions', async () => {
@@ -273,7 +283,7 @@ describe('src/main/linux-update.ts', () => {
       await h.flow.install('1.3.0');
       expect(h.phase.get()).toMatchObject({ state: 'verify-failed' });
       expect(h.processes).toEqual([]);
-      expect(h.flow.hasPackage('1.3.0')).toBe(false);
+      expect(await installs(h.flow)).toBe(false);
     });
 
     it('treats an unreadable file like a changed one', async () => {

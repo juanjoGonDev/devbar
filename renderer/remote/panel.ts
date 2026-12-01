@@ -63,7 +63,7 @@ export interface PanelDeps {
 
 export interface Panel {
   /** A brief line at the bottom of the panel. */
-  toast(message: string): void;
+  toast(message: string, tone?: 'error'): void;
   stop(): void;
 }
 
@@ -80,8 +80,9 @@ export function startPanel(deps: PanelDeps): Panel {
   let toastTimer: unknown = null;
   const tickers = new Map<string, (() => void)[]>();
 
-  const toast = (message: string): void => {
+  const toast = (message: string, tone?: 'error'): void => {
     els.toast.textContent = message;
+    els.toast.classList.toggle('is-error', tone === 'error');
     els.toast.hidden = false;
     if (toastTimer !== null) env.clearTimeout(toastTimer);
     toastTimer = env.setTimeout(() => {

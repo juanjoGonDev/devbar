@@ -1803,6 +1803,20 @@ dialog h2 {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* What gh will publish, for review (and editing) before it is sent. */
+.report-gh-review textarea {
+  box-sizing: border-box;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  resize: vertical;
+}
+.report-gh-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
 /* «¿Salir de DevBar?» (renderer/tray/quit-confirm.ts): the shared modal,
    sized for the tray popover instead of a settings window. */
 .modal.tray-quit-modal {
@@ -3057,6 +3071,17 @@ button.port-menu-item .icon {
   background: var(--running);
   opacity: 1;
 }
+.detail-status.is-stopping .detail-status-dot {
+  opacity: 1;
+}
+.detail-status.is-stuck {
+  background: var(--badge-error-bg);
+  color: var(--badge-error-fg);
+}
+.detail-status.is-stuck .detail-status-dot {
+  background: var(--error);
+  opacity: 1;
+}
 .detail-menu-host {
   position: relative;
   flex-shrink: 0;
@@ -3430,8 +3455,14 @@ button.sub-add-btn:focus-visible {
   border-radius: 50%;
   background: var(--running);
 }
-.sub-item-row.is-running .sub-running-dot {
+.sub-item-row:is(.is-running, .is-stopping, .is-stuck) .sub-running-dot {
   display: inline-block;
+}
+.sub-item-row.is-stopping .sub-running-dot {
+  background: var(--muted);
+}
+.sub-item-row.is-stuck .sub-running-dot {
+  background: var(--error);
 }
 /* Row actions appear on hover or keyboard focus — and stay while their
    menu is open, or the menu would vanish with them. Hidden ones keep their
@@ -5201,7 +5232,8 @@ body.prescript-confirm {
   letter-spacing: 0.02em;
   color: var(--muted);
 }
-.prescript-confirm #pc-title {
+.prescript-confirm #pc-title,
+.prescript-confirm #pc-postpone-title {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -5218,6 +5250,9 @@ body.prescript-confirm {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.prescript-confirm #pc-cmd[hidden] {
+  display: none;
+}
 .prescript-confirm #pc-detail {
   margin: 0;
   font-size: 12px;
@@ -5231,6 +5266,7 @@ body.prescript-confirm {
 }
 .prescript-confirm .pc-buttons {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   width: 100%;
   margin-top: 6px;
@@ -5253,6 +5289,99 @@ body.prescript-confirm {
 .prescript-confirm .pc-cancel {
   background: var(--error);
   color: #fff;
+}
+/* An update install: «Reiniciar e instalar» (green) on its own row, then
+   «Posponer…» (blue) beside «Ahora no» (red). */
+#pc-ask .pc-buttons:has(.pc-later:not([hidden])) .pc-confirm {
+  flex-basis: 100%;
+}
+.prescript-confirm .pc-later {
+  background: var(--accent-strong);
+  color: #fff;
+}
+.prescript-confirm .pc-btn[hidden],
+.prescript-confirm .pc-card[hidden] {
+  display: none;
+}
+/* «Volver a iniciar lo que esté en marcha», on an update install. */
+.prescript-confirm .pc-resume {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm .pc-resume[hidden] {
+  display: none;
+}
+.prescript-confirm .pc-resume > span {
+  min-width: 0; /* lets the hint below shrink, so its ellipsis can show */
+}
+/* One line, whatever the names: the whole text is its tooltip. */
+.prescript-confirm .pc-resume small {
+  display: block;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.prescript-confirm .pc-resume small:empty {
+  display: none;
+}
+/* «¿Cuándo la instalo?», the «Posponer…» view of the same window. */
+.prescript-confirm .pc-postpone-note,
+.prescript-confirm #pc-postpone-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.prescript-confirm #pc-postpone-error {
+  color: var(--error);
+}
+.prescript-confirm .pc-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm .pc-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.prescript-confirm .pc-choice small {
+  min-height: 1em;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.prescript-confirm .pc-choice.is-on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.prescript-confirm #pc-other-time {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm #pc-other-time[hidden] {
+  display: none;
 }
 
 /* ================================================================
@@ -6330,7 +6459,7 @@ button.primary.mcp-confirm-apply.is-destructive {
 }
 .mcp-connect .mode-segmented {
   align-self: flex-start;
-  /* Six clients: on a narrow window they wrap instead of overflowing. */
+  /* Seven choices: on a narrow window they wrap instead of overflowing. */
   flex-wrap: wrap;
   max-width: 100%;
 }

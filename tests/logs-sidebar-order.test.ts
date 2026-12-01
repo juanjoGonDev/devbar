@@ -21,6 +21,7 @@ function item(id: string, status: LogListItem['status']): LogListItem {
     errorCount: 0,
     startedAt: null,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 5000,
   };
 }

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   installCrashReporting,
   startMainDiagnostics,
@@ -159,6 +159,7 @@ describe('src/main/crash-reporting.ts', () => {
       const events: string[] = [];
       startMainDiagnostics({
         logFilePath,
+        appVersion: () => '9.9.9',
         onProcess: (event) => events.push(`process:${event}`),
         onApp: (event) => events.push(`app:${event}`),
       });
@@ -172,6 +173,11 @@ describe('src/main/crash-reporting.ts', () => {
       while (!fs.existsSync(path.join(dir, 'app.log')) && Date.now() < deadline)
         await new Promise((resolve) => setTimeout(resolve, 10));
       expect(fs.existsSync(path.join(dir, 'app.log'))).toBe(true);
+      await vi.waitFor(() =>
+        expect(fs.readFileSync(path.join(dir, 'app.log'), 'utf8')).toContain(
+          '[v9.9.9] [info ] [logger]',
+        ),
+      );
       expect(events).toEqual([
         'process:uncaughtExceptionMonitor',
         'process:unhandledRejection',

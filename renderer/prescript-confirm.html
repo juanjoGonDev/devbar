@@ -12,18 +12,89 @@
     <title>Confirmar pre-script</title>
   </head>
   <body class="prescript-confirm">
-    <div class="pc-card">
+    <div class="pc-card" id="pc-ask">
       <img id="pc-logo" alt="" />
       <p id="pc-group"></p>
       <h1 id="pc-title"></h1>
       <code id="pc-cmd"></code>
       <p id="pc-detail" hidden></p>
+      <label id="pc-resume" class="pc-resume" hidden>
+        <input type="checkbox" id="pc-resume-check" checked />
+        <span
+          >Volver a iniciar lo que esté en marcha
+          <small id="pc-resume-hint"></small
+        ></span>
+      </label>
       <div class="pc-buttons">
         <button id="pc-btn-confirm" class="pc-btn pc-confirm" type="button">
           Ejecutar
         </button>
+        <button id="pc-btn-later" class="pc-btn pc-later" type="button" hidden>
+          <span class="icon" data-icon="clock"></span> Posponer…
+        </button>
         <button id="pc-btn-cancel" class="pc-btn pc-cancel" type="button">
           Cancelar
+        </button>
+      </div>
+    </div>
+    <div class="pc-card" id="pc-postpone" hidden>
+      <h1 id="pc-postpone-title">¿Cuándo la instalo?</h1>
+      <p class="pc-postpone-note">
+        A esa hora DevBar se cerrará, parará tus servicios con orden y se
+        volverá a abrir.
+      </p>
+      <div class="pc-choices" role="radiogroup" aria-label="Cuándo instalar">
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="0"
+          data-postpone="hour"
+        >
+          En 1 hora <small data-postpone-time></small>
+        </button>
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="-1"
+          data-postpone="tonight"
+        >
+          <span data-postpone-label>Esta noche</span>
+          <small data-postpone-time></small>
+        </button>
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="-1"
+          data-postpone="tomorrow"
+        >
+          <span data-postpone-label>Mañana</span>
+          <small data-postpone-time></small>
+        </button>
+        <button
+          type="button"
+          class="pc-choice"
+          role="radio"
+          aria-checked="false"
+          tabindex="-1"
+          data-postpone="other"
+        >
+          Otra hora <small></small>
+        </button>
+      </div>
+      <input type="time" id="pc-other-time" aria-label="Otra hora" hidden />
+      <p id="pc-postpone-error" role="alert" hidden></p>
+      <div class="pc-buttons">
+        <button id="pc-btn-schedule" class="pc-btn pc-confirm" type="button">
+          Programar
+        </button>
+        <button id="pc-btn-back" class="pc-btn pc-cancel" type="button">
+          Volver
         </button>
       </div>
     </div>

@@ -286,18 +286,22 @@ describe('switching branches against a real repository', () => {
       await switchBranch(repo, 'main');
       const res = await switchBranch(repo, 'local-y-remota');
       expect(res).toEqual({ ok: true });
-      expect(fs.readFileSync(path.join(repo, 'file.txt'), 'utf8')).toBe(
-        'desde otro sitio\n',
-      );
+      expect(
+        fs
+          .readFileSync(path.join(repo, 'file.txt'), 'utf8')
+          .replace(/\r\n/g, '\n'),
+      ).toBe('desde otro sitio\n');
     });
 
     it('creates a branch that only exists on the remote', async () => {
       const res = await switchBranch(repo, 'solo-remota');
       expect(res).toEqual({ ok: true });
       expect((await currentBranch(repo)).branch).toBe('solo-remota');
-      expect(fs.readFileSync(path.join(repo, 'file.txt'), 'utf8')).toBe(
-        'en la remota\n',
-      );
+      expect(
+        fs
+          .readFileSync(path.join(repo, 'file.txt'), 'utf8')
+          .replace(/\r\n/g, '\n'),
+      ).toBe('en la remota\n');
     });
 
     it('refuses to switch over uncommitted work', async () => {
