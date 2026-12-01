@@ -46,10 +46,12 @@ const requireKoffi = (): Koffi =>
   createRequire(import.meta.url)('koffi') as Koffi;
 
 /** Detach a packaged GUI from any console inherited from its launcher. */
-export function detachCurrentConsole(): (() => void) | null {
+export function detachCurrentConsole(
+  koffi: () => Koffi = requireKoffi,
+): (() => void) | null {
   if (!isWin) return () => undefined;
   try {
-    const kernel32 = requireKoffi().load('kernel32.dll');
+    const kernel32 = koffi().load('kernel32.dll');
     const freeConsole = kernel32.func(
       'int FreeConsole()',
     ) as unknown as () => number;
@@ -75,8 +77,10 @@ export function detachCurrentConsole(): (() => void) | null {
 }
 
 /** Prepare packaged Windows services to inherit their own hidden console. */
-export function isolatePackagedServiceConsole(): (() => void) | null {
-  const restore = detachCurrentConsole();
+export function isolatePackagedServiceConsole(
+  koffi?: () => Koffi,
+): (() => void) | null {
+  const restore = detachCurrentConsole(koffi);
   if (restore === null) return null;
   process.env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE = '1';
   return restore;

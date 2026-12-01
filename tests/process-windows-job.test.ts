@@ -83,7 +83,78 @@ function kernel32(overrides: Partial<Kernel32> = {}): Kernel32 {
   };
 }
 
+/** A koffi whose kernel32 only frees and attaches consoles. */
+function consoleKoffi(freed: number, calls: string[]): () => Koffi {
+  const fns: Record<string, (...args: never[]) => number> = {
+    FreeConsole: () => {
+      calls.push('free');
+      return freed;
+    },
+    AttachConsole: (pid: number) => {
+      calls.push(`attach:${String(pid)}`);
+      return 1;
+    },
+  };
+  return () =>
+    ({
+      load: () => ({
+        func: (definition: string) =>
+          fns[/(\w+)\(/.exec(definition)?.[1] ?? ''],
+      }),
+    }) as unknown as Koffi;
+}
+
 describe('src/process/windows-job.ts', () => {
+  describe('isolatePackagedServiceConsole', () => {
+    const FLAG = 'DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE';
+    afterEach(() => {
+      delete process.env[FLAG];
+    });
+
+    it('leaves the console alone off Windows', async () => {
+      const { detachCurrentConsole } = await load('darwin');
+      const calls: string[] = [];
+
+      detachCurrentConsole(consoleKoffi(1, calls))?.();
+
+      expect(calls).toEqual([]);
+    });
+
+    it('frees the launcher console, flags isolated services and can reattach once', async () => {
+      const { isolatePackagedServiceConsole } = await load('win32');
+      const calls: string[] = [];
+
+      const restore = isolatePackagedServiceConsole(consoleKoffi(1, calls));
+      restore?.();
+      restore?.();
+
+      expect(process.env[FLAG]).toBe('1');
+      expect(calls).toEqual(['free', `attach:${String(process.ppid)}`]);
+    });
+
+    it('keeps the shared console when it cannot be freed', async () => {
+      const { isolatePackagedServiceConsole } = await load('win32');
+
+      expect(isolatePackagedServiceConsole(consoleKoffi(0, []))).toBeNull();
+      expect(process.env[FLAG]).toBeUndefined();
+    });
+
+    it('says why when koffi cannot load, and keeps the shared console', async () => {
+      const { isolatePackagedServiceConsole } = await load('win32');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const restore = isolatePackagedServiceConsole(() => {
+        throw new Error('no koffi');
+      });
+
+      expect(restore).toBeNull();
+      expect(process.env[FLAG]).toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        'Could not isolate DevBar from its launcher console: no koffi',
+      );
+    });
+  });
+
   describe('kernel32Jobs', () => {
     async function jobsFor(k: Kernel32) {
       const { kernel32Jobs } = await load('win32');
