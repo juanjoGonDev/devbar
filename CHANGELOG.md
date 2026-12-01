@@ -3,30 +3,6 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
-## [0.17.3] - 2026-12-01
-
-### Corregido
-
-- **El cierre limpio de servicios en Windows funciona también al abrir DevBar
-  desde una terminal.** DevBar separa cada consola de servicio de la consola
-  que lo lanzó y no envía Ctrl+C a procesos ajenos.
-
-## [0.17.1] - 2026-12-01
-
-### Corregido
-
-- **Los servicios pueden terminar su cierre limpio en Windows.** DevBar ya no
-  termina el árbol de procesos a la vez que envía Ctrl+C; si el servicio cierra
-  una base de datos u otros archivos, dispone del plazo de gracia antes de la
-  terminación forzada.
-
-## [0.17.2] - 2026-12-01
-
-### Corregido
-
-- **El cierre del control remoto libera sus streams.** Al detener el servidor,
-  DevBar cierra las conexiones SSE y desconecta sus suscriptores.
-
 ## [0.17.0] - 2026-11-28
 
 ### Añadido
@@ -85,6 +61,8 @@ Todas las novedades relevantes de DevBar. El formato sigue
   que abre el navegador (por ejemplo con `--open`) cuando el navegador está
   cerrado lo cerrará al pararse o al cerrar DevBar; con el navegador ya
   abierto no pasa.
+- **Al detener el control remoto se cierran sus conexiones abiertas**, en vez
+  de quedar colgadas las pantallas conectadas a él.
 - **En Windows y Linux, apagar o cerrar sesión para los servicios y guarda lo
   que estaba en marcha** para recuperarlo al volver (en Windows se fuerzan,
   porque el sistema no da tiempo a esperar). En macOS se trata como salir de
