@@ -79,9 +79,10 @@ Todas las novedades relevantes de DevBar. El formato sigue
 
 ### Seguridad
 
-- **Vulnerabilidad crítica corregida en `cross-spawn`**, que usa el servidor
-  MCP de DevBar para lanzar procesos: en Windows, un argumento manipulado podía
-  ejecutar órdenes al lanzar un `.bat` o `.cmd`.
+- **Vulnerabilidad crítica corregida en `cross-spawn`**, que llega a la app
+  con la librería de MCP: en Windows, un argumento manipulado podía ejecutar
+  órdenes al lanzar un `.bat` o `.cmd`. DevBar no lanza procesos con ella, pero
+  la versión vulnerable ya no se incluye.
 
 ## [0.16.1] - 2026-11-28
 
