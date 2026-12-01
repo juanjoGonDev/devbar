@@ -514,12 +514,11 @@ jobs:
           $relaunched = $false
           $deadline = (Get-Date).AddSeconds(180)
           while ((Get-Date) -lt $deadline) {
-            # A new main process only: Windows still lists the exiting $old
-            # and its Electron helpers (--type=…, same exe name) for a moment.
-            $main = Get-CimInstance Win32_Process -Filter "Name='DevBar.exe'" -ErrorAction SilentlyContinue |
-              Where-Object { $_.ProcessId -ne $old.Id -and $_.CommandLine -notmatch '--type=' }
-            if ($main) {
-              Write-Host "relaunch seen: $(($main | ForEach-Object { "$($_.ProcessId) parent=$($_.ParentProcessId) $($_.CommandLine)" }) -join ' || ')"
+            # The bat's own trace, not the process list: the exiting app (and
+            # a DevBar child it leaves for a moment) still match DevBar.exe.
+            $batLog = Join-Path $env:APPDATA 'DevBar\updates\install.log'
+            if ((Test-Path $batLog) -and (Select-String -Path $batLog -Pattern 'installer done' -Quiet)) {
+              Write-Host 'relaunch seen: install.log says the installer is done'
               $relaunched = $true; break
             }
             if (Test-Path $marker) {
