@@ -132,6 +132,31 @@ describe('src/process/windows-job.ts', () => {
       expect(calls).toEqual(['free', `attach:${String(process.ppid)}`]);
     });
 
+    it('keeps a write to the freed console from crashing DevBar', async () => {
+      const { isolatePackagedServiceConsole } = await load('win32');
+      const before = [process.stdout, process.stderr].map((stream) =>
+        stream.listeners('error'),
+      );
+
+      isolatePackagedServiceConsole(consoleKoffi(1, []));
+
+      const added = [process.stdout, process.stderr].map((stream, i) =>
+        stream.listeners('error').filter((l) => !before[i]?.includes(l)),
+      );
+      try {
+        for (const [i, stream] of [process.stdout, process.stderr].entries()) {
+          expect(added[i]).toHaveLength(1);
+          expect(() =>
+            added[i]?.[0]?.call(stream, new Error('write EBADF')),
+          ).not.toThrow();
+        }
+      } finally {
+        for (const [i, stream] of [process.stdout, process.stderr].entries())
+          for (const listener of added[i] ?? [])
+            stream.off('error', listener as () => void);
+      }
+    });
+
     it('keeps the shared console when it cannot be freed', async () => {
       const { isolatePackagedServiceConsole } = await load('win32');
 

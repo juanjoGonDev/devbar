@@ -45,6 +45,8 @@ export type Koffi = Pick<typeof import('koffi'), 'load' | 'struct' | 'sizeof'>;
 const requireKoffi = (): Koffi =>
   createRequire(import.meta.url)('koffi') as Koffi;
 
+const ignoreStreamError = (): void => undefined;
+
 /** Detach a packaged GUI from any console inherited from its launcher. */
 export function detachCurrentConsole(
   koffi: () => Koffi = requireKoffi,
@@ -61,6 +63,11 @@ export function detachCurrentConsole(
     // FreeConsole succeeds even when already detached. GetConsoleWindow is
     // not a reliable attachment check in terminal/pseudoconsole hosts.
     if (freeConsole() === 0) return null;
+    // Stdout and stderr still hold the freed console's handles: the next
+    // console.log would fail with EBADF and, unhandled, crash DevBar. The
+    // log file keeps every line; only the console copy is dropped.
+    for (const stream of [process.stdout, process.stderr])
+      stream.on('error', ignoreStreamError);
 
     let restored = false;
     return () => {
