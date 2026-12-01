@@ -163,6 +163,7 @@ export function createNotifications(deps: NotificationDeps): Notifications {
     else if (action === 'open-changelog') deps.openConfig('about-changelog');
     else if (action === 'install-update') deps.applyUpdate();
     else if (action === 'open-remote') deps.openConfig('remote');
+    else if (action === 'open-mcp') deps.openConfig('mcp');
   }
 
   /** Prefer the real macOS notification, fall back to our own banner. */

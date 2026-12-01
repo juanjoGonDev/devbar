@@ -37,6 +37,10 @@ Todas las novedades relevantes de DevBar. El formato sigue
   reporte y en los logs del instalador, para distinguir qué versión escribió
   cada cosa tras una actualización.
 
+- **Aviso cuando un asistente pide conectarse por MCP.** La primera vez que
+  una IA se conecta a DevBar (y de nuevo si vuelve mientras sigue pendiente,
+  como mucho cada 5 minutos) aparece una notificación del sistema; «Revisar»
+  abre Ajustes › MCP para aprobarla o rechazarla.
 ### Cambiado
 
 - **El proyecto usa pnpm 12.** Su configuración (versiones exactas, espera de

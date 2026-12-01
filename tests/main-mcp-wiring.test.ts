@@ -22,6 +22,7 @@ function harness() {
   const sent: { channel: string; payload: unknown }[] = [];
   const pushedSettings: GlobalSettings[] = [];
   let confirmationsShown = 0;
+  const banners: { title: string; body: string; options: unknown }[] = [];
   const parts = createMcp(
     {
       appHome,
@@ -44,6 +45,8 @@ function harness() {
       showConfirmations: () => {
         confirmationsShown += 1;
       },
+      showBanner: (title, body, options) =>
+        banners.push({ title, body, options }),
     },
     {
       endpointFor: () => ({
@@ -61,6 +64,7 @@ function harness() {
     pushedSettings,
     clients: () => clients,
     confirmationsShown: () => confirmationsShown,
+    banners,
   };
 }
 
@@ -143,6 +147,23 @@ describe('src/main/mcp/mcp-wiring.ts', () => {
 
     expect(h.clients()).toEqual([
       expect.objectContaining({ key: 'claude-code', status: 'pending' }),
+    ]);
+  });
+
+  it('tells the user on the desktop when an assistant asks to connect', () => {
+    const h = harness();
+
+    h.parts.clients.identify({ name: 'claude-code' });
+
+    expect(h.banners).toEqual([
+      {
+        title: 'DevBar — MCP',
+        body: '«Claude Code» quiere conectarse a DevBar. Apruébalo o recházalo en Ajustes › MCP.',
+        options: {
+          cta: { label: 'Revisar', action: 'open-mcp' },
+          record: false,
+        },
+      },
     ]);
   });
 
