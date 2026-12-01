@@ -193,24 +193,30 @@ describe('scripts/install-local.ts', () => {
   });
 
   describe('linkLauncher', () => {
-    it('symlinks ~/.local/bin/devbar at the installed executable', () => {
-      mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
-      const launcherPath = linkLauncher(context());
-      expect(launcherPath).toBe(path.join(home, '.local', 'bin', 'devbar'));
-      expect(readlinkSync(launcherPath as string)).toBe(
-        path.join(installDir, EXECUTABLE),
-      );
-    });
+    it.skipIf(process.platform !== 'linux')(
+      'symlinks ~/.local/bin/devbar at the installed executable',
+      () => {
+        mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+        const launcherPath = linkLauncher(context());
+        expect(launcherPath).toBe(path.join(home, '.local', 'bin', 'devbar'));
+        expect(readlinkSync(launcherPath as string)).toBe(
+          path.join(installDir, EXECUTABLE),
+        );
+      },
+    );
 
-    it('replaces a launcher left by a previous install', () => {
-      const binDir = path.join(home, '.local', 'bin');
-      mkdirSync(binDir, { recursive: true });
-      symlinkSync('/somewhere/old/devbar', path.join(binDir, 'devbar'));
-      linkLauncher(context());
-      expect(readlinkSync(path.join(binDir, 'devbar'))).toBe(
-        path.join(installDir, EXECUTABLE),
-      );
-    });
+    it.skipIf(process.platform !== 'linux')(
+      'replaces a launcher left by a previous install',
+      () => {
+        const binDir = path.join(home, '.local', 'bin');
+        mkdirSync(binDir, { recursive: true });
+        symlinkSync('/somewhere/old/devbar', path.join(binDir, 'devbar'));
+        linkLauncher(context());
+        expect(readlinkSync(path.join(binDir, 'devbar'))).toBe(
+          path.join(installDir, EXECUTABLE),
+        );
+      },
+    );
 
     it('warns with the full path instead of creating ~/.local/bin itself', () => {
       expect(linkLauncher(context())).toBeNull();
@@ -512,15 +518,18 @@ describe('scripts/install-local.ts', () => {
       expect(launcher.calls[0]?.args).toEqual(['--no-sandbox']);
     });
 
-    it('reports the launcher path it created on Linux', () => {
-      packApp();
-      mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
-      main(context());
-      launcher.confirmSpawn();
-      expect(logged).toContain(
-        `✓ Launcher: ${path.join(home, '.local', 'bin', 'devbar')}`,
-      );
-    });
+    it.skipIf(process.platform !== 'linux')(
+      'reports the launcher path it created on Linux',
+      () => {
+        packApp();
+        mkdirSync(path.join(home, '.local', 'bin'), { recursive: true });
+        main(context());
+        launcher.confirmSpawn();
+        expect(logged).toContain(
+          `✓ Launcher: ${path.join(home, '.local', 'bin', 'devbar')}`,
+        );
+      },
+    );
 
     it('creates no ~/.local/bin launcher on Windows', () => {
       packApp();
