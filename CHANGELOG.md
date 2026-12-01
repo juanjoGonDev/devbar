@@ -77,6 +77,12 @@ Todas las novedades relevantes de DevBar. El formato sigue
   porque el sistema no da tiempo a esperar). En macOS se trata como salir de
   DevBar. Al salir se cancelan las descargas de actualización en curso.
 
+### Seguridad
+
+- **Vulnerabilidad crítica corregida en `cross-spawn`**, que usa el servidor
+  MCP de DevBar para lanzar procesos: en Windows, un argumento manipulado podía
+  ejecutar órdenes al lanzar un `.bat` o `.cmd`.
+
 ## [0.16.1] - 2026-11-28
 
 ### Seguridad
