@@ -273,11 +273,14 @@ describe('src/main/electron-host.ts', () => {
     });
 
     it('falls back to an empty icon when the file will not decode', () => {
-      fs.writeFileSync(path.join(dir, '..', 'assets', 'icon.png'), 'x');
+      const icon = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+      fs.writeFileSync(path.join(dir, '..', 'assets', icon), 'x');
       expect(host().windowIcon()).toMatchObject({ empty: true });
     });
 
     it('uses the real icon once it decodes', () => {
+      const icon = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+      fs.writeFileSync(path.join(dir, '..', 'assets', icon), 'x');
       electron.emptyImage = false;
       expect(host().windowIcon()).not.toMatchObject({ empty: true });
       electron.emptyImage = true;
@@ -472,8 +475,10 @@ describe('src/main/electron-host.ts', () => {
       ]);
       const file = path.join(dir, 'DevBar.AppImage');
       fs.writeFileSync(file, '');
-      h.makeExecutable(file);
-      expect(fs.statSync(file).mode & 0o111).not.toBe(0);
+      if (process.platform !== 'win32') {
+        h.makeExecutable(file);
+        expect(fs.statSync(file).mode & 0o111).not.toBe(0);
+      }
       expect(h.pathExists(file)).toBe(true);
       expect(h.pathExists(path.join(dir, 'missing'))).toBe(false);
       await expect(

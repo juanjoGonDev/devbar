@@ -140,7 +140,7 @@ describe('scripts/verify-release-artifacts.ts', () => {
           ),
           platform,
         ).toEqual({
-          directory: path.join(path.sep, 'out'),
+          directory: path.resolve(path.join(path.sep, 'out')),
           version: '4.5.6',
           platform,
         });

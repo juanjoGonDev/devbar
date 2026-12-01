@@ -167,9 +167,12 @@ describe('src/main/mcp/mcp-wiring.ts', () => {
 
   it('points the connect lines at the bridge next to the main process', () => {
     const h = harness();
+    const config = JSON.parse(
+      h.parts.control.state().connectCommand.claudeDesktopJson,
+    ) as { mcpServers: { devbar: { args: string[] } } };
 
-    expect(h.parts.control.state().connectCommand.claudeDesktopJson).toContain(
-      '/app/build/src/mcp/cli.js',
+    expect(config.mcpServers.devbar.args[0]).toBe(
+      path.join(path.sep, 'app', 'build', 'src', 'mcp', 'cli.js'),
     );
   });
 

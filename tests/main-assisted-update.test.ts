@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import {
   runAssistedUpdate,
   type AssistedUpdateDeps,
@@ -16,6 +17,10 @@ const update: AvailableUpdate = {
   appImageUrl: null,
   debUrl: 'https://github.test/DevBar-1.3.0-linux-x64.deb',
 };
+const downloadedDmg = path.join(
+  '/Users/me/Downloads',
+  'DevBar-1.3.0-macos-arm64.dmg',
+);
 
 function harness(overrides: Partial<AssistedUpdateDeps> = {}) {
   const calls: string[] = [];
@@ -61,7 +66,7 @@ describe('src/main/assisted-update.ts', () => {
       const h = harness();
       await expect(h.run(update)).resolves.toEqual({
         ok: true,
-        path: '/Users/me/Downloads/DevBar-1.3.0-macos-arm64.dmg',
+        path: downloadedDmg,
         quitting: true,
       });
       expect(h.calls).toContain('markUpdateExit');
@@ -131,9 +136,7 @@ describe('src/main/assisted-update.ts', () => {
       const h = harness({ fetchReleaseSha256: () => Promise.resolve(null) });
       const result = await h.run(update);
       expect(result).toMatchObject({ fellBack: true });
-      expect(h.calls).toContain(
-        'remove:/Users/me/Downloads/DevBar-1.3.0-macos-arm64.dmg',
-      );
+      expect(h.calls).toContain(`remove:${downloadedDmg}`);
     });
 
     it('never opens an artifact whose digest does not match', async () => {
@@ -209,7 +212,7 @@ describe('src/main/assisted-update.ts', () => {
         state: 'install-failed',
         version: '1.3.0',
         reason: 'no mountable',
-        path: '/Users/me/Downloads/DevBar-1.3.0-macos-arm64.dmg',
+        path: downloadedDmg,
         command: null,
       });
       vi.restoreAllMocks();
