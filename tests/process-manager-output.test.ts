@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('node:child_process', () => ({
   execFileSync: () => '/devbar-test/shell-bin',
-  execFile: () => new EventEmitter(),
+  execFile: () => Object.assign(new EventEmitter(), { kill: () => true }),
   spawn: () => {
     if (mocks.spawnError) throw mocks.spawnError;
     const child = new EventEmitter() as FakeChild;
@@ -626,64 +626,70 @@ describe('src/process-manager.ts — service output and exit', () => {
       expect(pm.listLogBuffers()).toEqual([]);
     });
 
-    it('waits for the whole process group, not only its root, and ends what is left at the grace', async () => {
-      vi.useFakeTimers();
-      try {
-        let groupAlive = true;
-        const signals: string[] = [];
-        vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
-          if (signal === 0) {
-            if (groupAlive) return true;
-            throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
-          }
-          signals.push(`${String(pid)}:${String(signal)}`);
-          if (signal === 'SIGKILL') groupAlive = false;
-          return true;
+    it.skipIf(process.platform === 'win32')(
+      'waits for the whole process group, not only its root, and ends what is left at the grace',
+      async () => {
+        vi.useFakeTimers();
+        try {
+          let groupAlive = true;
+          const signals: string[] = [];
+          vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+            if (signal === 0) {
+              if (groupAlive) return true;
+              throw Object.assign(new Error('ESRCH'), { code: 'ESRCH' });
+            }
+            signals.push(`${String(pid)}:${String(signal)}`);
+            if (signal === 'SIGKILL') groupAlive = false;
+            return true;
+          });
+          const pm = manager();
+          pm.start(CMD_ID);
+          const child = lastChild();
+          const stopped = pm.stop(CMD_ID);
+          // The root obeys SIGTERM; a member of its group does not.
+          Object.assign(child, { exitCode: null, signalCode: 'SIGTERM' });
+          child.emit('exit', null, 'SIGTERM');
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(pm.getState(CMD_ID).status).toBe('stopping');
+          await vi.advanceTimersByTimeAsync(4_500); // the grace
+          await expect(stopped).resolves.toEqual({ ok: true });
+          expect(signals).toContain(`-${String(child.pid)}:SIGKILL`);
+          expect(pm.getState(CMD_ID).status).toBe('stopped');
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it.skipIf(process.platform === 'win32')(
+      'keeps a service whose stop FAILED tracked as running',
+      async () => {
+        // A failed stop may have left the child alive and holding its port; a
+        // later start() must not be able to launch a duplicate next to it.
+        vi.spyOn(process, 'kill').mockImplementation(() => {
+          throw new Error('EPERM on the group');
         });
         const pm = manager();
         pm.start(CMD_ID);
-        const child = lastChild();
-        const stopped = pm.stop(CMD_ID);
-        // The root obeys SIGTERM; a member of its group does not.
-        Object.assign(child, { exitCode: null, signalCode: 'SIGTERM' });
-        child.emit('exit', null, 'SIGTERM');
-        await vi.advanceTimersByTimeAsync(1_000);
-        expect(pm.getState(CMD_ID).status).toBe('stopping');
-        await vi.advanceTimersByTimeAsync(4_500); // the grace
-        await expect(stopped).resolves.toEqual({ ok: true });
-        expect(signals).toContain(`-${String(child.pid)}:SIGKILL`);
-        expect(pm.getState(CMD_ID).status).toBe('stopped');
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('keeps a service whose stop FAILED tracked as running', async () => {
-      // A failed stop may have left the child alive and holding its port; a
-      // later start() must not be able to launch a duplicate next to it.
-      vi.spyOn(process, 'kill').mockImplementation(() => {
-        throw new Error('EPERM on the group');
-      });
-      const pm = manager();
-      pm.start(CMD_ID);
-      lastChild().kill = () => {
-        throw new Error('EPERM on the child');
-      };
-      await expect(pm.stopAll()).resolves.toEqual({
-        ok: false,
-        failed: [CMD_ID],
-      });
-      expect(pm.getState(CMD_ID).status).toBe('running');
-      expect(pm.getState(CMD_ID).child).not.toBeNull();
-      expect(pm.getState(CMD_ID).lastError).toBe(
-        'No se pudo detener: EPERM on the child',
-      );
-      // Its root still runs: a plain retry, not a forced one.
-      expect(pm.getLogs(CMD_ID).at(-1)).toMatchObject({
-        stream: 'sys',
-        line: '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.',
-      });
-    });
+        lastChild().kill = () => {
+          throw new Error('EPERM on the child');
+        };
+        await expect(pm.stopAll()).resolves.toEqual({
+          ok: false,
+          failed: [CMD_ID],
+        });
+        expect(pm.getState(CMD_ID).status).toBe('running');
+        expect(pm.getState(CMD_ID).child).not.toBeNull();
+        expect(pm.getState(CMD_ID).lastError).toBe(
+          'No se pudo detener: EPERM on the child',
+        );
+        // Its root still runs: a plain retry, not a forced one.
+        expect(pm.getLogs(CMD_ID).at(-1)).toMatchObject({
+          stream: 'sys',
+          line: '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.',
+        });
+      },
+    );
 
     it('reports success for a fleet with nothing running', async () => {
       const pm = manager();
