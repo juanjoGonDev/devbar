@@ -213,3 +213,17 @@ lives, why it was left out, and how to fix it.
 - **Why left:** the client already runs as the user, and the text is rendered
   as plain text.
 - **Suggested fix:** strip `\p{Cc}` and `\p{Cf}` in `cleanName`.
+
+### A packaged Windows DevBar leaves a same-argument child while it exits
+
+- **What:** in the CI update smoke the handing-off app (`DevBar.exe
+  --devbar-smoke`) has a child `DevBar.exe` with the same arguments and no
+  `--type=` that is still alive right after the parent exits, while the NSIS
+  installer runs. The installer still completes and installs the new version.
+  It was not seen before the launcher-console isolation (`FreeConsole`) landed.
+- **Where:** `src/process/windows-job.ts` (`isolatePackagedServiceConsole`),
+  `src/main/smoke-mode.ts`, `.github/workflows/ci.yml` (update smoke).
+- **Why left:** the update succeeds; the smoke now waits on the bat's
+  `install.log` instead of the process list.
+- **Suggested fix:** on Windows, log the child's creator (Process Monitor or a
+  `Win32_Process` dump at exit) and find which call spawns it.
