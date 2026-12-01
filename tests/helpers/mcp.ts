@@ -42,6 +42,7 @@ export function mcpState(extra: Partial<McpState> = {}): McpState {
       opencodeJson: '{"mcp":{"devbar":{"type":"local"}}}',
       codexToml: '[mcp_servers.devbar]',
       generic: 'ELECTRON_RUN_AS_NODE=1 devbar mcp',
+      aiPrompt: 'Conecta DevBar como servidor MCP',
     },
     listening: false,
     error: null,

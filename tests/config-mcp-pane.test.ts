@@ -217,6 +217,15 @@ describe('renderer/config/mcp-pane.ts', () => {
       );
     });
 
+    it('offers a prompt that lets the assistant connect itself', async () => {
+      win = await openMcp(mcpState());
+      pick(kind('ai'));
+      expect(el('mcp-connect-code').textContent).toBe(
+        'Conecta DevBar como servidor MCP',
+      );
+      expect(visible(el('mcp-connect-hint'))).toContain('chat de tu asistente');
+    });
+
     it('keeps a block that is not JSON as main wrote it', async () => {
       win = await openMcp(
         mcpState({

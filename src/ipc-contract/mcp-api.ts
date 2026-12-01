@@ -271,6 +271,8 @@ export interface McpConnectCommands {
   codexToml: string;
   /** The bare command line, for any other stdio client. */
   generic: string;
+  /** A request to paste into an assistant so it connects itself. */
+  aiPrompt: string;
 }
 
 /** Everything Settings › MCP paints. */

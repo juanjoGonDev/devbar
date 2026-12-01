@@ -41,6 +41,11 @@ Todas las novedades relevantes de DevBar. El formato sigue
   una IA se conecta a DevBar (y de nuevo si vuelve mientras sigue pendiente,
   como mucho cada 5 minutos) aparece una notificación del sistema; «Revisar»
   abre Ajustes › MCP para aprobarla o rechazarla.
+- **Conectar DevBar pidiéndoselo a tu IA.** En Ajustes › MCP › Conectar un
+  cliente, «Con tu IA» da un texto listo para pegar en el chat de tu
+  asistente, con el comando exacto de tu instalación, para que se configure
+  él solo.
+
 ### Cambiado
 
 - **El proyecto usa pnpm 12.** Su configuración (versiones exactas, espera de

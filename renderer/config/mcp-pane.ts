@@ -1,5 +1,4 @@
 import type {
-  McpClientKind,
   McpMutationResult,
   McpState,
 } from '../../src/ipc-contract/mcp-api.js';
@@ -7,7 +6,11 @@ import { createMcpActivity } from './mcp-activity.js';
 import { createMcpClientSheet } from './mcp-client-sheet.js';
 import { createMcpClientList } from './mcp-clients.js';
 import type { McpElements } from './mcp-elements.js';
-import { connectSnippet, serverStatus } from './mcp-format.js';
+import {
+  connectSnippet,
+  serverStatus,
+  type ConnectKind,
+} from './mcp-format.js';
 import { createRevokeDialog } from './mcp-revoke-dialog.js';
 import { errorMessage, type ShowToast } from './toast.js';
 
@@ -28,23 +31,24 @@ export interface McpPaneDeps {
 /** Repaint cadence, so «Último uso: hace …» keeps counting. */
 const USAGE_REFRESH_MS = 30_000;
 
-const KINDS: readonly McpClientKind[] = [
+const KINDS: readonly ConnectKind[] = [
   'claude-code',
   'claude-desktop',
   'cursor',
   'opencode',
   'codex',
   'other',
+  'ai',
 ];
 
-function isKind(value: string): value is McpClientKind {
+function isKind(value: string): value is ConnectKind {
   return (KINDS as readonly string[]).includes(value);
 }
 
 export function createMcpPane(els: McpElements, deps: McpPaneDeps): void {
   const { showToast } = deps;
   let state: McpState | null = null;
-  let kind: McpClientKind = 'claude-code';
+  let kind: ConnectKind = 'claude-code';
 
   const sheet = createMcpClientSheet(els.sheet, {
     showToast,

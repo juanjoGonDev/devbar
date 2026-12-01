@@ -16,6 +16,7 @@ const COMMANDS = {
   opencodeJson: '{}',
   codexToml: '',
   generic: 'devbar',
+  aiPrompt: '',
 };
 
 function harness(
