@@ -326,6 +326,9 @@ export interface TemporaryMark {
   /** When it goes, epoch ms, once that is set: `after_time`'s deadline, or
    *  the countdown since an `after_run` item's last run ended. */
   dueAt?: number;
+  /** Its time came while only temporary workflows still ran it (a
+   *  pre-script, or its group): it goes with the last of them. */
+  deferred?: true;
 }
 
 export interface McpApi {

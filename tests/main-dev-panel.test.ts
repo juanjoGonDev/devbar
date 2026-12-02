@@ -157,7 +157,7 @@ describe('src/main/dev-panel.ts', () => {
               groupId: 'g2',
               id: 'a1',
               client,
-              until: 'after_run',
+              until: 'session_ends',
             },
             {
               kind: 'prescript',
@@ -165,6 +165,7 @@ describe('src/main/dev-panel.ts', () => {
               id: 'p1',
               client,
               until: 'session_ends',
+              deferred: true,
             },
             {
               kind: 'workflow',

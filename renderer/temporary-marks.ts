@@ -48,6 +48,7 @@ function span(seconds: number): string {
 
 /** When it goes, in the user's words: a pending deadline as a date. */
 function when(mark: TemporaryMark): string {
+  if (mark.deferred) return 'con el workflow temporal que lo usa';
   if (mark.dueAt !== undefined) return `el ${DATE.format(mark.dueAt)}`;
   if (mark.until === 'devbar_closes') return 'al cerrar DevBar';
   if (mark.until === 'session_ends') return 'al terminar su sesión';

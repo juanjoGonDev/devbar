@@ -61,7 +61,8 @@ const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
 /** The first group as a whole, the second group's first command, action
  *  and pre-script, and the first workflow: one mark of each kind, each
- *  going at another moment so every tooltip wording shows. */
+ *  going at another moment so every tooltip wording shows (the pre-script
+ *  waiting for a temporary workflow that runs it). */
 function sampleMarks(deps: DevPanelDeps): TemporaryMark[] {
   const [first, second] = deps.configStore.listGroups();
   const marks: TemporaryMark[] = [];
@@ -76,8 +77,12 @@ function sampleMarks(deps: DevPanelDeps): TemporaryMark[] {
     });
   for (const [kind, item, lifetime] of [
     ['command', second?.commands?.[0], { until: 'after_run', seconds: 600 }],
-    ['action', second?.actions?.[0], { until: 'after_run' }],
-    ['prescript', second?.preScripts?.[0], { until: 'session_ends' }],
+    ['action', second?.actions?.[0], { until: 'session_ends' }],
+    [
+      'prescript',
+      second?.preScripts?.[0],
+      { until: 'session_ends', deferred: true },
+    ],
   ] as const)
     if (second && item)
       marks.push({

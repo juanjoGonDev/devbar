@@ -39,7 +39,9 @@ import { label } from './tools/tool-kit.js';
  * workflow is stopped first) but asks nothing — the user already approved
  * creating it — and is audited with an undo token like any MCP change. An
  * item a workflow that stays still runs (a pre-script, or the group holding
- * it) is kept and stops being temporary; one already gone is just forgotten.
+ * it) is kept: it stops being temporary when a non-temporary workflow runs
+ * it, and goes with the last temporary one that does otherwise (deferred).
+ * One already gone is just forgotten.
  * A temporary group takes everything in it along. Removals run one after
  * another, so two triggers never remove the same item twice.
  */
@@ -66,6 +68,9 @@ export interface TemporaryItem {
   /** When it goes, epoch ms: `after_time`'s deadline, or `after_run`'s
    *  countdown since its last run ended. */
   dueAt?: number;
+  /** Its time came while only temporary workflows still ran it: it goes
+   *  with the last of them, at any later sweep. */
+  deferred?: true;
 }
 
 export interface TemporaryItemsDeps {
@@ -112,12 +117,13 @@ const REMOVED: Record<TemporaryLifetime, string> = {
 };
 
 function markOf(item: TemporaryItem): TemporaryMark {
-  const { slice, clientName, until, seconds, dueAt } = item;
+  const { slice, clientName, until, seconds, dueAt, deferred } = item;
   const lifetime = {
     client: clientName,
     until,
     ...(seconds === undefined ? {} : { seconds }),
     ...(dueAt === undefined ? {} : { dueAt }),
+    ...(deferred === true ? { deferred } : {}),
   };
   if (slice.kind === 'workflow')
     return { kind: 'workflow', groupId: null, id: slice.id, ...lifetime };
@@ -175,11 +181,12 @@ const positive = (value: unknown): number | undefined =>
  *  when its session ended, and a deadline that cannot be read is past. */
 function lifetimeOf(
   raw: Partial<TemporaryItem>,
-): Pick<TemporaryItem, 'until' | 'seconds' | 'dueAt'> {
+): Pick<TemporaryItem, 'until' | 'seconds' | 'dueAt' | 'deferred'> {
   const until =
     typeof raw.until === 'string' && Object.hasOwn(REMOVED, raw.until)
       ? raw.until
       : 'session_ends';
+  if (raw.deferred === true) return { until, deferred: true };
   const seconds = positive(raw.seconds);
   const dueAt = positive(raw.dueAt);
   if (until === 'after_time') return { until, dueAt: dueAt ?? 0 };
@@ -238,6 +245,10 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   let queue: Promise<void> = Promise.resolve();
   const isDue = (item: TemporaryItem): boolean =>
     item.dueAt !== undefined && item.dueAt <= deps.now();
+  const isTemporary = (workflow: Workflow): boolean =>
+    items.some(
+      ({ slice }) => slice.kind === 'workflow' && slice.id === workflow.id,
+    );
 
   /** One timer, for the nearest deadline. */
   const arm = (): void => {
@@ -303,8 +314,11 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   };
 
   const sweepNow = async (
-    picked: (item: TemporaryItem) => boolean,
+    picks: (item: TemporaryItem) => boolean,
   ): Promise<void> => {
+    // A deferred item is looked at again on every sweep.
+    const picked = (item: TemporaryItem): boolean =>
+      item.deferred === true || picks(item);
     const mine = items.filter(picked);
     if (mine.length === 0) return;
     const snapshot = deps.changes.port.snapshot();
@@ -314,8 +328,8 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     const staying: Workflow[] = snapshot.workflows.filter(
       (w) => !leaving.has(w.id),
     );
-    const used = (groupId: string, scriptId?: string): boolean =>
-      staying.some((w) =>
+    const users = (groupId: string, scriptId?: string): Workflow[] =>
+      staying.filter((w) =>
         w.graph.blocks.some((block) =>
           block.scripts.some(
             (ref) =>
@@ -324,6 +338,8 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
           ),
         ),
       );
+    const used = (groupId: string, scriptId?: string): boolean =>
+      users(groupId, scriptId).length > 0;
     const groupsLeaving = new Set(
       mine.flatMap(({ slice }) =>
         slice.kind === 'group' && !used(slice.groupId) ? slice.groupId : [],
@@ -336,8 +352,20 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     for (const item of ordered) {
       // One started again meanwhile (`after_run`) is no longer due: it stays.
       if (!picked(item)) continue;
-      done.add(item);
       const { slice } = item;
+      const runBy =
+        slice.kind === 'group'
+          ? users(slice.groupId)
+          : slice.kind === 'prescript'
+            ? users(slice.groupId, slice.id)
+            : [];
+      // Only temporary workflows run it: it goes with the last of them.
+      if (runBy.length > 0 && runBy.every(isTemporary)) {
+        item.deferred = true;
+        delete item.dueAt;
+        continue;
+      }
+      done.add(item);
       const target = targetOf(slice, snapshot);
       // Skipped: kept because a staying workflow uses it, or leaving
       // with its group anyway.

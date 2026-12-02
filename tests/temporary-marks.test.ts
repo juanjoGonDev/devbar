@@ -122,6 +122,11 @@ describe('renderer/temporary-marks.ts', () => {
       },
       'el 9 ene 2026, 8:30',
     ],
+    [
+      'a temporary workflow still runs it',
+      { until: 'session_ends', deferred: true },
+      'con el workflow temporal que lo usa',
+    ],
   ])('says when it goes (%s)', (_when, lifetime, words) => {
     const root = surfaces();
     paintTemporary(root, [mark(lifetime)]);

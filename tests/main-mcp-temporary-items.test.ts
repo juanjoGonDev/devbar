@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Workflow } from '../src/domain-types.js';
+import type { TemporaryLifetime } from '../src/ipc-contract/mcp-api.js';
+import type { TemporarySlice } from '../src/main/mcp/temporary-items.js';
 import { ENTITY_CONFIG_TOOLS } from '../src/main/mcp/tools/config-entity-tools.js';
 import { WORKFLOW_CONFIG_TOOLS } from '../src/main/mcp/tools/config-workflow-tools.js';
 import { makeAction, makeGroup, makePreScript } from './helpers/main-fakes.js';
@@ -10,7 +12,7 @@ import {
   settle,
   type McpHarness,
 } from './helpers/mcp-fakes.js';
-import { temporaryStore as store } from './helpers/temporary-fakes.js';
+import { drained, temporaryStore as store } from './helpers/temporary-fakes.js';
 
 const open: McpHarness[] = [];
 
@@ -62,6 +64,38 @@ function workflowRunning(groupId: string, scriptId: string): Workflow {
     },
   };
 }
+
+/** Something session s1 of Claude Code made temporary. */
+function temp(
+  slice: TemporarySlice,
+  until: TemporaryLifetime,
+  seconds?: number,
+) {
+  return {
+    slice,
+    session: 's1',
+    clientId: 'c1',
+    clientName: 'Claude Code',
+    until,
+    ...(seconds === undefined ? {} : { seconds }),
+  };
+}
+
+/** Group G with pre-script P, which workflow wf-normal runs. */
+function usedPreScript() {
+  const runtime = fakeRuntime([
+    makeGroup({
+      id: 'g',
+      name: 'G',
+      preScripts: [makePreScript({ id: 'p1' })],
+    }),
+  ]);
+  runtime.workflows = [workflowRunning('g', 'p1')];
+  return runtime;
+}
+
+const PRESCRIPT: TemporarySlice = { kind: 'prescript', groupId: 'g', id: 'p1' };
+const WORKFLOW: TemporarySlice = { kind: 'workflow', id: 'wf-normal' };
 
 describe('src/main/mcp/temporary-items.ts', () => {
   afterEach(async () => {
@@ -355,6 +389,98 @@ describe('src/main/mcp/temporary-items.ts', () => {
 
     expect(runtime.workflows).toEqual([]);
     expect(runtime.groups[0]?.preScripts).toEqual([]);
+  });
+
+  describe('a pre-script or group only temporary workflows use', () => {
+    it('waits, at its own deadline, for the workflow that uses it', async () => {
+      const runtime = usedPreScript();
+      const h = store(runtime);
+      await h.temporary.launch();
+      h.temporary.add(temp(PRESCRIPT, 'after_time', 3600));
+      h.clock.now += 5000;
+      h.temporary.add(temp(WORKFLOW, 'after_time', 3600));
+
+      h.clock.advance(3_595_000);
+      await drained();
+
+      expect(runtime.groups[0]?.preScripts.map((p) => p.id)).toEqual(['p1']);
+      expect(h.temporary.list()[0]).toMatchObject({
+        kind: 'prescript',
+        deferred: true,
+      });
+      // No deadline of its own left: the timer waits for the workflow's.
+      expect(h.written()[0]).not.toHaveProperty('dueAt');
+      expect(h.clock.timers.map((t) => t.ms)).toEqual([5000]);
+
+      h.clock.advance(5000);
+      await drained();
+      expect(runtime.workflows).toEqual([]);
+      expect(runtime.groups[0]?.preScripts).toEqual([]);
+      expect(h.temporary.list()).toEqual([]);
+    });
+
+    it.each<[string, TemporarySlice]>([
+      ['a pre-script', PRESCRIPT],
+      ['a group', { kind: 'group', groupId: 'g' }],
+    ])(
+      'removes %s together with the last workflow that used it',
+      async (_what, slice) => {
+        const runtime = usedPreScript();
+        const h = store(runtime);
+        h.temporary.add(temp(slice, 'session_ends'));
+        h.temporary.add(temp(WORKFLOW, 'devbar_closes'));
+
+        await h.temporary.sessionClosed('s1');
+        expect(runtime.groups[0]?.preScripts.map((p) => p.id)).toEqual(['p1']);
+        expect(h.temporary.list().map((m) => m.deferred)).toEqual([
+          true,
+          undefined,
+        ]);
+
+        await h.temporary.quit();
+        expect(runtime.workflows).toEqual([]);
+        expect(runtime.groups.flatMap((g) => g.preScripts)).toEqual([]);
+        expect(h.temporary.list()).toEqual([]);
+      },
+    );
+
+    it('still waits for the workflow after a restart', async () => {
+      const runtime = usedPreScript();
+      const h = store(runtime, [
+        { slice: PRESCRIPT, until: 'after_time', deferred: true },
+        { slice: WORKFLOW, until: 'after_time', dueAt: 1_060_000 },
+      ]);
+
+      await h.temporary.launch();
+      expect(runtime.groups[0]?.preScripts).toHaveLength(1);
+      expect(h.temporary.list()[0]).toEqual({
+        kind: 'prescript',
+        groupId: 'g',
+        id: 'p1',
+        client: 'Claude Code',
+        until: 'after_time',
+        deferred: true,
+      });
+
+      h.clock.advance(60_000);
+      await drained();
+      expect(runtime.groups[0]?.preScripts).toEqual([]);
+    });
+
+    it('stops tracking it, and keeps it, once a non-temporary workflow uses it too', async () => {
+      const runtime = usedPreScript();
+      const h = store(runtime);
+      h.temporary.add(temp(PRESCRIPT, 'session_ends'));
+      h.temporary.add(temp(WORKFLOW, 'devbar_closes'));
+      await h.temporary.sessionClosed('s1');
+      runtime.workflows.push({ ...workflowRunning('g', 'p1'), id: 'wf-kept' });
+
+      await h.temporary.quit();
+
+      expect(runtime.workflows.map((w) => w.id)).toEqual(['wf-kept']);
+      expect(runtime.groups[0]?.preScripts.map((p) => p.id)).toEqual(['p1']);
+      expect(h.temporary.list()).toEqual([]);
+    });
   });
 
   it('still removes what it can when its list cannot be written', async () => {
