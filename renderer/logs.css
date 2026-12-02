@@ -1872,6 +1872,13 @@ html[data-find-open='true'] .silence-popover {
   z-index: 4;
   width: 12px;
   border-left: 1px solid rgba(255, 255, 255, 0.07);
+  /*
+   * Ticks are placed inside this border, so the first and last lines' ticks
+   * (where the newest hits sit) show and click in full instead of half
+   * clipped by the log's edge. Same colour as the lane: it still looks full
+   * height.
+   */
+  border-block: 4px solid #1f1f21;
   background: #1f1f21;
   pointer-events: none;
 }
