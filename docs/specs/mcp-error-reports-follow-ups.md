@@ -16,6 +16,9 @@ where it lives, why it was left out, and how to fix it.
 previewBody` when the answer arrives).
 - **Why left:** it needs a second report opened during the seconds gh takes.
   The issue that was created is the right one; only the dialog's status is wrong.
+  The same holds across a config window closed and reopened while gh runs: the
+  new window's second publication shares the first one's result
+  (`src/main/ipc/report-ipc.ts`, `ghReport`).
 - **Suggested fix:** capture the preview (and subject) when «Publicar» is
   clicked, and lock or paint only a dialog that still shows that report.
 
