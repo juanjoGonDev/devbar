@@ -69,4 +69,22 @@ describe('renderer/logs/reading-place.ts', () => {
       expect(readingPlace.topEntryInView()).toBe(2);
     });
   });
+
+  describe('keepReadingPlace', () => {
+    it('keeps a line read partway in on screen when it rewraps shorter', async () => {
+      const { view } = await import('../renderer/logs/view.js');
+      view.live = { following: false, cause: 'scroll', unseen: 0 };
+      const [above, read] = drawRows([20, 40, 20]);
+      if (!above || !read) throw new Error('the rows were not drawn');
+      elements.mainEl.scrollTop = 50; // 30px into the 40px line
+      const place = readingPlace.readingPlace();
+      // The bar closed: `main` is wider again and both lines wrap shorter.
+      box.set(above, { top: 0, height: 10 });
+      box.set(read, { top: 10, height: 20 });
+      readingPlace.keepReadingPlace(place);
+      const { scrollTop } = elements.mainEl;
+      expect(read.offsetTop).toBeLessThanOrEqual(scrollTop);
+      expect(read.offsetTop + read.offsetHeight).toBeGreaterThan(scrollTop);
+    });
+  });
 });

@@ -53,8 +53,14 @@ export function readingPlace(): ReadingPlace | null {
   return row ? { entry, offset: row.offsetTop - mainEl.scrollTop } : null;
 }
 
-/** Put the line the reader was on back where it was, rows rewrapped or not. */
+/**
+ * Put the line the reader was on back where it was, rows rewrapped or not.
+ * A line read partway in that rewrapped shorter than the part scrolled past
+ * keeps at least its last pixel on screen, rather than leaving it.
+ */
 export function keepReadingPlace(place: ReadingPlace | null): void {
   const row = place && drawnRow(place.entry);
-  if (place && row) mainEl.scrollTop = row.offsetTop - place.offset;
+  if (!place || !row) return;
+  mainEl.scrollTop =
+    row.offsetTop - Math.max(place.offset, 1 - row.offsetHeight);
 }
