@@ -335,7 +335,10 @@ function safeSubject(
   subject: ReportSubject | undefined,
   homeDir?: string,
 ): ReportSubject | undefined {
-  const redact = (text: string): string => redactSecrets(text, homeDir);
+  // A lone surrogate (an assistant's JSON can carry one) would make
+  // encodeURIComponent throw and the whole report unusable.
+  const redact = (text: string): string =>
+    redactSecrets(text, homeDir).replace(/\p{Cs}/gu, '\uFFFD');
   if (!subject) return undefined;
   if (subject.kind === 'error')
     return {

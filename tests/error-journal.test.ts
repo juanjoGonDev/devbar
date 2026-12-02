@@ -132,6 +132,14 @@ describe('src/error-journal.ts', () => {
     expect(j.entries().at(-1)?.count).toBe(2);
   });
 
+  it('never truncates a message in the middle of an emoji', () => {
+    const { j } = journal({ maxMessageChars: 4 });
+    j.record('error', 'main', 'abc😀def');
+    const message = j.entries().at(-1)?.message ?? '';
+    expect(message).toBe('abc…');
+    expect(() => encodeURIComponent(message)).not.toThrow();
+  });
+
   it('truncates an oversized message', () => {
     const { j } = journal({ maxMessageChars: 10 });
     j.record('error', 'main', 'x'.repeat(50));

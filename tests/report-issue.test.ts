@@ -832,6 +832,18 @@ describe('src/report-issue.ts', () => {
       );
     });
 
+    it('keeps a lone surrogate in a subject from breaking the URL', () => {
+      for (const subject of [
+        { ...assistant, description: 'x \ud800 y', title: 'z \udc00' },
+        { kind: 'error' as const, problem: { ...problem, message: 'a\ud83d' } },
+      ]) {
+        const report = prepareIssueReport({ ...ctx, subject }, 'log');
+        expect(() => decodeURIComponent(report.url)).not.toThrow();
+        expect(report.bodyIncluded).toBe(true);
+        expect(report.clipboardText).toContain('\ufffd');
+      }
+    });
+
     it("redacts the subject's text before it reaches any sink", () => {
       const report = prepareIssueReport(
         {

@@ -124,8 +124,11 @@ export function createErrorJournal(options: JournalOptions): ErrorJournal {
     source: string,
     message: string,
   ): ProblemEntry => {
+    // Never half an emoji: a lone surrogate breaks the report's URL.
     const text =
-      message.length > maxChars ? `${message.slice(0, maxChars)}…` : message;
+      message.length > maxChars
+        ? `${message.slice(0, maxChars).replace(/[\uD800-\uDBFF]$/u, '')}…`
+        : message;
     const ts = now().toISOString();
     let entry = entries[entries.length - 1];
     if (
