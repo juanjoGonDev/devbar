@@ -45,6 +45,7 @@ export interface DevPanelDeps {
   stagedVersion: () => string | null;
   pruneStagedUpdates: (keep: string) => void;
   fixtures: DevHooks['fixtures'];
+  problemReports: DevHooks['problemReports'];
 }
 
 /**
@@ -165,6 +166,8 @@ export function createDevHooks(deps: DevPanelDeps): DevHooks {
         null,
       ),
     toast: (kind, message) => deps.toast(kind, message),
+    logError: (message) => console.error(message),
+    problemReports: deps.problemReports,
     fixtures: deps.fixtures,
     // Not process.execPath: unpackaged that resolves to Electron's own bundle,
     // which passes the guard and then fails deep inside the copy.

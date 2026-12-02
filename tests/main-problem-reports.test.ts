@@ -285,6 +285,21 @@ describe('src/main/problem-reports.ts', () => {
     expect(client.length).toBeLessThanOrEqual(60);
   });
 
+  it('shows the next notice at once after the dev panel resets the limits', () => {
+    const { reports, notices } = harness();
+    reports.errorRecorded(error('boom'));
+    expect(reports.assistantProposed(draft)).toBe(true);
+    reports.resetLimits();
+    reports.errorRecorded(error('boom'));
+    expect(reports.assistantProposed(draft)).toBe(true);
+    expect(notices.map((n) => n.action)).toEqual([
+      'report:id1',
+      'report:id2',
+      'report:id3',
+      'report:id4',
+    ]);
+  });
+
   it('tells a report id from anything else', () => {
     expect(isReportId('a1-B2_c')).toBe(true);
     for (const value of ['', '../x', 'a b', 'x'.repeat(65), 42, null])

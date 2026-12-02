@@ -325,6 +325,7 @@ const trayHost = createTrayHost(() => menuBar, host, configStore);
 // a REAL installed bundle — the only place notifications and the updater behave
 // for real.
 const devHooks = {
+  ...wiring,
   currentVersion: host.appVersion,
   setSimulatedUpdate: updater.setSimulatedUpdate,
   setSimulatedTrayColor: tray.setSimulatedColor,
@@ -336,7 +337,6 @@ const devHooks = {
   showBanner: notifications.showBannerNotification,
   showFallbackBanner: notifications.showCustomBanner,
   showCompletionNotification: notifications.showCompletionNotification,
-  confirms,
   toast,
   installedBundle: selfUpdate.installedAppPath,
   updatesDir: host.updatesDir,

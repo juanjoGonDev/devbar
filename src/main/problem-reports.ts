@@ -80,6 +80,9 @@ export interface ProblemReports {
   pending: () => PendingReport[];
   /** The user sent that report, or dismissed it: no longer pending. */
   settle: (id: unknown) => void;
+  /** The dev panel's simulations: forget what was offered and when, so the
+   *  next notice shows at once. */
+  resetLimits: () => void;
 }
 
 const firstLine = (text: string): string => text.split('\n')[0] ?? '';
@@ -186,6 +189,12 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
     pending: list,
     settle: (id) => {
       if (isReportId(id) && pending.delete(id)) deps.changed(list());
+    },
+    resetLimits: () => {
+      offered.clear();
+      offeredKey.clear();
+      lastByClient.clear();
+      lastErrorNotice = Number.NEGATIVE_INFINITY;
     },
   };
 }

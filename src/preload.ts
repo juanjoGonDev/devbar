@@ -90,6 +90,9 @@ const api: DevBarApi = {
     simulatePrescriptConfirm: () =>
       ipcRenderer.invoke('dev:simulatePrescriptConfirm'),
     simulateToast: (kind) => ipcRenderer.invoke('dev:simulateToast', { kind }),
+    errorReport: () => ipcRenderer.invoke('dev:errorReport'),
+    aiReport: () => ipcRenderer.invoke('dev:aiReport'),
+    clearReports: () => ipcRenderer.invoke('dev:clearReports'),
     fixtureGroupsStatus: () => ipcRenderer.invoke('dev:fixtureGroupsStatus'),
     setFixtureGroups: (on, repeat) =>
       ipcRenderer.invoke('dev:setFixtureGroups', { on, repeat }),

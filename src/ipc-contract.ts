@@ -17,10 +17,15 @@ import type { CustomIconsApi } from './ipc-contract/custom-icons-api.js';
 import type { RemoteApi } from './ipc-contract/remote-api.js';
 import type { WorkflowsApi } from './ipc-contract/workflows-api.js';
 import type { McpApi } from './ipc-contract/mcp-api.js';
+import type { ReportsApi } from './ipc-contract/reports-api.js';
 import type { LogListGroup } from './ipc-contract/logs-list.js';
 
 export type { UpdatePhase } from './update-phase-types.js';
 export type { UpdateStatus } from './ipc-contract/updates-api.js';
+export type {
+  PendingReport,
+  ReportOrigin,
+} from './ipc-contract/reports-api.js';
 export type { LogListGroup, LogListItem } from './ipc-contract/logs-list.js';
 export type {
   CustomIconAddResult,
@@ -117,20 +122,6 @@ export interface ImportPreview {
   preScriptsCount: number;
   hasGlobalSettings: boolean;
 }
-/** Where the report a notice opened came from: an error DevBar recorded,
- *  or an assistant, by the name the user approved it under. */
-export type ReportOrigin =
-  { kind: 'error' } | { kind: 'assistant'; client: string };
-
-/** A report a «… ha detectado …» notice offered that the user has neither
- *  sent nor dismissed yet: the tray lists them until then. */
-export interface PendingReport {
-  id: string;
-  origin: ReportOrigin;
-  /** The error's first line, redacted; empty for an assistant's report. */
-  detail: string;
-}
-
 export interface PrescriptConfirmContext {
   name: string;
   command: string;
@@ -236,6 +227,12 @@ interface DevSimulationApi {
   simulateSuccess(): Promise<SimpleResult>;
   simulatePrescriptConfirm(): Promise<SimpleResult>;
   simulateToast(kind: 'ok' | 'error'): Promise<SimpleResult>;
+  /** «DevBar ha detectado un error» from a real logged error, now. */
+  errorReport(): Promise<SimpleResult>;
+  /** «<asistente> ha detectado un problema», with a sample draft, now. */
+  aiReport(): Promise<SimpleResult>;
+  /** Dismisses every report waiting in the tray strip. */
+  clearReports(): Promise<SimpleResult>;
   /** Whether the "Grupos de prueba" are shown, and how many copies. */
   fixtureGroupsStatus(): Promise<FixtureGroupsStatus>;
   /** Shows `repeat` copies of the test groups instead of the real ones, or
@@ -252,7 +249,13 @@ interface FixtureGroupsStatus {
 }
 
 export interface DevBarApi
-  extends UpdatesApi, CustomIconsApi, RemoteApi, WorkflowsApi, McpApi {
+  extends
+    UpdatesApi,
+    CustomIconsApi,
+    RemoteApi,
+    WorkflowsApi,
+    McpApi,
+    ReportsApi {
   listGroups(): Promise<Group[]>;
   getGroupStates(): Promise<GroupState[]>;
   saveGroup(
@@ -319,13 +322,6 @@ export interface DevBarApi
   /** Opens the settings window, on `section` when one is given. */
   openConfig(section?: ConfigSection): Promise<SimpleResult>;
   openConfigChangelog(): Promise<SimpleResult>;
-  /** Opens the settings window on the report a notice offered. */
-  openReport(id: string): Promise<SimpleResult>;
-  /** Reports the notices offered, still to send or dismiss; newest first. */
-  pendingReports(): Promise<PendingReport[]>;
-  onPendingReports(callback: (pending: PendingReport[]) => void): () => void;
-  /** The user does not want to report it: it stops being pending. */
-  dismissReport(id: string): Promise<SimpleResult>;
   hideTray(): Promise<SimpleResult>;
   onConfigGoto(callback: (target: string) => void): () => void;
   openLogs(
@@ -408,54 +404,6 @@ export interface DevBarApi
   getAppVersion(): Promise<string>;
   getChangelog(): Promise<ChangelogPayload>;
   openExternal(url: string): Promise<SimpleResult>;
-  /** Copies the bug report to the clipboard and opens GitHub's new-issue
-   *  form; bodyIncluded says whether the body rides in the URL or the
-   *  user has to paste it. */
-  /** With gh, `body` and `title` are what the user reviewed; main redacts
-   *  them again and fits them to GitHub's limits before publishing.
-   *  `subject` is the id of the report a notice opened. */
-  reportIssue(options?: {
-    viaGh?: boolean;
-    body?: string;
-    title?: string;
-    subject?: string;
-  }): Promise<{
-    ok: boolean;
-    bodyIncluded?: boolean;
-    /** `viaGh` worked: the issue exists (its page may have failed to
-     *  open: then `ok` is false and `url` names it). */
-    createdWithGh?: boolean;
-    url?: string;
-    /** `viaGh` failed: the pre-filled form opened instead. */
-    ghFailed?: boolean;
-    /** gh may have created the issue (it timed out, or gave no URL): the
-     *  issue list opened, to check, instead of a second form. */
-    ghUncertain?: boolean;
-    /** True when the failure happened AFTER the copy: the report is on
-     *  the clipboard and manual pasting remains an option. */
-    copied?: boolean;
-    error?: string;
-  }>;
-  /** Whether gh is installed and logged in, so `reportIssue` may create
-   *  the issue directly with the user's account. */
-  reportGhAvailable(): Promise<boolean>;
-  /** Same report to the clipboard, but nothing opens: for the user who
-   *  prefers pasting it wherever they like. */
-  copyReport(subject?: string): Promise<{ ok: boolean; error?: string }>;
-  /** The report text as it would be copied, plus how many recent errors
-   *  and warnings it lists — for the dialog, before any action. */
-  reportPreview(subject?: string): Promise<{
-    ok: boolean;
-    text?: string;
-    errors?: number;
-    warnings?: number;
-    /** What gh would publish, for the review before it does. */
-    ghBody?: string;
-    title?: string;
-    /** Set when a notice opened it: who detected the problem. */
-    origin?: ReportOrigin;
-    error?: string;
-  }>;
   /**
    * Open the OS notification settings: macOS deep-links to this app's own
    * row, Windows to the notifications page, Linux to the detected desktop's

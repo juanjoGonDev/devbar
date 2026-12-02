@@ -60,6 +60,12 @@ function deps(overrides: Partial<DevPanelDeps> = {}) {
       },
     },
     toast: () => calls.push('toast'),
+    problemReports: {
+      assistantProposed: () => true,
+      pending: () => [],
+      settle: () => undefined,
+      resetLimits: () => undefined,
+    },
     installedBundle: () => '/Applications/DevBar.app',
     updatesDir: () => '/home/updates',
     stageFromZip: (_zip, update) => {

@@ -244,6 +244,9 @@ const FORWARDS: readonly Forward[] = [
     'dev:simulateToast',
     [{ kind: 'error' }],
   ],
+  ['dev.clearReports', (api) => api.dev.clearReports(), 'dev:clearReports', []],
+  ['dev.errorReport', (api) => api.dev.errorReport(), 'dev:errorReport', []],
+  ['dev.aiReport', (api) => api.dev.aiReport(), 'dev:aiReport', []],
   [
     'dev.fixtureGroupsStatus',
     (api) => api.dev.fixtureGroupsStatus(),

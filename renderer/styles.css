@@ -5403,6 +5403,11 @@ body.prescript-confirm {
    ================================================================ */
 
 /* ── Dev simulation panel (development builds only) ──────────────────── */
+/* The dev panel's tabs: the group editor's, on a rule of their own. */
+.dev-tabs {
+  border-bottom: 1px solid var(--border);
+  margin: 12px 0 0;
+}
 .dev-actions {
   display: flex;
   flex-wrap: wrap;
