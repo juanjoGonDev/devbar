@@ -381,11 +381,12 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   });
   /** A notice's report that went out (an issue, the form, the clipboard)
    *  is no longer pending; one that failed stays. */
-  function settled<T extends { ok: boolean; createdWithGh?: boolean }>(
-    id: unknown,
-  ): (res: T) => T {
+  function settled<
+    T extends { ok: boolean; createdWithGh?: boolean; copied?: boolean },
+  >(id: unknown): (res: T) => T {
     return (res) => {
-      if (res.ok || res.createdWithGh) deps.problemReports.settle(id);
+      if (res.ok || res.createdWithGh || res.copied)
+        deps.problemReports.settle(id);
       return res;
     };
   }

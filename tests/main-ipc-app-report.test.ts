@@ -156,6 +156,16 @@ describe('src/main/ipc/app-ipc.ts', () => {
       });
       await h.ipc.invoke('app:reportIssue', { subject: 's1' });
       await h.ipc.invoke('app:copyReport', 's1');
+      // On the clipboard, though the browser never opened: it went out too.
+      const noBrowser = harness({
+        problemReports: {
+          ...known,
+          settle: (id) => noBrowser.calls.push(`settle:${id}`),
+        },
+        openExternalAsync: () => Promise.reject(new Error('no browser')),
+      });
+      await noBrowser.ipc.invoke('app:reportIssue', { subject: 's1' });
+      expect(settled(noBrowser)).toEqual(['settle:s1']);
       await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
         viaGh: true,
         body: 'B',
