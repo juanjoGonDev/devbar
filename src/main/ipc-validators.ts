@@ -1,5 +1,6 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type { GlobalSettings } from '../domain-types.js';
+import { isResumeWindow } from '../session-resume.js';
 import type {
   ConfigSection,
   ImportPreview,
@@ -31,7 +32,7 @@ export interface IpcRegistrar {
 }
 
 /** `confirm` proceeds with the gated start; `cancel` declines it. */
-export type ConfirmDecision = 'confirm' | 'cancel';
+export type ConfirmDecision = 'confirm' | 'cancel' | 'later';
 
 export function errorMessage(value: unknown): string {
   return value instanceof Error ? value.message : String(value);
@@ -87,8 +88,22 @@ export function ipcConfigSection(value: unknown): ConfigSection {
   return value;
 }
 export function ipcConfirmDecision(value: unknown): ConfirmDecision {
-  if (value !== 'confirm' && value !== 'cancel')
+  if (value !== 'confirm' && value !== 'cancel' && value !== 'later')
     throw new TypeError('Invalid IPC confirmation decision');
+  return value;
+}
+/** How far ahead a postponed install may be set. */
+const MAX_POSTPONE_MS = 48 * 60 * 60 * 1000;
+
+/** The time a postponed install was set to: in the future, within ~2 days. */
+export function ipcLaterAt(value: unknown, now = Date.now()): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value <= now ||
+    value > now + MAX_POSTPONE_MS
+  )
+    throw new TypeError('Invalid IPC postponed install time');
   return value;
 }
 export function ipcImportPreview(value: unknown): ImportPreview {
@@ -143,6 +158,11 @@ export function ipcGlobalSettingsPatch(
     )
       throw new TypeError('Invalid IPC theme');
     patch['theme'] = raw['theme'];
+  }
+  if (raw['resumeWindow'] !== undefined) {
+    if (!isResumeWindow(raw['resumeWindow']))
+      throw new TypeError('Invalid IPC resumeWindow');
+    patch['resumeWindow'] = raw['resumeWindow'];
   }
   for (const field of ['maxLogLines'] as const) {
     if (raw[field] !== undefined) patch[field] = ipcNumber(raw[field], field);

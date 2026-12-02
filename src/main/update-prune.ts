@@ -12,7 +12,7 @@ interface PruneFs {
 }
 
 /**
- * Drop every staged version under `updatesDir` but the ones still in use —
+ * Drop every staged dir under `updatesDir` but the ones still in use —
  * each one is a full copy of the app. Housekeeping: a failure is logged,
  * never thrown, so it cannot mark a good download as failed.
  */
@@ -21,14 +21,22 @@ export function pruneStagedVersions(
   updatesDir: string,
   keep: ReadonlyArray<string | null>,
 ): void {
+  let entries: string[];
   try {
-    for (const entry of fs.readdirSync(updatesDir)) {
-      if (keep.includes(entry)) continue;
-      const candidate = path.join(updatesDir, entry);
-      if (!fs.isDirectory(candidate)) continue;
-      fs.rmSync(candidate, { recursive: true, force: true });
-    }
+    entries = fs.readdirSync(updatesDir);
   } catch (err) {
     console.warn(`[updates] no se pudo limpiar: ${errorMessage(err)}`);
+    return;
+  }
+  // One at a time: a dir Windows still holds open must not keep the others.
+  for (const entry of entries) {
+    if (keep.includes(entry)) continue;
+    const candidate = path.join(updatesDir, entry);
+    try {
+      if (!fs.isDirectory(candidate)) continue;
+      fs.rmSync(candidate, { recursive: true, force: true });
+    } catch (err) {
+      console.warn(`[updates] no se pudo limpiar: ${errorMessage(err)}`);
+    }
   }
 }

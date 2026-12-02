@@ -79,6 +79,18 @@ export function connectCommands(paths: ConnectPaths): McpConnectCommands {
       `args = [${args.map(tomlString).join(', ')}]`,
       `env = { ${RUN_AS_NODE} = "1" }`,
     ].join('\n'),
+    aiPrompt: [
+      'Conecta DevBar como servidor MCP en este cliente (el asistente que estás usando), para todos mis proyectos.',
+      '',
+      'Servidor MCP local por stdio:',
+      `- nombre: ${SERVER_NAME}`,
+      `- comando: ${JSON.stringify(paths.execPath)}`,
+      `- argumentos: ${JSON.stringify(args)}`,
+      `- variable de entorno: ${RUN_AS_NODE}=1`,
+      '',
+      'Añádelo a la configuración MCP que lee este cliente, a nivel de usuario si se puede y sin tocar los servidores que ya haya, o usa su propio comando para añadir servidores MCP.',
+      'Después dime si hay que reiniciar el cliente y recuérdame que apruebe la conexión en DevBar › Ajustes › MCP.',
+    ].join('\n'),
     generic:
       paths.platform === 'win32'
         ? `set ${RUN_AS_NODE}=1 && ${commandLine}`

@@ -23,6 +23,7 @@ function item(overrides: Partial<LogListItem> = {}): LogListItem {
     errorCount: 0,
     startedAt: null,
     lastFinishedAt: null,
+    lastError: null,
     logLimit: 5000,
     ...overrides,
   };
@@ -136,9 +137,15 @@ describe('renderer/logs/toolbar-model.ts', () => {
 
     it('names the in-between and finished states', () => {
       expect(runPillFor(item({ status: 'stopping' }), now).text).toBe(
-        'Parando',
+        'Deteniendo…',
       );
       expect(runPillFor(item({ status: 'done' }), now).text).toBe('Terminado');
+    });
+
+    it('says in red that a stop gave up', () => {
+      expect(
+        runPillFor(item({ status: 'stopping', lastError: 'queda' }), now),
+      ).toMatchObject({ tone: 'error', text: 'No se pudo detener' });
     });
   });
 

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import { layout } from '../scripts/install-local.js';
 import {
   FORCE_POLLS,
@@ -43,7 +44,16 @@ const NOTHING_MATCHED: ProbeResult = { status: 1, stdout: '' };
 
 /** The build output a pre-pack stop is narrowed to, as the Windows
  *  executable-path filter receives it (trailing separator included). */
-const DIST_DIR = '/repo/dist/electron-builder/';
+const ROOT = '/repo';
+const INSTALL_DIR = '/install';
+const DIST_PATTERN = path.join(ROOT, 'dist', 'electron-builder');
+const DEV_ELECTRON_PATTERN = path.join(ROOT, 'node_modules', 'electron');
+const escapeEre = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const INSTALL_PATTERN = escapeEre(path.join(INSTALL_DIR));
+const ESCAPED_DIST_PATTERN = escapeEre(DIST_PATTERN);
+const ESCAPED_DEV_ELECTRON_PATTERN = escapeEre(DEV_ELECTRON_PATTERN);
+const DIST_DIR = `${DIST_PATTERN}${path.sep}`;
 
 interface Harness {
   context: StopContext;
@@ -73,7 +83,7 @@ function harness(
     waits,
     context: {
       platform: options.platform ?? 'linux',
-      root: options.root ?? '/repo',
+      root: options.root ?? ROOT,
       installDir: options.installDir ?? '/home/u/.local/share/DevBar',
       probe,
       wait: (ms) => {
@@ -113,9 +123,14 @@ describe('scripts/install-local.ts', () => {
 
   describe('layout', () => {
     it('installs Linux under ~/.local/share/DevBar and packs from linux-unpacked', () => {
-      expect(layout('linux', '/repo', '/home/u', 'x64')).toEqual({
-        unpackedDir: '/repo/dist/electron-builder/linux-unpacked',
-        installDir: '/home/u/.local/share/DevBar',
+      expect(layout('linux', ROOT, '/home/u', 'x64')).toEqual({
+        unpackedDir: path.join(
+          ROOT,
+          'dist',
+          'electron-builder',
+          'linux-unpacked',
+        ),
+        installDir: path.join('/home/u', '.local', 'share', 'DevBar'),
         executable: 'devbar',
       });
     });
@@ -124,9 +139,14 @@ describe('scripts/install-local.ts', () => {
       // electron-builder writes linux-arm64-unpacked on arm64 hosts; the
       // x64 spelling does not exist there, and pointing at it made every
       // `pnpm install-local` fail after a successful build.
-      expect(layout('linux', '/repo', '/home/u', 'arm64')).toEqual({
-        unpackedDir: '/repo/dist/electron-builder/linux-arm64-unpacked',
-        installDir: '/home/u/.local/share/DevBar',
+      expect(layout('linux', ROOT, '/home/u', 'arm64')).toEqual({
+        unpackedDir: path.join(
+          ROOT,
+          'dist',
+          'electron-builder',
+          'linux-arm64-unpacked',
+        ),
+        installDir: path.join('/home/u', '.local', 'share', 'DevBar'),
         executable: 'devbar',
       });
     });
@@ -139,18 +159,18 @@ describe('scripts/install-local.ts', () => {
 
     it('suffixes the Windows unpacked dir on Windows on ARM too', () => {
       process.env.LOCALAPPDATA = '/abs/local';
-      expect(layout('win32', '/repo', '/home/u', 'arm64')?.unpackedDir).toBe(
-        '/repo/dist/electron-builder/win-arm64-unpacked',
+      expect(layout('win32', ROOT, '/home/u', 'arm64')?.unpackedDir).toBe(
+        path.join(ROOT, 'dist', 'electron-builder', 'win-arm64-unpacked'),
       );
-      expect(layout('win32', '/repo', '/home/u', 'x64')?.unpackedDir).toBe(
-        '/repo/dist/electron-builder/win-unpacked',
+      expect(layout('win32', ROOT, '/home/u', 'x64')?.unpackedDir).toBe(
+        path.join(ROOT, 'dist', 'electron-builder', 'win-unpacked'),
       );
     });
 
     it('installs Windows into %LOCALAPPDATA%\\Programs\\DevBar (the path the NSIS installer uses)', () => {
       process.env.LOCALAPPDATA = '/abs/local';
-      expect(layout('win32', '/repo', '/home/u', 'x64')?.installDir).toBe(
-        '/abs/local/Programs/DevBar',
+      expect(layout('win32', ROOT, '/home/u', 'x64')?.installDir).toBe(
+        path.join('/abs/local', 'Programs', 'DevBar'),
       );
     });
 
@@ -158,15 +178,15 @@ describe('scripts/install-local.ts', () => {
       // A relative value would put the install — and the rmSync that
       // precedes it — inside the checkout while still reporting success.
       process.env.LOCALAPPDATA = 'relative/local';
-      expect(layout('win32', '/repo', '/home/u')?.installDir).toBe(
-        '/home/u/AppData/Local/Programs/DevBar',
+      expect(layout('win32', ROOT, '/home/u')?.installDir).toBe(
+        path.join('/home/u', 'AppData', 'Local', 'Programs', 'DevBar'),
       );
     });
 
     it('ignores an EMPTY LOCALAPPDATA (?? alone would let it through)', () => {
       process.env.LOCALAPPDATA = '';
-      expect(layout('win32', '/repo', '/home/u')?.installDir).toBe(
-        '/home/u/AppData/Local/Programs/DevBar',
+      expect(layout('win32', ROOT, '/home/u')?.installDir).toBe(
+        path.join('/home/u', 'AppData', 'Local', 'Programs', 'DevBar'),
       );
     });
 
@@ -177,28 +197,29 @@ describe('scripts/install-local.ts', () => {
 
   describe('killPatterns', () => {
     it('covers the installed copy, a dist/ run and a dev run from the checkout', () => {
-      expect(killPatterns('/repo', '/install')).toEqual([
-        '/install',
-        '/repo/dist/electron-builder',
-        '/repo/node_modules/electron',
+      expect(killPatterns(ROOT, INSTALL_DIR)).toEqual([
+        escapeEre(path.join(INSTALL_DIR)),
+        escapeEre(DIST_PATTERN),
+        escapeEre(DEV_ELECTRON_PATTERN),
       ]);
     });
 
     it('escapes ERE metacharacters so a checkout path cannot over-match', () => {
       // pgrep/pkill -f take EXTENDED regexes: unescaped parens and dots in
       // a checkout path would stop matching, or match unrelated processes.
-      expect(killPatterns('/tmp/my.repo (1)', '/install+dir')).toEqual([
-        '/install\\+dir',
-        '/tmp/my\\.repo \\(1\\)/dist/electron-builder',
-        '/tmp/my\\.repo \\(1\\)/node_modules/electron',
+      const root = '/tmp/my.repo (1)';
+      expect(killPatterns(root, '/install+dir')).toEqual([
+        escapeEre(path.join('/install+dir')),
+        escapeEre(path.join(root, 'dist', 'electron-builder')),
+        escapeEre(path.join(root, 'node_modules', 'electron')),
       ]);
     });
 
     it('narrows to the build output for the pre-pack (dist) stop', () => {
       // Packing overwrites dist/: only an instance running from there has
       // to stop before it. The installed and dev instances keep running.
-      expect(killPatterns('/repo', '/install', 'dist')).toEqual([
-        '/repo/dist/electron-builder',
+      expect(killPatterns(ROOT, INSTALL_DIR, 'dist')).toEqual([
+        ESCAPED_DIST_PATTERN,
       ]);
     });
   });
@@ -280,7 +301,7 @@ describe('scripts/install-local.ts', () => {
     it('reports a POSIX instance matched by any one of the kill patterns', () => {
       const { context } = harness({
         answer: (cmd, args) =>
-          cmd === 'pgrep' && args[1] === '/repo/node_modules/electron'
+          cmd === 'pgrep' && args[1] === ESCAPED_DEV_ELECTRON_PATTERN
             ? { status: 0, stdout: '4242\n' }
             : NOTHING_MATCHED,
         root: '/repo',
@@ -319,7 +340,7 @@ describe('scripts/install-local.ts', () => {
         calls.filter((call) => call[0] === 'pgrep').map((call) => call[2]);
       expect(pgrepPatterns(alive.calls)).toEqual(pgrepPatterns(kill.calls));
       expect(pgrepPatterns(alive.calls)).toEqual(
-        killPatterns('/repo', '/install'),
+        killPatterns(ROOT, INSTALL_DIR),
       );
     });
   });
@@ -331,7 +352,7 @@ describe('scripts/install-local.ts', () => {
         installDir: '/install',
       });
       expect(isAnyDevBarAlive(context, 'dist')).toBe(false);
-      expect(calls).toEqual([['pgrep', '-f', '/repo/dist/electron-builder']]);
+      expect(calls).toEqual([['pgrep', '-f', ESCAPED_DIST_PATTERN]]);
     });
 
     it('asks Windows for DevBar.exe UNDER dist/, never the image-wide task list', () => {
@@ -339,7 +360,6 @@ describe('scripts/install-local.ts', () => {
       // would read the (still running) installed app as a dist instance.
       const { context, calls } = harness({
         platform: 'win32',
-        root: '/repo',
         answer: () => ({ status: 1, stdout: '' }),
       });
       expect(isAnyDevBarAlive(context, 'dist')).toBe(true);
@@ -419,10 +439,14 @@ describe('scripts/install-local.ts', () => {
       // pkill of the app never reaches it: the group walk has to come
       // first, while the app is still there to be walked from.
       const { context, calls } = harness({
-        root: '/repo',
-        installDir: '/install',
+        root: ROOT,
+        installDir: INSTALL_DIR,
         answer: (cmd, args) => {
-          if (cmd === 'pgrep' && args[0] === '-f' && args[1] === '/install')
+          if (
+            cmd === 'pgrep' &&
+            args[0] === '-f' &&
+            args[1] === INSTALL_PATTERN
+          )
             return { status: 0, stdout: '100\n' };
           if (cmd === 'pgrep' && args[0] === '-P' && args[1] === '100')
             return { status: 0, stdout: '110\n' };
@@ -437,21 +461,21 @@ describe('scripts/install-local.ts', () => {
       expect(signals).toEqual([
         ['kill', '-s', 'TERM', '--', '-110'],
         ['kill', '-s', 'TERM', '110'],
-        ['pkill', '-f', '/install'],
-        ['pkill', '-f', '/repo/dist/electron-builder'],
-        ['pkill', '-f', '/repo/node_modules/electron'],
+        ['pkill', '-f', INSTALL_PATTERN],
+        ['pkill', '-f', ESCAPED_DIST_PATTERN],
+        ['pkill', '-f', ESCAPED_DEV_ELECTRON_PATTERN],
       ]);
     });
 
     it('the dist scope on POSIX walks and pkills only the build-output instance', () => {
       const { context, calls } = harness({
-        root: '/repo',
-        installDir: '/install',
+        root: ROOT,
+        installDir: INSTALL_DIR,
         answer: (cmd, args) => {
           if (
             cmd === 'pgrep' &&
             args[0] === '-f' &&
-            args[1] === '/repo/dist/electron-builder'
+            args[1] === ESCAPED_DIST_PATTERN
           )
             return { status: 0, stdout: '100\n' };
           if (cmd === 'pgrep' && args[0] === '-P' && args[1] === '100')
@@ -468,7 +492,7 @@ describe('scripts/install-local.ts', () => {
       expect(signals).toEqual([
         ['kill', '-s', 'TERM', '--', '-110'],
         ['kill', '-s', 'TERM', '110'],
-        ['pkill', '-f', '/repo/dist/electron-builder'],
+        ['pkill', '-f', ESCAPED_DIST_PATTERN],
       ]);
       expect(logged).toContain(
         '→ Stopping any DevBar running from the build output (dist/)…',
@@ -476,7 +500,7 @@ describe('scripts/install-local.ts', () => {
     });
 
     it('the dist scope on Windows kills only DevBar.exe under dist/, sparing the installed copy', () => {
-      const { context, calls } = harness({ platform: 'win32', root: '/repo' });
+      const { context, calls } = harness({ platform: 'win32' });
       expect(killRunningInstances(context, 'dist')).toEqual([]);
       expect(calls).toEqual([
         [
@@ -597,18 +621,18 @@ describe('scripts/install-local.ts', () => {
 
     it('the dist scope forces only the build-output instance on POSIX', () => {
       const { context, calls } = harness({
-        root: '/repo',
-        installDir: '/install',
+        root: ROOT,
+        installDir: INSTALL_DIR,
         answer: (cmd) =>
           cmd === 'pgrep' ? { status: 0, stdout: '4242\n' } : NOTHING_MATCHED,
       });
       expect(() => killLeftovers(context, [], 'dist')).toThrow(InstallAborted);
       expect(calls.filter((call) => call[0] === 'pkill')).toEqual([
-        ['pkill', '-9', '-f', '/repo/dist/electron-builder'],
+        ['pkill', '-9', '-f', ESCAPED_DIST_PATTERN],
       ]);
       expect(
         calls.filter((call) => call[0] === 'pgrep').map((call) => call[2]),
-      ).not.toContain('/install');
+      ).not.toContain(INSTALL_PATTERN);
     });
 
     it('the dist scope on Windows never force-kills by image name', () => {
@@ -616,7 +640,6 @@ describe('scripts/install-local.ts', () => {
       // before the pack has even run.
       const { context, calls } = harness({
         platform: 'win32',
-        root: '/repo',
         answer: (cmd) =>
           cmd === 'powershell' ? { status: 1, stdout: '' } : NOTHING_MATCHED,
       });

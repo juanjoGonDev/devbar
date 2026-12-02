@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import os from 'os';
+import path from 'node:path';
 
 // Mock uuid for predictable id generation
 vi.mock('uuid', () => ({
@@ -302,7 +303,7 @@ describe('bucketKeyFor', () => {
 
   it('expands tilde in gitRepo', () => {
     const svc = { gitRepo: '~/workspace/repo', cwd: '' };
-    const expected = os.homedir() + '/workspace/repo';
+    const expected = path.join(os.homedir(), 'workspace', 'repo');
     expect(bucketKeyFor(svc)).toBe(expected);
   });
 

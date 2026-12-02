@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
 import {
   isSmokeMode,
   runSmokeMode,
@@ -187,7 +188,9 @@ describe('src/main/smoke-mode.ts', () => {
       runSmokeMode(h.deps);
       await vi.waitFor(() => expect(h.calls).toContain('exit:0'));
       expect(h.calls).not.toContain('createTray');
-      expect(h.calls).toContain('stage:macBundle:/home/updates/1.3.0');
+      expect(h.calls).toContain(
+        `stage:macBundle:${path.join('/home/updates', '1.3.0')}`,
+      );
       expect(h.calls).toContain('swap:--devbar-smoke');
       expect(log).toHaveBeenCalledWith('DEVBAR_SMOKE_UPDATE_HANDOFF 1.3.0');
       log.mockRestore();

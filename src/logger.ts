@@ -12,7 +12,8 @@ let stream: WriteStream | null = null,
   maxBytes = DEFAULT_MAX_BYTES,
   capWarned = false,
   journal: ErrorJournal | null = null,
-  session = '';
+  session = '',
+  versionTag = '';
 
 /** Where the run before this one left its log: `app.log` → `app.previous.log`. */
 export function previousLogPath(filePath: string): string {
@@ -34,13 +35,14 @@ function rotate(filePath: string): void {
   }
 }
 
-function openJournal(filePath: string): void {
+function openJournal(filePath: string, appVersion: string): void {
   session = new Date().toISOString();
   journal = createErrorJournal({
     filePath: path.join(path.dirname(filePath), 'errors.json'),
     fs,
     now: () => new Date(),
     session,
+    appVersion,
     setTimer: (fn, ms) => setTimeout(fn, ms).unref(),
     clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
   });
@@ -78,9 +80,18 @@ function safeFormat(value: unknown): string {
     return '[unserializable]';
   }
 }
-export function init(options: { filePath: string; maxBytes?: number }): void {
-  const { filePath, maxBytes: cap } = options;
+/**
+ * `version` is the running app's: every line carries it, so a log that spans
+ * an update (or one pasted into a report) says which build wrote each line.
+ */
+export function init(options: {
+  filePath: string;
+  version: string;
+  maxBytes?: number;
+}): void {
+  const { filePath, version, maxBytes: cap } = options;
   if (!filePath) throw new Error('logger.init requires { filePath }');
+  versionTag = `[v${version}]`;
   maxBytes =
     typeof cap === 'number' && Number.isFinite(cap) && cap > 0
       ? cap
@@ -88,7 +99,7 @@ export function init(options: { filePath: string; maxBytes?: number }): void {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     rotate(filePath);
-    openJournal(filePath);
+    openJournal(filePath, version);
     const opened = fs.createWriteStream(filePath, { flags: 'a' });
     // An unlistened stream error is an uncaught exception in the main
     // process: a log that cannot be written stops logging, nothing more.
@@ -133,7 +144,7 @@ function write(level: string, origin: string, args: unknown): void {
       capWarned = true;
       try {
         stream.write(
-          `[${new Date().toISOString()}] [warn ] [logger] Cap reached (${maxBytes} bytes). Further entries dropped this session.\n`,
+          `[${new Date().toISOString()}] ${versionTag} [warn ] [logger] Cap reached (${maxBytes} bytes). Further entries dropped this session.\n`,
         );
       } catch {}
     }
@@ -143,7 +154,7 @@ function write(level: string, origin: string, args: unknown): void {
     const ts = new Date().toISOString(),
       lvl = (level || 'log').padEnd(5),
       values = Array.isArray(args) ? args : [args],
-      line = `[${ts}] [${lvl}] [${origin || '?'}] ${values.map(safeFormat).join(' ')}\n`;
+      line = `[${ts}] ${versionTag} [${lvl}] [${origin || '?'}] ${values.map(safeFormat).join(' ')}\n`;
     stream.write(line);
     bytesWritten += Buffer.byteLength(line);
   } catch {}

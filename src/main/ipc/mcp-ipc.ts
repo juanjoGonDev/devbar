@@ -32,6 +32,7 @@ export interface McpIpcDeps {
     | 'reject'
     | 'update'
     | 'revoke'
+    | 'forget'
     | 'queryAudit'
     | 'undo'
     | 'auditSelectionInfo'
@@ -65,6 +66,9 @@ export function registerMcpIpc(ipc: IpcRegistrar, deps: McpIpcDeps): void {
   );
   ipc.handle('mcp:revokeClient', (_e: IpcMainInvokeEvent, payload: unknown) =>
     mcp.revoke(idOf(payload)),
+  );
+  ipc.handle('mcp:forgetClient', (_e: IpcMainInvokeEvent, payload: unknown) =>
+    mcp.forget(idOf(payload)),
   );
   ipc.handle('mcp:queryAudit', (_e: IpcMainInvokeEvent, payload: unknown) =>
     mcp.queryAudit(ipcMcpAuditPageQuery(payload)),

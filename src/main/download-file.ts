@@ -14,6 +14,8 @@ export interface DownloadOptions {
   /** Injectable clock for the throttle (ms). */
   now?: () => number;
   redirects?: number;
+  /** Aborts the request (and any redirect it follows): the app is quitting. */
+  signal?: AbortSignal;
 }
 
 /** A report at most every this many ms, or on every whole-percent step. */
@@ -76,7 +78,10 @@ export function downloadFile(
   return new Promise<string>((resolve, reject) => {
     const req = https.get(
       url,
-      { headers: { 'User-Agent': 'DevBar-Updater' } },
+      {
+        headers: { 'User-Agent': 'DevBar-Updater' },
+        ...(options.signal ? { signal: options.signal } : {}),
+      },
       (res) => {
         const { statusCode, headers } = res;
         if (

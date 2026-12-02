@@ -41,6 +41,11 @@ export interface ClientStoreDeps {
   newId(): string;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
+  /**
+   * A client is waiting for approval: it connected for the first time, or
+   * again while still pending (at most once per WAITING_REPEAT_MS each).
+   */
+  waiting?(client: McpClient): void;
 }
 
 export type ClientStoreResult =
@@ -54,6 +59,8 @@ export interface ClientStore {
   approve(id: string, scopes?: Partial<McpScopes>): ClientStoreResult;
   reject(id: string): ClientStoreResult;
   revoke(id: string): ClientStoreResult;
+  /** Drops a revoked client: its next connection asks again, as new. */
+  forget(id: string): ClientStoreResult;
   update(id: string, patch: McpClientPatch): ClientStoreResult;
   /** One more tool call: bumps `lastUsedAt` and `callsToday`. */
   recordCall(id: string): void;
@@ -63,6 +70,8 @@ export interface ClientStore {
   onChange(listener: (client: McpClient) => void): () => void;
 }
 
+/** How often a client still pending can announce itself again. */
+export const WAITING_REPEAT_MS = 5 * 60 * 1000;
 /** How long usage counters wait before they are written. */
 export const USAGE_FLUSH_MS = 5000;
 const MAX_NAME_LENGTH = 80;
@@ -195,6 +204,7 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
     .map(normalizeClientRecord)
     .filter((record): record is McpClientRecord => record !== null);
   const listeners = new Set<(client: McpClient) => void>();
+  const announcedAt = new Map<string, number>();
   let pendingWrite: unknown = null;
 
   const view = (record: McpClientRecord): McpClient => {
@@ -239,6 +249,14 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
     return changed(record);
   };
 
+  const announce = (record: McpClientRecord): void => {
+    const now = deps.now();
+    const last = announcedAt.get(record.id);
+    if (last !== undefined && now - last < WAITING_REPEAT_MS) return;
+    announcedAt.set(record.id, now);
+    deps.waiting?.(view(record));
+  };
+
   return {
     list: () => records.map(view),
     get: (id) => {
@@ -248,7 +266,10 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
     identify: (info) => {
       const key = info.name.trim().toLowerCase().slice(0, MAX_KEY_LENGTH);
       const existing = records.find((record) => record.key === key);
-      if (existing) return view(existing);
+      if (existing) {
+        if (existing.status === 'pending') announce(existing);
+        return view(existing);
+      }
       const now = deps.now();
       const record: McpClientRecord = {
         id: deps.newId(),
@@ -267,6 +288,7 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
       };
       records.push(record);
       changed(record);
+      announce(record);
       return view(record);
     },
     approve: (id, scopes) =>
@@ -287,6 +309,22 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
         record.status = 'revoked';
         return null;
       }),
+    forget: (id) => {
+      const record = find(id);
+      if (!record) return { ok: false, error: NOT_FOUND };
+      if (record.status !== 'revoked')
+        return {
+          ok: false,
+          error: 'Solo se puede olvidar un cliente revocado',
+        };
+      records.splice(records.indexOf(record), 1);
+      announcedAt.delete(record.id);
+      writeNow();
+      // Every window repaints without it, not just the one that asked.
+      const client = view(record);
+      for (const listener of listeners) listener(client);
+      return { ok: true, client };
+    },
     update: (id, patch) =>
       withRecord(id, (record) => {
         if (patch.name !== undefined) {

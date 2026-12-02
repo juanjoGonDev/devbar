@@ -89,11 +89,28 @@ export function buildGroupHeader(
 
   function refreshRuntime(): void {
     const running = deps.runtime.runningCount(group.id);
+    const stopping = deps.runtime.stoppingCount(group.id);
+    const stuck = deps.runtime.stuckCount(group.id);
     status.replaceChildren();
     const dot = document.createElement('span');
     dot.className = 'detail-status-dot';
-    status.append(dot, running > 0 ? `${running} en marcha` : 'Parado');
+    status.append(
+      dot,
+      running > 0
+        ? `${running} en marcha`
+        : stuck > 0
+          ? 'No se pudo detener'
+          : stopping > 0
+            ? 'Deteniendo…'
+            : 'Parado',
+    );
+    // Green only while something runs: a stop is neutral, a stuck one red.
     status.classList.toggle('is-running', running > 0);
+    status.classList.toggle('is-stuck', running === 0 && stuck > 0);
+    status.classList.toggle(
+      'is-stopping',
+      running === 0 && stuck === 0 && stopping > 0,
+    );
 
     const branch = deps.runtime.branch(group.id);
     pathLine.querySelector('.detail-branch')?.remove();

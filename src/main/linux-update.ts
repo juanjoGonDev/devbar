@@ -12,7 +12,8 @@ import {
   type VerifiedDownloadDeps,
 } from './update-download.js';
 import type { ApplyUpdateResult } from './assisted-update.js';
-import type { PhaseStore } from './update-phase.js';
+import { phaseVersion, type PhaseStore } from './update-phase.js';
+import type { UpdatePhase } from '../ipc-contract.js';
 import type { AvailableUpdate } from '../domain-types.js';
 
 /**
@@ -35,7 +36,8 @@ export interface LinuxUpdateDeps extends VerifiedDownloadDeps {
   runProcess: RunProcess;
   pathExists: (target: string) => boolean;
   openExternal: (url: string) => void;
-  markUpdateExit: () => void;
+  /** `resume`: bring back what runs after the relaunch. */
+  markUpdateExit: (resume: boolean) => void;
   relaunch: () => void;
   quitAfter: (ms: number) => void;
 }
@@ -43,8 +45,18 @@ export interface LinuxUpdateDeps extends VerifiedDownloadDeps {
 export interface LinuxUpdateFlow {
   download: (update: AvailableUpdate) => Promise<ApplyUpdateResult>;
   install: (version: string) => Promise<ApplyUpdateResult>;
-  /** A verified .deb for `version` is waiting to be installed. */
-  hasPackage: (version: string) => boolean;
+  /**
+   * What the Updates pane's button does on Linux, where it drives each step:
+   * install a verified .deb, keep pointing at a manual download, retry a
+   * failed in-place staging (`restage`, when this install shape stages one;
+   * it resolves the failure reason, or null), or download what this install
+   * shape wants.
+   */
+  apply: (
+    update: AvailableUpdate,
+    current: UpdatePhase,
+    restage: (() => Promise<string | null>) | null,
+  ) => Promise<ApplyUpdateResult>;
 }
 
 export function createLinuxUpdateFlow(
@@ -69,7 +81,8 @@ export function createLinuxUpdateFlow(
       return { ok: true, opened: 'page' };
     }
     pending = null;
-    const dest = path.join(deps.downloadsDir(), artifact.fileName);
+    // Linux-only logic: a POSIX path whatever host runs it (tests on Windows).
+    const dest = path.posix.join(deps.downloadsDir(), artifact.fileName);
     const res = await downloadVerified(deps, phase, {
       version,
       url: artifact.url,
@@ -137,15 +150,41 @@ export function createLinuxUpdateFlow(
     phase.set({ state: 'restarting', version });
     // The package replaced the files on disk; relaunching starts the new
     // build. Marked as an update exit so the relaunch resumes the services.
-    deps.markUpdateExit();
+    deps.markUpdateExit(true);
     deps.relaunch();
     deps.quitAfter(200);
     return { ok: true, quitting: true, inPlace: true };
   }
 
+  async function apply(
+    update: AvailableUpdate,
+    current: UpdatePhase,
+    restage: (() => Promise<string | null>) | null,
+  ): Promise<ApplyUpdateResult> {
+    const sameVersion = phaseVersion(current) === update.version;
+    if (
+      sameVersion &&
+      pending?.version === update.version &&
+      (current.state === 'ready-to-install' ||
+        current.state === 'install-failed')
+    )
+      return install(update.version);
+    if (
+      sameVersion &&
+      current.state === 'ready-to-install' &&
+      current.install === 'manual'
+    )
+      return { ok: true, path: current.path };
+    if (restage) {
+      const failure = await restage();
+      return failure === null ? { ok: true } : { ok: false, error: failure };
+    }
+    return download(update);
+  }
+
   return {
     download,
     install,
-    hasPackage: (version) => pending?.version === version,
+    apply,
   };
 }

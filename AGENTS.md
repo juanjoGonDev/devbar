@@ -100,3 +100,41 @@ convention. Each rule below is the one that catches it.
 
 Before considering a change done, run `pnpm quality`
 (`typecheck` + `lint:strict` + `deadcode` + `deps:check` + `test`) and `pnpm format`.
+
+## Atomic commits
+
+1. One commit = one self-contained change (a fix, a feature slice, a refactor)
+   with its tests and docs. Never mix unrelated fixes in one commit, and never
+   leave a commit that does not build or pass its own tests.
+2. Stage only the files of that change (`git add <paths>`); review the staged
+   diff before committing.
+
+## Self-review loop (MANDATORY before asking for an external review)
+
+An agent that wrote a change is anchored on its own intent, so it does not
+review it. Before requesting a review from CodeRabbit or a human:
+
+1. Run independent reviewers, each a fresh sub-agent with no context of how the
+   change was written, each owning ONE lens and reading the whole branch diff
+   (`git diff origin/main...HEAD`) plus surrounding code:
+   - **Races and async ordering** — IPC round-trips, timers, promises resolving
+     after state changed, double clicks, close/reopen, concurrent requests.
+   - **State and lifecycle** — what is lost or duplicated across restart,
+     cancel, quit, crash, sleep/wake; persisted data and its migrations.
+   - **Functional correctness and contracts** — edge cases (time zones,
+     midnight, empty sets, missing files), renderer/preload/main/validator
+     contracts, tests that do not actually prove the behavior.
+   - **Security and privacy** — IPC trust boundaries, command/argument
+     injection (PowerShell, cmd, `.bat`, shell), temp files, data published
+     outside the machine.
+   - **Cross-OS** — Windows, macOS and Linux paths, separators,
+     `process.platform`, process trees and signals, line endings.
+   - **Stability and UX** — leaked timers/listeners, unbounded retries, hangs,
+     swallowed errors, accessibility (keyboard, screen readers), UI copy, fit.
+2. Each reviewer reports only findings it verified in the code, with file and
+   line, a concrete failure scenario and a minimal fix.
+3. Verify every finding before acting; fix the real ones with a test each, as
+   atomic commits.
+4. Repeat steps 1–3 with fresh reviewers until a full round reports zero
+   verified findings. Only then push and request the external review.
+5. Apply the same loop to the fixes for external review comments.

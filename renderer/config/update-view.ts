@@ -1,4 +1,5 @@
 import type { UpdatePhase, UpdateStatus } from '../../src/ipc-contract.js';
+import { scheduledInstallWhen } from '../scheduled-install.js';
 
 /**
  * What the Updates pane shows for one status + phase: the status line, the
@@ -19,6 +20,9 @@ export interface UpdateView {
   /** Percent 0–100, null for an unknown size, undefined for no bar. */
   progress?: number | null;
   help: { text: string; command: string | null; folder: boolean } | null;
+  /** «Posponer…» was chosen: `apply` installs now, and the
+   *  schedule can be cancelled. */
+  scheduled?: true;
 }
 
 const MB = 1024 * 1024;
@@ -195,6 +199,15 @@ export function describeUpdate(
         : 'Aún no se ha buscado ninguna actualización',
       apply: null,
       help: null,
+    };
+  const when = ready ? scheduledInstallWhen(status) : null;
+  if (when)
+    return {
+      ...READY,
+      text: `${when} (v${version})`,
+      apply: offer('Instalar ahora'),
+      help: null,
+      scheduled: true,
     };
   return ready
     ? {

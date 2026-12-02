@@ -62,6 +62,7 @@ const GLOBAL_SETTINGS: GlobalSettings = {
   showHiddenGroupsFold: true,
   showHiddenWorkflowsFold: false,
   autoUpdate: true,
+  resumeWindow: '10m',
   mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
 };
 

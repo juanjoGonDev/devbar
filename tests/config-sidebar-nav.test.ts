@@ -154,6 +154,7 @@ describe('renderer/config/sidebar-nav.ts', () => {
       expect(dlg.open).toBe(true);
       expect(dlg.textContent).toContain('portapapeles');
       expect(win.callCount('reportIssue')).toBe(0);
+      await win.settle('reportGhAvailable', false);
       dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
       await win.settle('reportIssue', { ok: true, bodyIncluded: false });
       expect(win.callCount('reportIssue')).toBe(1);
@@ -205,6 +206,7 @@ describe('renderer/config/sidebar-nav.ts', () => {
       const dlg = document.querySelector(
         'dialog.modal-report',
       ) as HTMLDialogElement;
+      await win.settle('reportGhAvailable', false);
       dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
       await win.settle('reportIssue', { ok: true, bodyIncluded: true });
       // bodyIncluded: GitHub's form already carries the report, so no
@@ -224,6 +226,7 @@ describe('renderer/config/sidebar-nav.ts', () => {
       const dlg = document.querySelector(
         'dialog.modal-report',
       ) as HTMLDialogElement;
+      await win.settle('reportGhAvailable', false);
       dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
       await win.settle('reportIssue', {
         ok: false,

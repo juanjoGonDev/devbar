@@ -1,12 +1,38 @@
 import { describe, it, expect, vi } from 'vitest';
 import os from 'os';
+import path from 'node:path';
 
 // Spy on os.homedir so tests are not coupled to the real user's home dir
 vi.spyOn(os, 'homedir').mockReturnValue('/home/testuser');
 
-import { expandTilde, ensureStandardPaths } from '../src/path-helper.js';
+import { expandTilde, windowsTool } from '../src/path-helper.js';
+
+async function ensurePosixStandardPaths(
+  pathString: string | null | undefined,
+): Promise<string> {
+  const platform = vi
+    .spyOn(process, 'platform', 'get')
+    .mockReturnValue('linux');
+  try {
+    vi.resetModules();
+    const helper = await import('../src/path-helper.js');
+    return helper.ensureStandardPaths(pathString);
+  } finally {
+    platform.mockRestore();
+    vi.resetModules();
+  }
+}
 
 describe('path-helper', () => {
+  it('names Windows tools by their absolute System32 path', () => {
+    vi.stubEnv('SystemRoot', 'D:\\Win\\');
+    expect(windowsTool('taskkill.exe')).toBe('D:\\Win\\System32\\taskkill.exe');
+    expect(windowsTool('powershell.exe')).toBe(
+      'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+    );
+    vi.unstubAllEnvs();
+  });
+
   describe('expandTilde', () => {
     it('expands bare ~ to homedir', () => {
       expect(expandTilde('~')).toBe('/home/testuser');
@@ -14,7 +40,7 @@ describe('path-helper', () => {
 
     it('expands ~/subpath to homedir/subpath', () => {
       expect(expandTilde('~/projects/devbar')).toBe(
-        '/home/testuser/projects/devbar',
+        path.join('/home/testuser', 'projects', 'devbar'),
       );
     });
 
@@ -41,7 +67,7 @@ describe('path-helper', () => {
 
     it('handles ~/  (trailing slash after tilde) — path.join normalizes trailing slash', () => {
       // path.join('~/'.slice(2)) = path.join('') normalizes to homedir without trailing slash
-      expect(expandTilde('~/')).toBe('/home/testuser');
+      expect(expandTilde('~/')).toBe(path.join('/home/testuser'));
     });
 
     it('does not expand ~ in the middle of a path', () => {
@@ -50,25 +76,25 @@ describe('path-helper', () => {
   });
 
   describe('ensureStandardPaths', () => {
-    it('appends /usr/local/bin when missing (the Docker CLI case)', () => {
+    it('appends /usr/local/bin when missing (the Docker CLI case)', async () => {
       // Reproduces the real DevBar bug: a GUI-launched PATH lacking /usr/local/bin.
       const input =
         '/Users/me/.local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin';
-      const result = ensureStandardPaths(input);
+      const result = await ensurePosixStandardPaths(input);
       expect(result.split(':')).toContain('/usr/local/bin');
     });
 
-    it('does NOT reorder or duplicate existing entries', () => {
+    it('does NOT reorder or duplicate existing entries', async () => {
       // Input already contains every standard dir → output must be identical.
       const input =
         '/usr/local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/bin:/bin:/usr/sbin:/sbin';
-      const result = ensureStandardPaths(input);
+      const result = await ensurePosixStandardPaths(input);
       expect(result).toBe(input);
     });
 
-    it("preserves the precedence of the user's own entries (only appends)", () => {
+    it("preserves the precedence of the user's own entries (only appends)", async () => {
       const input = '/Users/me/.volta/bin:/usr/bin';
-      const parts = ensureStandardPaths(input).split(':');
+      const parts = (await ensurePosixStandardPaths(input)).split(':');
       // user entries stay first, in original order
       expect(parts[0]).toBe('/Users/me/.volta/bin');
       expect(parts[1]).toBe('/usr/bin');
@@ -77,8 +103,8 @@ describe('path-helper', () => {
       expect(parts).toContain('/opt/homebrew/bin');
     });
 
-    it('adds all standard dirs when given an empty PATH', () => {
-      const parts = ensureStandardPaths('').split(':');
+    it('adds all standard dirs when given an empty PATH', async () => {
+      const parts = (await ensurePosixStandardPaths('')).split(':');
       for (const dir of [
         '/usr/local/bin',
         '/opt/homebrew/bin',
@@ -91,15 +117,17 @@ describe('path-helper', () => {
       }
     });
 
-    it('handles null/undefined by returning the standard dirs', () => {
-      expect(ensureStandardPaths(null).split(':')).toContain('/usr/local/bin');
-      expect(ensureStandardPaths(undefined).split(':')).toContain(
+    it('handles null/undefined by returning the standard dirs', async () => {
+      expect((await ensurePosixStandardPaths(null)).split(':')).toContain(
+        '/usr/local/bin',
+      );
+      expect((await ensurePosixStandardPaths(undefined)).split(':')).toContain(
         '/usr/local/bin',
       );
     });
 
-    it('drops empty segments from a malformed PATH', () => {
-      const result = ensureStandardPaths('/usr/bin::/bin:');
+    it('drops empty segments from a malformed PATH', async () => {
+      const result = await ensurePosixStandardPaths('/usr/bin::/bin:');
       expect(result.split(':')).not.toContain('');
     });
   });

@@ -17,6 +17,7 @@ import type {
 } from '../../src/ipc-contract.js';
 import type { Action, Command } from '../../src/domain-types.js';
 import { spinPhase } from '../spin-phase.js';
+import { stuckStopping } from '../log-status.js';
 import { commandPorts, groupPorts } from './port-pill.js';
 
 // Expanded/collapsed state: groupId → boolean
@@ -312,12 +313,21 @@ function buildCommandSubRow(
   subRow.appendChild(autoStartBtn);
 
   // Start/stop button
-  const isRunning = cs.status === 'running';
+  // A stop that gave up may be asked for again; one under way may not.
+  const isRunning = cs.status === 'running' || stuckStopping(cs);
+  const stopping = cs.status === 'stopping' && !isRunning;
   const toggle = document.createElement('button');
   toggle.type = 'button';
-  toggle.className = `ghost cmd-sub-btn ${isRunning ? 'stop-btn' : 'start-btn'}`;
-  toggle.append(icon(isRunning ? 'square' : 'play'));
-  toggle.title = isRunning ? 'Detener' : 'Iniciar';
+  toggle.className = `ghost cmd-sub-btn ${isRunning || stopping ? 'stop-btn' : 'start-btn'}`;
+  toggle.append(icon(isRunning || stopping ? 'square' : 'play'));
+  toggle.title = stopping
+    ? 'Deteniendo…'
+    : stuckStopping(cs)
+      ? 'Forzar la detención'
+      : isRunning
+        ? 'Detener'
+        : 'Iniciar';
+  toggle.disabled = stopping;
   toggle.setAttribute('aria-label', toggle.title);
   toggle.addEventListener('click', async (e) => {
     e.stopPropagation();
@@ -356,6 +366,9 @@ function buildActionChip(
   if (isRunning) {
     spinPhase(chip);
     chip.append(`${act.name} …`);
+  } else if (actionState.status === 'stopping') {
+    chip.append(`${act.name} · deteniéndose`);
+    chip.disabled = true; // its run is still on its way out
   } else if (
     isDone &&
     !(
@@ -372,7 +385,7 @@ function buildActionChip(
 
   chip.addEventListener('click', async (e) => {
     e.stopPropagation();
-    if (isRunning) return;
+    if (isRunning || chip.disabled) return;
     chip.disabled = true;
     await window.api.runAction(gs.groupId, act.id);
     chip.disabled = false;

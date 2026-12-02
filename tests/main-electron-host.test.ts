@@ -18,7 +18,37 @@ const electron = vi.hoisted(() => ({
   clipboardError: null as Error | null,
   /** A write the test settles itself; wins over `clipboardError`. */
   clipboardWrite: null as Promise<void> | null,
+  /** gh runs until it is killed, instead of failing at once. */
+  ghHangs: false,
+  /** The PATH gh is looked up on: a dir holding a stand-in gh file. */
+  ghPath: '',
 }));
+
+// gh is found on every machine, CI included, as a stand-in file.
+vi.mock('../src/path-helper.js', async (importActual) => ({
+  ...(await importActual<typeof import('../src/path-helper.js')>()),
+  enhancedEnv: () => ({ PATH: electron.ghPath }),
+}));
+
+// gh never really runs here: it fails as if GitHub answered an error.
+vi.mock('node:child_process', async (importActual) => {
+  const actual = await importActual<typeof import('node:child_process')>();
+  return {
+    ...actual,
+    execFile: (file: string, ...rest: unknown[]) => {
+      if (!/[\\/]gh(\.exe)?$/u.test(file))
+        return (actual.execFile as (...a: unknown[]) => unknown)(file, ...rest);
+      const callback = rest.at(-1) as (error: Error, stdout: string) => void;
+      const { signal } = rest[1] as { signal?: AbortSignal };
+      if (electron.ghHangs)
+        signal?.addEventListener('abort', () =>
+          callback(new Error('The operation was aborted'), ''),
+        );
+      else queueMicrotask(() => callback(new Error('gh: HTTP 502'), ''));
+      return {};
+    },
+  };
+});
 
 vi.mock('electron', () => {
   const display = (x: number) => ({
@@ -135,6 +165,15 @@ describe('src/main/electron-host.ts', () => {
   beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devbar-host-'));
     fs.mkdirSync(path.join(dir, '..', 'assets'), { recursive: true });
+    electron.ghPath = path.join(dir, 'bin');
+    fs.mkdirSync(electron.ghPath);
+    fs.writeFileSync(
+      path.join(
+        electron.ghPath,
+        process.platform === 'win32' ? 'gh.exe' : 'gh',
+      ),
+      '',
+    );
   });
 
   afterAll(() => {
@@ -234,11 +273,14 @@ describe('src/main/electron-host.ts', () => {
     });
 
     it('falls back to an empty icon when the file will not decode', () => {
-      fs.writeFileSync(path.join(dir, '..', 'assets', 'icon.png'), 'x');
+      const icon = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+      fs.writeFileSync(path.join(dir, '..', 'assets', icon), 'x');
       expect(host().windowIcon()).toMatchObject({ empty: true });
     });
 
     it('uses the real icon once it decodes', () => {
+      const icon = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+      fs.writeFileSync(path.join(dir, '..', 'assets', icon), 'x');
       electron.emptyImage = false;
       expect(host().windowIcon()).not.toMatchObject({ empty: true });
       electron.emptyImage = true;
@@ -433,8 +475,10 @@ describe('src/main/electron-host.ts', () => {
       ]);
       const file = path.join(dir, 'DevBar.AppImage');
       fs.writeFileSync(file, '');
-      h.makeExecutable(file);
-      expect(fs.statSync(file).mode & 0o111).not.toBe(0);
+      if (process.platform !== 'win32') {
+        h.makeExecutable(file);
+        expect(fs.statSync(file).mode & 0o111).not.toBe(0);
+      }
       expect(h.pathExists(file)).toBe(true);
       expect(h.pathExists(path.join(dir, 'missing'))).toBe(false);
       await expect(
@@ -477,6 +521,8 @@ describe('src/main/electron-host.ts', () => {
       expect(preview.text).toContain('### Entorno');
       expect(preview.text).toContain('### Errores y avisos recientes');
       expect(preview).toMatchObject({ errors: 0, warnings: 0 });
+      // What gh would publish: the same report, fitted to GitHub's limit.
+      expect(preview.ghBody).toBe(preview.text);
     });
 
     it('copies the report before answering the issue URL to open', async () => {
@@ -485,6 +531,49 @@ describe('src/main/electron-host.ts', () => {
       expect(report.url).toMatch(/^https:\/\/github\.com\/.+\/issues\/new/);
       expect(electron.calls).toEqual([expect.stringContaining('clipboard:')]);
       expect(electron.calls[0]).toContain('### Entorno');
+    });
+
+    it('falls back to the text the user reviewed when gh cannot publish it', async () => {
+      electron.calls.length = 0;
+      const reviewed = 'Revisado a mano, sin la línea privada';
+      const report = await host().reportIssue(true, reviewed);
+      expect(report.ghFailed).toBe(true);
+      expect(electron.calls).toEqual([`clipboard:${reviewed}`]);
+      expect(report.bodyIncluded).toBe(true);
+      expect(new URL(report.url).searchParams.get('body')).toBe(reviewed);
+    });
+
+    it('ends a gh run when DevBar quits, as an issue that may exist, and starts no other', async () => {
+      electron.ghHangs = true;
+      try {
+        const h = host();
+        const publishing = h.reportIssue(true, 'Revisado');
+        // Once gh is running: past the clipboard write.
+        await new Promise((resolve) => setImmediate(resolve));
+        h.abortReport();
+        await expect(publishing).resolves.toMatchObject({
+          ghUncertain: true,
+          quitting: true,
+        });
+        electron.calls.length = 0;
+        await expect(h.reportIssue(true, 'Otro')).rejects.toThrow(
+          'DevBar se está cerrando',
+        );
+        await expect(h.reportIssue()).rejects.toThrow(
+          'DevBar se está cerrando',
+        );
+        expect(electron.calls).toEqual([]); // nothing copied either
+      } finally {
+        electron.ghHangs = false;
+      }
+    });
+
+    it('redacts again a secret typed into the reviewed text', async () => {
+      electron.calls.length = 0;
+      const token = `ghp_${'a'.repeat(36)}`;
+      await host().reportIssue(true, `pegado: ${token}`);
+      expect(electron.calls).toHaveLength(1);
+      expect(electron.calls[0]).not.toContain(token);
     });
 
     it('fails the issue report when the clipboard write is refused', async () => {

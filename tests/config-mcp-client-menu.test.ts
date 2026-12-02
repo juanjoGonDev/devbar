@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { group } from './helpers/config-window.js';
 import {
   click,
+  clickOutside,
   el,
   mcpClient,
   mcpState,
@@ -152,13 +153,49 @@ describe('renderer/config/mcp-clients.ts', () => {
       expect(entries()).toEqual(['Renombrar']);
     });
 
-    it('offers a revoked client only a new name, next to «Permitir…»', async () => {
+    it('folds every action of a revoked client into its «⋯»', async () => {
       win = await openWith([REVOKED]);
       expect(
         [...row('Viejo').querySelectorAll('button')].map((b) => visible(b)),
-      ).toEqual(['Permitir…', '']);
+      ).toEqual(['']);
       click(trigger(REVOKED.id));
-      expect(entries()).toEqual(['Renombrar']);
+      expect(entries()).toEqual([
+        'Volver a permitir…',
+        'Renombrar',
+        '---',
+        'Olvidar',
+      ]);
+    });
+
+    it('forgets a revoked client from «Olvidar» and repaints without it', async () => {
+      win = await openWith([REVOKED]);
+      choose(REVOKED.id, 'Olvidar');
+      expect(win.argsFor('forgetMcpClient')).toEqual([[REVOKED.id]]);
+      await win.settle('forgetMcpClient', {
+        ok: true,
+        state: mcpState({ clients: [] }),
+      });
+      expect(document.querySelector(`[data-id="${REVOKED.id}"]`)).toBeNull();
+      expect(document.activeElement).toBe(el('mcp-clients-title'));
+    });
+
+    it('moves focus to another client’s «⋯» once one is forgotten', async () => {
+      win = await openWith([ALLOWED, REVOKED]);
+      choose(REVOKED.id, 'Olvidar');
+      await win.settle('forgetMcpClient', {
+        ok: true,
+        state: mcpState({ clients: [ALLOWED] }),
+      });
+      expect(document.activeElement).toBe(trigger(ALLOWED.id));
+    });
+
+    it('leaves focus alone when the forget fails', async () => {
+      win = await openWith([REVOKED]);
+      choose(REVOKED.id, 'Olvidar');
+      const before = document.activeElement;
+      await win.settle('forgetMcpClient', { ok: false, error: 'Ocupado.' });
+      expect(document.activeElement).toBe(before);
+      expect(el('toast').textContent).toBe('Ocupado.');
     });
 
     it('opens the permissions sheet from «Permisos»', async () => {
@@ -399,7 +436,7 @@ describe('renderer/config/mcp-revoke-dialog.ts', () => {
   it('does nothing on a click outside it', async () => {
     win = await openWith([ALLOWED]);
     choose(ALLOWED.id, 'Revocar acceso');
-    click(dialog());
+    clickOutside(dialog());
     expect(dialog().open).toBe(false);
     expect(win.callCount('revokeMcpClient')).toBe(0);
   });

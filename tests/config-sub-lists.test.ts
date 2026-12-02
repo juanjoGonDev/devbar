@@ -386,6 +386,44 @@ describe('renderer/config/sub-lists.ts', () => {
       ).toEqual([false, true]);
     });
 
+    it('keeps a stopping row lit, saying it is on its way out', async () => {
+      const w = await open({ commands: [command('api'), command('web')] });
+      await w.push('onUpdate', [
+        {
+          groupId: 'group-api',
+          currentBranch: null,
+          commands: [
+            { commandId: 'cmd-web', status: 'stopping', lastError: null },
+          ],
+          actions: [],
+        },
+      ]);
+      const row = itemRows('command')[1];
+      expect(row.classList.contains('is-running')).toBe(false);
+      expect(row.classList.contains('is-stopping')).toBe(true);
+      expect(tipOf(row.querySelector('.sub-running-dot'))).toBe('Deteniendo…');
+    });
+
+    it('says a row whose stop gave up could not be stopped', async () => {
+      const w = await open({ commands: [command('api'), command('web')] });
+      await w.push('onUpdate', [
+        {
+          groupId: 'group-api',
+          currentBranch: null,
+          commands: [
+            { commandId: 'cmd-web', status: 'stopping', lastError: 'queda' },
+          ],
+          actions: [],
+        },
+      ]);
+      const row = itemRows('command')[1];
+      expect(row.classList.contains('is-running')).toBe(false);
+      expect(row.classList.contains('is-stuck')).toBe(true);
+      expect(tipOf(row.querySelector('.sub-running-dot'))).toBe(
+        'No se pudo detener',
+      );
+    });
+
     it('duplicates an item as a copy that does not start on its own', async () => {
       const w = await open({ commands: [command('api', { autoStart: true })] });
       click(itemRows('command')[0].querySelector('.sub-more'));

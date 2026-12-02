@@ -113,7 +113,7 @@ describe('scripts/package-electron.ts', () => {
       const absolute = path.join(path.sep, 'tmp', 'devbar-out');
       const options = await packageOptions(['x64', absolute]);
 
-      expect(options.out).toBe(absolute);
+      expect(options.out).toBe(path.resolve(absolute));
     });
 
     it('packages an absolute root and takes the icon from inside it', async () => {
@@ -168,7 +168,7 @@ describe('scripts/package-electron.ts', () => {
   });
 
   describe('command-line entrypoint', () => {
-    it('runs main() when the checkout is reached through a symlink', () => {
+    it('runs main() when the checkout is reached through a symlink', (context) => {
       // `import.meta.url` is realpath-resolved by Node while
       // `process.argv[1]` is not, so comparing them raw made the guard
       // FALSE here: package-macos-app.sh got a silent exit 0 and no bundle.
@@ -177,7 +177,14 @@ describe('scripts/package-electron.ts', () => {
       );
       temporaryDirectories.push(directory);
       const checkout = path.join(directory, 'checkout');
-      symlinkSync(process.cwd(), checkout, 'dir');
+      try {
+        symlinkSync(process.cwd(), checkout, 'dir');
+      } catch (failure) {
+        const code = (failure as NodeJS.ErrnoException).code;
+        if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP')
+          context.skip();
+        throw failure;
+      }
 
       // No architecture argument, so reaching main() is observable as a
       // refusal — without ever invoking the real packager.

@@ -9,7 +9,12 @@ import type {
 import type { GroupRuntime } from './group-runtime.js';
 import type { GroupStore } from './group-store.js';
 import type { DeviceMenu, MenuEntry } from './remote-device-menu.js';
-import { autoTag, buildSubRow, scheduleTag } from './sub-list-row.js';
+import {
+  autoTag,
+  buildSubRow,
+  paintActivity,
+  scheduleTag,
+} from './sub-list-row.js';
 import type { ShowToast } from './toast.js';
 
 type SubKind = 'command' | 'action' | 'prescript';
@@ -254,7 +259,7 @@ export function createSubLists(deps: SubListsDeps): SubLists {
               ? 'wand-sparkles'
               : 'scroll-text',
         tags,
-        running: deps.runtime.isRunning(group.id, item.id),
+        activity: deps.runtime.activity(group.id, item.id),
         extraActions,
         edit: () => deps.openSubDialog(item, kind, group.id),
         menuEntries: () => menuEntries(group.id, kind, item),
@@ -316,11 +321,12 @@ export function createSubLists(deps: SubListsDeps): SubLists {
     refreshRunning: (groupId, root) => {
       for (const row of root.querySelectorAll<HTMLElement>(
         '.sub-item-row[data-id]',
-      ))
-        row.classList.toggle(
-          'is-running',
-          deps.runtime.isRunning(groupId, row.dataset.id ?? ''),
+      )) {
+        paintActivity(
+          row,
+          deps.runtime.activity(groupId, row.dataset.id ?? ''),
         );
+      }
     },
   };
 }

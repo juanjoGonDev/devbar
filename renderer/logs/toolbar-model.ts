@@ -6,7 +6,7 @@
  * plain functions of the state handed in — cheap, and checkable without a
  * window.
  */
-import { isRunning, runtimeOf } from '../log-status.js';
+import { isRunning, runtimeOf, stuckStopping } from '../log-status.js';
 import { levelOf } from './filters.js';
 import type { LogEntry } from '../../src/domain-types.js';
 import type { LogListItem } from '../../src/ipc-contract.js';
@@ -78,8 +78,10 @@ export function runPillFor(
   }
   if (item.status === 'error')
     return stoppedPill('error', 'Con errores', runtime);
+  if (stuckStopping(item))
+    return stoppedPill('error', 'No se pudo detener', runtime);
   if (item.status === 'stopping')
-    return stoppedPill('stopped', 'Parando', runtime);
+    return stoppedPill('stopped', 'Deteniendo…', runtime);
   if (item.status === 'done')
     return stoppedPill('stopped', 'Terminado', runtime);
   return stoppedPill('stopped', 'Parado', runtime);

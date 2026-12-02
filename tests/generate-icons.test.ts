@@ -69,10 +69,16 @@ describe('scripts/generate-icons.ts', () => {
       meta.version,
     );
     expect(
-      readFileSync(path.join(root, 'renderer', 'icon-codepoints.ts'), 'utf8'),
+      readFileSync(
+        path.join(root, 'renderer', 'icon-codepoints.ts'),
+        'utf8',
+      ).replace(/\r\n/g, '\n'),
     ).toBe(codepoints);
     expect(
-      readFileSync(path.join(root, 'src', 'icon-battery.ts'), 'utf8'),
+      readFileSync(path.join(root, 'src', 'icon-battery.ts'), 'utf8').replace(
+        /\r\n/g,
+        '\n',
+      ),
     ).toBe(battery);
   });
 

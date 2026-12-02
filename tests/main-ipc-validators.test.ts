@@ -5,6 +5,7 @@ import {
   ipcConfigSection,
   ipcConfirmDecision,
   ipcGlobalSettingsPatch,
+  ipcLaterAt,
   ipcImportPreview,
   ipcNumber,
   ipcRecord,
@@ -125,6 +126,21 @@ describe('src/main/ipc-validators.ts', () => {
     });
   });
 
+  describe('ipcLaterAt', () => {
+    const now = 1_800_000_000_000;
+    const HOUR = 60 * 60 * 1000;
+
+    it('accepts a time in the future within two days', () => {
+      expect(ipcLaterAt(now + HOUR, now)).toBe(now + HOUR);
+      expect(ipcLaterAt(now + 48 * HOUR, now)).toBe(now + 48 * HOUR);
+    });
+
+    it('refuses a past, too distant or non-numeric time', () => {
+      for (const bad of [now, now - 1, now + 49 * HOUR, NaN, '1', null])
+        expect(() => ipcLaterAt(bad, now)).toThrow(/postponed install time/);
+    });
+  });
+
   describe('ipcImportPreview', () => {
     it('keeps only the declared fields', () => {
       expect(ipcImportPreview({ ...preview, extra: 'dropped' })).toEqual(
@@ -143,6 +159,15 @@ describe('src/main/ipc-validators.ts', () => {
   });
 
   describe('ipcGlobalSettingsPatch', () => {
+    it('accepts only a known resume window', () => {
+      expect(ipcGlobalSettingsPatch({ resumeWindow: 'never' })).toEqual({
+        resumeWindow: 'never',
+      });
+      expect(() => ipcGlobalSettingsPatch({ resumeWindow: '2h' })).toThrow(
+        /resumeWindow/,
+      );
+    });
+
     it('passes through only the fields present', () => {
       expect(
         ipcGlobalSettingsPatch({ autostart: true, maxLogLines: 500 }),

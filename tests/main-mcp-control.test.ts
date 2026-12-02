@@ -16,6 +16,7 @@ const COMMANDS = {
   opencodeJson: '{}',
   codexToml: '',
   generic: 'devbar',
+  aiPrompt: '',
 };
 
 function harness(
@@ -199,6 +200,10 @@ describe('src/main/mcp/mcp-control.ts', () => {
     expect(h.control.revoke('c1')).toMatchObject({
       ok: true,
       state: { clients: [{ status: 'revoked' }] },
+    });
+    expect(h.control.forget('c1')).toMatchObject({
+      ok: true,
+      state: { clients: [] },
     });
     expect(h.control.reject('nope')).toEqual({
       ok: false,

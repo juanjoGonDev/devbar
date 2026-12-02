@@ -178,8 +178,8 @@ describe('scripts/build-simulated-update.ts', () => {
       });
       expect(run.requests).toEqual([
         {
-          bundlePath: '/tmp/App.app',
-          workDir: '/tmp/work',
+          bundlePath: path.resolve('/tmp/App.app'),
+          workDir: path.resolve('/tmp/work'),
           version: '4.5.6',
         },
       ]);

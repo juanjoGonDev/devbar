@@ -111,10 +111,13 @@ export function installCrashReporting(deps: CrashReportingDeps): void {
  * write through it. A logger that fails to start never blocks startup.
  */
 export function startMainDiagnostics(
-  host: ProcessEvents & { logFilePath: () => string },
+  host: ProcessEvents & {
+    logFilePath: () => string;
+    appVersion: () => string;
+  },
 ): void {
   try {
-    logger.init({ filePath: host.logFilePath() });
+    logger.init({ filePath: host.logFilePath(), version: host.appVersion() });
     logger.attachMainConsole();
   } catch (e) {
     console.error('logger init failed:', e);

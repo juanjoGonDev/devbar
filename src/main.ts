@@ -21,7 +21,7 @@ import * as selfUpdate from './self-update.js';
 import * as trayIcon from './tray-icon.js';
 import * as updateCheck from './update-check.js';
 import { ProcessManager } from './process-manager.js';
-import { SessionResumeTracker, consumeSnapshot } from './session-resume.js';
+import * as sessionState from './session-resume.js';
 import { isMac, platformLabel } from './platform.js';
 import { loadShellPath, expandTilde } from './path-helper.js';
 import { RepoWatcher } from './repo-watcher.js';
@@ -48,7 +48,7 @@ import {
 import { remoteControlFor } from './main/remote/remote-wiring.js';
 import { mcpFor, withMcpShutdown } from './main/mcp/mcp-wiring.js';
 import { createScheduleRunner } from './main/schedule-runner.js';
-import { createShutdownController } from './main/shutdown.js';
+import { createShutdownController, routeExits } from './main/shutdown.js';
 import { isSmokeMode, runSmokeMode } from './main/smoke-mode.js';
 import { createStartup } from './main/startup.js';
 import { createStateSnapshots } from './main/state-snapshot.js';
@@ -60,6 +60,7 @@ import { workflowFeedback } from './main/workflow-wiring.js';
 import { registerAllIpc } from './main/ipc/register-all.js';
 import { createPortRegistry } from './ports/port-registry.js';
 import { attachPortDetection } from './main/port-wiring.js';
+import { isolatePackagedServiceConsole } from './process/windows-job.js';
 
 /**
  * Wiring only. Every decision this process makes lives under `src/main/`; what
@@ -82,12 +83,14 @@ if (app.isPackaged) app.name = 'DevBar';
 const relaunching = settleDisplay();
 if (!relaunching) loadShellPath();
 const isPrimary = !relaunching && app.requestSingleInstanceLock();
+if (isPrimary && app.isPackaged && process.platform === 'win32')
+  isolatePackagedServiceConsole();
 const processManager = new ProcessManager(configStore);
 const repoWatcher = new RepoWatcher();
 /** Group-level transient errors (not persisted). */
 const groupErrors = new Map<string, string | null>();
 // Created in whenReady (it needs the app-data dir); null until then.
-let sessionResume: SessionResumeTracker | null = null;
+let sessionResume: sessionState.SessionResumeTracker | null = null;
 let menuBar: Menubar | null = null;
 
 const registry = createWindowRegistry(() => menuBar?.window ?? null);
@@ -183,6 +186,7 @@ const tray = createTrayController({
 const confirms = createConfirmQueue({
   openWindow: (token) => appWindows.ensurePrescriptConfirmWindow(token),
   logo: host.confirmLogo,
+  running: () => sessionState.runningSet(processManager, workflowRunner),
 });
 
 const chrome = {
@@ -212,8 +216,7 @@ const appWindows = createAppWindows({
   commandName: (groupId, commandId) =>
     configStore.getGroup(groupId)?.commands?.find((c) => c.id === commandId)
       ?.name ?? null,
-  onConfirmWindowClosed: (token, failure) =>
-    confirms.windowClosed(token, failure),
+  onConfirmWindowClosed: confirms.windowClosed,
   onConfigClosed: () => remote.cancelPairing(),
 });
 
@@ -238,19 +241,21 @@ const updater = createUpdater({
   refreshTrayIcon: tray.refreshIcon,
   showBannerNotification: notifications.showBannerNotification,
   toast,
-  markUpdateExit: () => shutdown.markUpdateExit(),
+  markUpdateExit: (resume) => shutdown.markUpdateExit(resume),
   quitAfter: (ms) => setTimeout(() => app.quit(), ms),
   configFocused: () =>
     Boolean(registry.config && (registry.config as BrowserWindow).isFocused()),
+  configOpen: () => registry.config !== null,
   autoUpdate: () => configStore.getGlobalSettings().autoUpdate,
   confirmInstall: confirms.confirmInstall,
+  installSchedule: configStore,
 });
 
 const startup = createStartup({
   processManager,
   configStore,
   workflowRunner,
-  consumeSnapshot: (canResume) => consumeSnapshot(appHome(), canResume),
+  consumeSnapshot: (g, w) => sessionState.consumeSnapshot(appHome(), g, w),
   broadcastToast: toast,
   showCompletionNotification: notifications.showCompletionNotification,
   wasOpenedAtLogin: host.wasOpenedAtLogin,
@@ -293,7 +298,7 @@ const wiring = {
 // «Control remoto»: the LAN server for linked phones, off unless enabled.
 const remote = remoteControlFor({ ...wiring, notifications });
 // MCP: the local endpoint AI assistants connect through, off unless enabled.
-const mcp = mcpFor({ ...wiring, appWindows });
+const mcp = mcpFor({ ...wiring, appWindows, notifications });
 
 const shutdown = createShutdownController({
   isPrimary,
@@ -303,10 +308,12 @@ const shutdown = createShutdownController({
   workflowRunner,
   processManager,
   sessionResume: () => sessionResume,
-  runningCommandIds: () => processManager.runningCommandIds(),
+  runningSet: () => sessionState.runningSet(processManager, workflowRunner),
   releaseConfigCloseGuard: appWindows.releaseConfigCloseGuard,
+  stopUpdates: () => updater.stop(),
+  abortReport: () => host.abortReport(),
+  stopSchedules: () => schedules.stopScheduleLoop(),
   appQuit: () => app.quit(),
-  processExit: (code) => process.exit(code),
 });
 
 const trayHost = createTrayHost(() => menuBar, host, configStore);
@@ -389,25 +396,18 @@ function registerIpc(): void {
 function scheduleBootWork(): void {
   void Promise.all([remote.startIfEnabled(), mcp.startIfEnabled()]);
   setTimeout(() => void startup.autoStartAllMarkedCommands(), 300);
-  setTimeout(() => void schedules.checkSchedules(new Date()), 1000);
   schedules.startScheduleLoop();
   powerMonitor.on('resume', () => void schedules.checkSchedules(new Date()));
   void updater.runUpdateCheck();
-  setInterval(() => void updater.runUpdateCheck(), 5 * 60 * 1000);
+  updater.startCheckLoop(powerMonitor);
 }
 
 // ─────────────────────── App lifecycle ───────────────────────────────
 
-// Single-instance lock. DevBar is a menubar app backed by one electron-store
-// file; a second launch (e.g. login item + manual open) would spawn a duelling
-// tray icon writing the same store. The second instance focuses config on the
-// primary and exits. `isPrimary` also guards the ready handlers, since a second
-// instance may still emit 'ready' before app.quit() takes effect.
-if (!isPrimary) {
-  app.quit();
-} else {
-  app.on('second-instance', () => appWindows.ensureConfigWindow());
-}
+// Only one instance owns electron-store and the tray; duplicates focus it and
+// exit, while `isPrimary` guards their early ready event.
+if (!isPrimary) app.quit();
+else app.on('second-instance', () => appWindows.ensureConfigWindow());
 
 app.on('ready', () => {
   if (!isPrimary) return;
@@ -436,15 +436,16 @@ app.whenReady().then(() => {
     // set is unchanged). Never track DURING shutdown: stopAll() emits 'change'
     // for each service as it stops, and a re-armed 'live' write after flush()
     // would overwrite the authoritative kill/update snapshot.
-    trackResume: () => {
-      if (!SMOKE_MODE && sessionResume && shutdown.phase() === 'idle')
-        sessionResume.track(processManager.runningCommandIds());
-    },
+    // Nor while a logoff notice stands (no tracker at all in smoke mode).
+    trackResume: () =>
+      shutdown.whenTracking(() =>
+        sessionResume?.track(processManager.runningCommandIds()),
+      ),
   });
   syncRepoWatchers();
 
   if (!SMOKE_MODE) {
-    sessionResume = new SessionResumeTracker(appHome());
+    sessionResume = new sessionState.SessionResumeTracker(appHome());
     startup.resumeSavedServices();
   }
 
@@ -490,6 +491,4 @@ app.on('window-all-closed', () => {
   // listener is registered for this event.
 });
 
-app.on('before-quit', (event) => shutdown.onBeforeQuit(event));
-process.on('SIGINT', () => shutdown.onTerminalSignal());
-process.on('SIGTERM', () => shutdown.onTerminalSignal());
+routeExits(shutdown, { app, process, powerMonitor });

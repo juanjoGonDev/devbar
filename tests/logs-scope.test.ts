@@ -706,6 +706,7 @@ describe('renderer/logs/scope.ts', () => {
               errorCount: 0,
               startedAt: overrides.startedAt ?? 100,
               lastFinishedAt: null,
+              lastError: null,
               logLimit: overrides.logLimit ?? 5000,
             },
           ],

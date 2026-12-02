@@ -74,7 +74,7 @@ function harness(overrides: Partial<ControlApiDeps> = {}) {
             Promise.resolve({ ok: false, processId: 'x', error: 'boom' })),
       stopAll: () => {
         calls.push('stopAll');
-        return Promise.resolve({ ok: true, stopped: 2 });
+        return Promise.resolve({ ok: true, stopped: 2, failed: 0 });
       },
       runWorkflow: (id) => hold(`workflow:${id}`),
       stopWorkflow: (id) => {
@@ -225,6 +225,24 @@ describe('src/main/remote/control-api.ts', () => {
       expect(h.calls).toEqual([]);
     });
 
+    it('relays a command still stopping as an error, not a start', async () => {
+      const base = harness();
+      const h = harness({
+        runtime: {
+          ...base.deps.runtime,
+          startProcess: () =>
+            Promise.resolve({ ok: false, error: 'Todavía se está deteniendo' }),
+        },
+      });
+
+      await expect(
+        h.post('/api/process/start', { processId: 'cmd:g1:api' }),
+      ).resolves.toEqual({
+        status: 200,
+        body: { ok: false, error: 'Todavía se está deteniendo' },
+      });
+    });
+
     it('reports a background start that blew up instead of losing it', async () => {
       const failure = new Error('spawn failed');
       const base = harness();
@@ -333,7 +351,7 @@ describe('src/main/remote/control-api.ts', () => {
 
       await expect(h.post('/api/stop-all')).resolves.toEqual({
         status: 200,
-        body: { ok: true, stopped: 2 },
+        body: { ok: true, stopped: 2, failed: 0 },
       });
     });
   });

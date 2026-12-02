@@ -46,14 +46,21 @@ function harness(overrides: Partial<StartupDeps> = {}) {
       pushLog: (id, entry) => logs.push({ id, entry }),
     },
     configStore: {
+      getGlobalSettings: () => ({ resumeWindow: '4h' }),
       listGroups: () => groups,
       listWorkflows: () => [startupWorkflow()],
     },
     workflowRunner: {
       run: () => Promise.resolve(runResult),
       current: () => null,
+      runState: () => null,
     },
-    consumeSnapshot: () => ({ resume: [], reason: 'kill' }),
+    consumeSnapshot: () => ({
+      resume: [],
+      actions: [],
+      workflows: [],
+      reason: 'kill',
+    }),
     broadcastToast: (kind, message) => toasts.push({ kind, message }),
     showCompletionNotification: (_title, body) => notices.push(body),
     wasOpenedAtLogin: () => true,
@@ -95,6 +102,18 @@ const autoGroup = (id: string, overrides: Partial<Group> = {}): Group =>
 
 describe('src/main/startup.ts', () => {
   describe('resumeSavedServices', () => {
+    it('reads the snapshot within the window the user set', () => {
+      const windows: string[] = [];
+      const h = harness({
+        consumeSnapshot: (_gate, window) => {
+          windows.push(window);
+          return { resume: [], actions: [], workflows: [], reason: 'none' };
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(windows).toEqual(['4h']);
+    });
+
     it('does nothing when the snapshot is empty', () => {
       const h = harness();
       h.startup.resumeSavedServices();
@@ -105,12 +124,17 @@ describe('src/main/startup.ts', () => {
     it('restarts what the snapshot says was running', () => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
       const h = harness({
-        consumeSnapshot: () => ({ resume: ['cmd:g1:web'], reason: 'update' }),
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: [],
+          workflows: [],
+          reason: 'update',
+        }),
       });
       h.startup.resumeSavedServices();
       expect(h.started).toEqual(['cmd:g1:web']);
       expect(h.toasts).toEqual([
-        { kind: 'ok', message: 'Servicios restaurados: 1' },
+        { kind: 'ok', message: 'Restaurado: 1 servicio' },
       ]);
       log.mockRestore();
     });
@@ -121,7 +145,12 @@ describe('src/main/startup.ts', () => {
         .spyOn(console, 'warn')
         .mockImplementation(() => undefined);
       const h = harness({
-        consumeSnapshot: () => ({ resume: ['a', 'b'], reason: 'kill' }),
+        consumeSnapshot: () => ({
+          resume: ['a', 'b'],
+          actions: [],
+          workflows: [],
+          reason: 'kill',
+        }),
         processManager: {
           resolveTarget: () => null,
           start: (id) => (id === 'a' ? { ok: true } : { ok: false }),
@@ -129,10 +158,172 @@ describe('src/main/startup.ts', () => {
         },
       });
       h.startup.resumeSavedServices();
-      expect(h.toasts[0]?.message).toBe('Servicios restaurados: 1 de 2');
+      expect(h.toasts[0]).toEqual({
+        kind: 'error',
+        message: 'Restaurados 1 de 2 servicios',
+      });
       expect(warn).toHaveBeenCalled();
       log.mockRestore();
       warn.mockRestore();
+    });
+
+    it('counts each kind apart in a partial restore', () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['a', 'b'],
+          actions: ['c'],
+          workflows: [],
+          reason: 'kill',
+        }),
+        processManager: {
+          resolveTarget: () => null,
+          start: (id) => (id === 'b' ? { ok: false } : { ok: true }),
+          pushLog: () => undefined,
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(h.toasts[0]).toEqual({
+        kind: 'error',
+        message: 'Restaurados 1 de 2 servicios y 1 de 1 acción',
+      });
+      log.mockRestore();
+      warn.mockRestore();
+    });
+
+    it('re-runs the actions and workflows that were running', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const runs: string[] = [];
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: ['act:g1:build'],
+          workflows: ['wf1'],
+          reason: 'fresh',
+        }),
+        workflowRunner: {
+          run: (id, cause) => {
+            runs.push(`${id}:${cause}`);
+            return Promise.resolve({ ok: true, runId: 1 });
+          },
+          current: () => null,
+          runState: () => null,
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(h.started).toEqual(['cmd:g1:web', 'act:g1:build']);
+      expect(runs).toEqual(['wf1:startup']);
+      // Services and actions at once; the workflow once its run settles.
+      expect(h.toasts).toEqual([
+        { kind: 'ok', message: 'Restaurados: 1 servicio y 1 acción' },
+      ]);
+      await vi.waitFor(() =>
+        expect(h.toasts).toEqual([
+          { kind: 'ok', message: 'Restaurados: 1 servicio y 1 acción' },
+          { kind: 'ok', message: 'Relanzado: 1 workflow' },
+        ]),
+      );
+      log.mockRestore();
+    });
+
+    it('reports the services without waiting for a long workflow run', () => {
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: [],
+          workflows: ['wf1'],
+          reason: 'fresh',
+        }),
+        workflowRunner: {
+          run: () => new Promise(() => undefined), // still running
+          current: () => null,
+          runState: () => null,
+        },
+      });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      h.startup.resumeSavedServices();
+      expect(h.toasts).toEqual([
+        { kind: 'ok', message: 'Restaurado: 1 servicio' },
+      ]);
+      log.mockRestore();
+    });
+
+    it('counts a resumed workflow only once its run succeeded', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const h = harness({
+        consumeSnapshot: () => ({
+          resume: ['cmd:g1:web'],
+          actions: [],
+          workflows: ['wf1'],
+          reason: 'fresh',
+        }),
+        workflowRunner: {
+          run: () => Promise.resolve({ ok: false, error: 'boom' }),
+          current: () => null,
+          runState: () => null,
+        },
+      });
+      h.startup.resumeSavedServices();
+      await vi.waitFor(() =>
+        expect(h.toasts).toEqual([
+          { kind: 'ok', message: 'Restaurado: 1 servicio' },
+          { kind: 'error', message: 'Relanzados 0 de 1 workflow' },
+        ]),
+      );
+      expect(warn).toHaveBeenCalledWith('[resume] wf1: boom');
+      log.mockRestore();
+      warn.mockRestore();
+    });
+
+    it('resumes an action or workflow only when nothing would ask first', () => {
+      const seen: string[] = [];
+      const gated: Workflow = {
+        id: 'wf-gated',
+        name: 'Gated',
+        enabled: true,
+        hidden: false,
+        trigger: { kind: 'manual', confirm: true },
+        graph: { blocks: [], edges: [] },
+      };
+      const plain: Workflow = {
+        ...gated,
+        id: 'wf-plain',
+        trigger: { kind: 'manual', confirm: false },
+      };
+      const h = harness({
+        configStore: {
+          getGlobalSettings: () => ({ resumeWindow: '10m' }),
+          listGroups: () => [],
+          listWorkflows: () => [gated, plain],
+        },
+        consumeSnapshot: (canResume) => {
+          for (const [id, kind] of [
+            ['act:g1:a', 'action'],
+            ['act:g1:gated', 'action'],
+            ['wf-gated', 'workflow'],
+            ['wf-plain', 'workflow'],
+            ['wf-gone', 'workflow'],
+          ] as const)
+            if (canResume(id, kind)) seen.push(id);
+          return { resume: [], actions: [], workflows: [], reason: 'kill' };
+        },
+        processManager: {
+          resolveTarget: (id) =>
+            id === 'act:g1:gated'
+              ? { kind: 'action', target: { command: 'x', confirm: true } }
+              : { kind: 'action', target: { command: 'pnpm build' } },
+          start: () => ({ ok: true }),
+          pushLog: () => undefined,
+        },
+      });
+      h.startup.resumeSavedServices();
+      expect(seen).toEqual(['act:g1:a', 'wf-plain']);
     });
 
     it('never resumes an action, a blank command or a confirm-gated one', () => {
@@ -145,8 +336,8 @@ describe('src/main/startup.ts', () => {
             'cmd:g1:gated',
             'cmd:g1:web',
           ])
-            if (canResume(id)) seen.push(id);
-          return { resume: [], reason: 'kill' };
+            if (canResume(id, 'service')) seen.push(id);
+          return { resume: [], actions: [], workflows: [], reason: 'kill' };
         },
         processManager: {
           resolveTarget: (id) =>
@@ -354,6 +545,82 @@ describe('src/main/startup.ts', () => {
       expect(h.toasts).toHaveLength(1);
     });
 
+    it('counts the blocks a resumed run finished before the boot release existed', async () => {
+      let finish = (): void => undefined;
+      const inFlight = new Promise<RunResult>((resolve) => {
+        finish = () => resolve({ ok: true, runId: 1 });
+      });
+      const h = harness({
+        workflowRunner: {
+          run: () => Promise.resolve({ ok: false, error: 'already_running' }),
+          current: () => inFlight,
+          runState: () => ({ runId: 1, status: 'running' }),
+        },
+      });
+      h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
+      h.setSteps([step('s1', 'g1', 'vpn')]);
+      // The resumed run's block ends inside the 300 ms before boot work.
+      h.startup.onWorkflowBlockComplete({
+        workflowId: 'w-start',
+        blockId: 's1',
+        runId: 1,
+      });
+      const boot = h.startup.autoStartAllMarkedCommands();
+      await Promise.resolve();
+      expect(h.started).toEqual(['cmd:g1:web']);
+      finish();
+      await boot;
+      expect(h.started).toEqual(['cmd:g1:web']);
+    });
+
+    it('ignores early completions of a run other than the one adopted', async () => {
+      // Run 1 finished early; run 2 (a manual one) is in flight at boot.
+      const inFlight = new Promise<RunResult>(() => undefined);
+      const h = harness({
+        workflowRunner: {
+          run: () => Promise.resolve({ ok: false, error: 'already_running' }),
+          current: () => inFlight,
+          runState: () => ({ runId: 2, status: 'running' }),
+        },
+      });
+      h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
+      h.setSteps([step('s1', 'g1', 'vpn')]);
+      h.startup.onWorkflowBlockComplete({
+        workflowId: 'w-start',
+        blockId: 's1',
+        runId: 1,
+      });
+      void h.startup.autoStartAllMarkedCommands();
+      await Promise.resolve();
+      expect(h.started).toEqual([]);
+    });
+
+    it('ignores early completions when no run is left to adopt', async () => {
+      // The resumed run finished before boot: `current()` only knows the
+      // fresh run that `run()` starts.
+      let fresh: Promise<RunResult> | null = null;
+      const h = harness({
+        workflowRunner: {
+          run: () => {
+            fresh = Promise.resolve({ ok: true, runId: 2 });
+            return fresh;
+          },
+          current: () => fresh,
+          runState: () => null,
+        },
+      });
+      h.setGroups([autoGroup('g1', { waitForPipeline: false })]);
+      h.setSteps([step('s1', 'g1', 'vpn')]);
+      h.startup.onWorkflowBlockComplete({
+        workflowId: 'w-start',
+        blockId: 's1',
+      });
+      const boot = h.startup.autoStartAllMarkedCommands();
+      await Promise.resolve();
+      expect(h.started).toEqual([]);
+      await boot;
+    });
+
     it('adopts the result of a manual run that was already in flight', async () => {
       const h = harness({
         workflowRunner: {
@@ -364,6 +631,7 @@ describe('src/main/startup.ts', () => {
               error: 'boom',
               aggregatorId: 'pre-pipeline:9',
             }),
+          runState: () => null,
         },
       });
       h.setGroups([autoGroup('g1')]);

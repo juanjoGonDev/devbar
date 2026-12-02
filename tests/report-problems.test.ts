@@ -78,6 +78,16 @@ describe('src/report-problems.ts', () => {
       expect(body).toContain('install failed');
     });
 
+    it('names the version each entry was recorded on', () => {
+      const report = prepareIssueReport(ctx, '', {
+        problems: [entry({ version: '0.16.0' })],
+        session: 'NOW',
+      });
+      expect(report.clipboardText).toContain(
+        '[2026-09-30T10:00:00.000Z] [v0.16.0] [error] [main] (esta sesión)',
+      );
+    });
+
     it('redacts a secret inside an error entry, in both sinks', () => {
       const token = `ghp_${'A'.repeat(36)}`;
       const report = prepareIssueReport(ctx, '', {

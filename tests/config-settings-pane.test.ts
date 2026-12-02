@@ -19,6 +19,7 @@ function settings(extra: Partial<GlobalSettings> = {}): GlobalSettings {
     showHiddenGroupsFold: false,
     showHiddenWorkflowsFold: true,
     autoUpdate: false,
+    resumeWindow: '10m',
     mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
     ...extra,
   };
@@ -129,6 +130,47 @@ describe('renderer/config/settings-pane.ts', () => {
       expect(input('set-show-hidden-groups-fold').checked).toBe(true);
       expect(input('set-show-hidden-workflows-fold').checked).toBe(false);
       expect(input('set-auto-update').checked).toBe(true);
+    });
+  });
+
+  describe('the resume window', () => {
+    const select = (): HTMLSelectElement => {
+      const el = document.getElementById('set-resume-window');
+      if (!(el instanceof HTMLSelectElement)) throw new Error('no select');
+      return el;
+    };
+
+    it('offers every window, shows the stored one and holds while loading', async () => {
+      win = await openConfigWindow();
+      expect(select().disabled).toBe(true);
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings({ resumeWindow: '4h' }));
+      expect(select().disabled).toBe(false);
+      expect(select().value).toBe('4h');
+      expect(
+        [...select().options].map((o) =>
+          o.textContent?.replace(/\s+/g, ' ').trim(),
+        ),
+      ).toEqual([
+        'Nunca',
+        'Si vuelves a abrir DevBar en 10 minutos',
+        'Si vuelves a abrir DevBar en 30 minutos',
+        'Si vuelves a abrir DevBar en 1 hora',
+        'Si vuelves a abrir DevBar en 4 horas',
+        'Si vuelves a abrir DevBar en 24 horas',
+        'Siempre',
+      ]);
+    });
+
+    it('saves a new window with the other settings', async () => {
+      win = await openConfigWindow();
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings());
+      select().value = 'never';
+      select().dispatchEvent(new Event('change'));
+      expect(win.argsFor('saveSettings').at(-1)?.[0]).toMatchObject({
+        resumeWindow: 'never',
+      });
     });
   });
 
@@ -581,6 +623,27 @@ describe('renderer/config/settings-pane.ts', () => {
         'Ajustes del sistema → Notificaciones',
       );
       expect(notifSettingsLabel()).toBe('Abrir ajustes');
+    });
+
+    it('says that on macOS only an unexpected close brings the services back', async () => {
+      win = await openConfigWindow('darwin');
+      expect(hintText('resume-window-hint')).toContain(
+        'Solo tras un cierre inesperado',
+      );
+      expect(hintText('resume-window-hint')).toContain(
+        'cierra DevBar como «Salir»',
+      );
+    });
+
+    it('keeps the shutdown and logout in the resume hint on Windows and Linux', async () => {
+      for (const platform of ['win32', 'linux'] as const) {
+        win = await openConfigWindow(platform);
+        expect(hintText('resume-window-hint')).toContain(
+          'Tras apagar el equipo, cerrar sesión o un cierre',
+        );
+        win.close();
+        win = null;
+      }
     });
 
     it('names the Windows Run key and Settings app', async () => {

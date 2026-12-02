@@ -41,6 +41,7 @@ export {
   getMcpClients,
   getRemoteControl,
   getScheduleLastRun,
+  getScheduledInstall,
   getTrayPopover,
   groupsOverlayActive,
   setGroupsOverlay,
@@ -48,6 +49,7 @@ export {
   saveMcpClients,
   saveMcpSettings,
   saveRemoteControl,
+  saveScheduledInstall,
   saveTrayPopover,
   setScheduleLastRun,
 } from './config-store/store.js';

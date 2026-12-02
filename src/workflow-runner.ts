@@ -71,7 +71,11 @@ export interface WorkflowRunner {
   runState(workflowId: string): WorkflowRunState | null;
   isRunning(workflowId: string): boolean;
   anyRunning(): boolean;
+  /** The workflow as configured now, or null when it no longer exists. */
+  workflow(workflowId: string): Workflow | null;
   cancelAll(): void;
+  /** DevBar is quitting: no run starts from now on. */
+  shutdown(): void;
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
 }
@@ -85,6 +89,8 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     lastRunId = Math.max(Date.now(), lastRunId + 1);
     return lastRunId;
   };
+  let closing = false;
+  const CLOSING = { ok: false, error: 'closing' } as const;
   const find = (id: string): Workflow | null =>
     deps.configStore.listWorkflows().find((w) => w.id === id) ?? null;
 
@@ -137,6 +143,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     cause: WorkflowRunCause = 'manual',
   ): Promise<RunResult> {
     const workflow = find(workflowId);
+    if (closing) return CLOSING;
     if (!workflow) return { ok: false, error: 'not_found' };
     const runner = runnerFor(workflowId);
     if (runner.isRunning()) return { ok: false, error: 'already_running' };
@@ -147,7 +154,8 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
         : false;
       if (!confirmed) return { ok: false, error: 'cancelled', cancelled: true };
     }
-    return runner.run();
+    // The quit may have begun while it asked.
+    return closing ? CLOSING : runner.run();
   }
 
   const live = (): [string, PreScriptRunner][] => {
@@ -160,9 +168,11 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     stop: (id) =>
       runners.get(id)?.cancel() ?? { ok: false, error: 'not_running' },
     retryFrom: (id, blockId) =>
-      find(id)
-        ? runnerFor(id).retryFrom(blockId)
-        : Promise.resolve({ ok: false, error: 'not_found' }),
+      closing
+        ? Promise.resolve(CLOSING)
+        : find(id)
+          ? runnerFor(id).retryFrom(blockId)
+          : Promise.resolve({ ok: false, error: 'not_found' }),
     runStates: () =>
       live().flatMap(([, runner]) => {
         const state = runner.getSnapshot();
@@ -171,10 +181,15 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     runState: (id) => runners.get(id)?.getSnapshot() ?? null,
     isRunning: (id) => runners.get(id)?.isRunning() ?? false,
     anyRunning: () => [...runners.values()].some((r) => r.isRunning()),
+    workflow: (id) =>
+      deps.configStore.listWorkflows().find((w) => w.id === id) ?? null,
     cancelAll: () => {
       for (const runner of runners.values())
         if (runner.isRunning()) runner.cancel();
     },
     current: (id) => runners.get(id)?.current() ?? null,
+    shutdown: () => {
+      closing = true;
+    },
   };
 }

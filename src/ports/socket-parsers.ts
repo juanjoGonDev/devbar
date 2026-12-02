@@ -77,6 +77,14 @@ export function parseNetstat(stdout: string): ListenSocket[] {
   return sockets;
 }
 
+/** PowerShell arguments printing Windows' `pid ppid` table. */
+export const WINDOWS_PID_TABLE_ARGS = [
+  '-NoProfile',
+  '-NonInteractive',
+  '-Command',
+  'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }',
+];
+
 /** A `pid ppid` table (`ps -A -o pid=,ppid=`, or the Windows equivalent). */
 export function parsePidTable(stdout: string): Map<number, number> {
   const table = new Map<number, number>();

@@ -328,6 +328,24 @@ describe('checkForUpdate: a failed check is an error, not "no update"', () => {
     await expect(check()).resolves.toMatchObject({ version: '1.1.0' });
   });
 
+  it('ignores a release whose version is not a plain semver', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockApi({
+      status: 200,
+      body: JSON.stringify({ tag_name: 'v9.9.9 & calc.exe', assets: [] }),
+    });
+    await expect(check()).resolves.toBeNull();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it('accepts a prerelease version', async () => {
+    mockApi({
+      status: 200,
+      body: JSON.stringify({ tag_name: 'v1.1.0-rc.1', assets: [] }),
+    });
+    await expect(check()).resolves.toMatchObject({ version: '1.1.0-rc.1' });
+  });
+
   it('rejects a rate-limited answer with the status in the reason', async () => {
     mockApi({ status: 403 });
     await expect(check()).rejects.toThrow(/HTTP 403/);

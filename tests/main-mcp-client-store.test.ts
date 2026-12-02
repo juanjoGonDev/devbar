@@ -12,6 +12,7 @@ import {
   localDay,
   normalizeClientRecord,
   USAGE_FLUSH_MS,
+  WAITING_REPEAT_MS,
   type McpClientInfo,
   type McpClientRecord,
 } from '../src/main/mcp/client-store.js';
@@ -25,6 +26,7 @@ function harness(seed: unknown = undefined) {
   const writes: McpClientRecord[][] = [];
   const timers: { fn: () => void; ms: number; cleared: boolean }[] = [];
   const changes: McpClient[] = [];
+  const waiting: McpClient[] = [];
   const store = createClientStore({
     read: () => seed,
     write: (records) => writes.push([...records]),
@@ -38,6 +40,7 @@ function harness(seed: unknown = undefined) {
     clearTimer: (handle) => {
       (handle as { cleared: boolean }).cleared = true;
     },
+    waiting: (client) => waiting.push(client),
   });
   store.onChange((client) => changes.push(client));
   return {
@@ -45,6 +48,7 @@ function harness(seed: unknown = undefined) {
     writes,
     timers,
     changes,
+    waiting,
     advance: (ms: number) => {
       now += ms;
     },
@@ -133,6 +137,41 @@ describe('src/main/mcp/client-store.ts', () => {
     });
   });
 
+  describe('waiting for approval', () => {
+    it('announces a new assistant once it is stored as pending', () => {
+      const h = harness();
+
+      const client = h.store.identify(CLAUDE_CODE);
+
+      expect(h.waiting).toEqual([client]);
+      expect(h.store.get(client.id)?.status).toBe('pending');
+    });
+
+    it('announces a pending assistant that comes back, at most once per interval', () => {
+      const h = harness();
+      h.store.identify(CLAUDE_CODE);
+
+      h.advance(WAITING_REPEAT_MS - 1);
+      h.store.identify(CLAUDE_CODE);
+      expect(h.waiting).toHaveLength(1);
+
+      h.advance(1);
+      h.store.identify(CLAUDE_CODE);
+      expect(h.waiting).toHaveLength(2);
+    });
+
+    it('stays quiet for an assistant the user already answered', () => {
+      const h = harness();
+      const client = h.store.identify(CLAUDE_CODE);
+      h.store.approve(client.id, {});
+      h.advance(WAITING_REPEAT_MS);
+
+      h.store.identify(CLAUDE_CODE);
+
+      expect(h.waiting).toHaveLength(1);
+    });
+  });
+
   describe('status changes', () => {
     it('approves with the requested scopes on top of the defaults', () => {
       const h = harness();
@@ -160,6 +199,32 @@ describe('src/main/mcp/client-store.ts', () => {
       expect(h.store.reject(id)).toEqual({
         ok: false,
         error: 'Solo se puede rechazar un cliente pendiente',
+      });
+    });
+
+    it('forgets only a revoked client, so it asks again as new', () => {
+      const h = harness();
+      const { id } = h.store.identify(CLAUDE_CODE);
+      expect(h.store.forget(id)).toEqual({
+        ok: false,
+        error: 'Solo se puede olvidar un cliente revocado',
+      });
+      h.store.revoke(id);
+      const notified = h.changes.length;
+
+      expect(h.store.forget(id)).toMatchObject({ ok: true, client: { id } });
+      expect(h.store.list()).toEqual([]);
+      expect(h.writes.at(-1)).toEqual([]);
+      expect(h.changes).toHaveLength(notified + 1);
+      expect(h.changes.at(-1)).toMatchObject({ id, status: 'revoked' });
+
+      const again = h.store.identify(CLAUDE_CODE);
+      expect(again.id).not.toBe(id);
+      expect(again.status).toBe('pending');
+      expect(h.waiting.map((client) => client.id)).toEqual([id, again.id]);
+      expect(h.store.forget('nope')).toEqual({
+        ok: false,
+        error: 'Ese cliente MCP ya no existe',
       });
     });
 

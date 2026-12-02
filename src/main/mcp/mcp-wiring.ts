@@ -50,6 +50,12 @@ export interface McpWiring {
   sendSettings(settings: GlobalSettings): void;
   /** Brings Settings up on its MCP section, for a confirmation. */
   showConfirmations(): void;
+  /** The desktop banner (src/main/notification-banner.ts). */
+  showBanner(
+    title: string,
+    body: string,
+    options: { cta: { label: string; action: string }; record: false },
+  ): void;
 }
 
 /** What the server half needs on top of the control surface. */
@@ -102,6 +108,13 @@ export function createMcp(wiring: McpWiring, server: McpServerParts): McpParts {
     now: () => Date.now(),
     newId: () => randomUUID(),
     ...timers,
+    waiting: (client) =>
+      wiring.showBanner(
+        'DevBar — MCP',
+        `«${client.name}» quiere conectarse a DevBar. Apruébalo o recházalo en Ajustes › MCP.`,
+        // Desktop only: a linked phone cannot approve an MCP client.
+        { cta: { label: 'Revisar', action: 'open-mcp' }, record: false },
+      ),
   });
   const audit = createAuditLog({
     load: () => {
@@ -170,6 +183,7 @@ interface McpAppWiring extends McpRuntimeWiring {
   appWindows: {
     ensureConfigWindow(options?: { goto?: string; urgent?: boolean }): void;
   };
+  notifications: { showBannerNotification: McpWiring['showBanner'] };
 }
 
 /** The MCP control surface, plus the tap its config tools write through. */
@@ -208,6 +222,7 @@ export function mcpFor(app: McpAppWiring): McpApp {
       sendSettings: settingsPushes(app.registry).sendSettings,
       showConfirmations: () =>
         app.appWindows.ensureConfigWindow({ goto: 'mcp', urgent: true }),
+      showBanner: app.notifications.showBannerNotification,
     },
     {
       endpointFor: (core) =>

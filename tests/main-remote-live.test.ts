@@ -73,6 +73,7 @@ function harness() {
     available: null,
     staged: null,
     lastCheckAt: null,
+    scheduledInstall: null,
     currentVersion: '0.11.0',
     phase: { state: 'idle' },
   };
@@ -459,6 +460,7 @@ describe('src/main/remote/live.ts', () => {
         available: null,
         staged: null,
         lastCheckAt: null,
+        scheduledInstall: null,
         currentVersion: '0.11.0',
         phase: { state: 'restarting', version: '0.12.0' },
       });

@@ -17,7 +17,9 @@ const rendererDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../renderer',
 );
-const css = fs.readFileSync(path.join(rendererDir, 'styles.css'), 'utf8');
+const css = fs
+  .readFileSync(path.join(rendererDir, 'styles.css'), 'utf8')
+  .replace(/\r\n/g, '\n');
 // The config window builds each of its draggable rows in the module that owns
 // that list, so that is where each half of this contract is now written down.
 const groupsListSource = fs.readFileSync(

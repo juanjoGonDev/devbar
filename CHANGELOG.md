@@ -3,7 +3,62 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
-## [0.16.2] - 2026-11-28
+## [0.18.0] - 2026-12-01
+
+### Añadido
+
+- **Olvidar un cliente MCP revocado.** En Ajustes › MCP › Revocados, el menú
+  «⋯» de cada cliente ofrece «Olvidar»: desaparece de la lista y, si vuelve a
+  conectarse, DevBar lo trata como nuevo y te avisa para que lo apruebes.
+
+### Cambiado
+
+- **Los clientes MCP revocados ya no muestran el botón «Permitir…».** Sus
+  acciones están todas en el menú «⋯»: «Volver a permitir…», «Renombrar» y
+  «Olvidar».
+
+## [0.17.0] - 2026-11-28
+
+### Añadido
+
+- **Instalar una actualización más tarde.** El aviso de nueva versión ofrece
+  «Posponer…» para elegir cuándo instalarla: en 1 hora, esta noche, mañana u
+  otra hora. DevBar para tus servicios de forma ordenada y la instala sola a
+  esa hora; si el equipo estaba apagado o en reposo, pregunta al volver. Desde
+  la bandeja y Actualizaciones puedes instalarla ya o cancelar la
+  programación.
+- **Lo que tenías en marcha vuelve tras actualizar.** El aviso de nueva
+  versión incluye «Volver a iniciar lo que esté en marcha» (marcado por
+  defecto, con cuántos servicios, acciones y workflows son): al reiniciarse,
+  DevBar arranca de nuevo los servicios, repite las acciones en curso y lanza
+  otra vez desde el principio los workflows que se estaban ejecutando. Vale
+  también para una instalación pospuesta, y si lo desmarcas no se reanuda
+  nada.
+- **Tú decides cuánto tiempo vuelve lo que estaba en marcha.** En Ajustes ›
+  General › Inicio, «Volver a iniciar lo que estaba en marcha» fija cuánto
+  puede tardar DevBar en abrirse tras apagar el equipo, cerrar sesión o un
+  cierre inesperado para recuperar tus servicios: «Nunca», si vuelves a
+  abrirlo en 10 minutos (como hasta ahora) a 24 horas, o «Siempre». En macOS
+  solo cuenta el cierre inesperado: apagar o cerrar sesión cierra DevBar como
+  «Salir». Tras una actualización manda la casilla del aviso de instalación,
+  y siempre hay al menos 30 minutos.
+- **El reporte de fallos se crea completo con `gh`.** Si tienes la CLI de
+  GitHub instalada y con sesión iniciada, «Reportar un fallo» te muestra
+  antes el texto del informe que se publicará (puedes editarlo; al publicar
+  se vuelven a quitar credenciales y rutas personales) y solo «Publicar en
+  GitHub» crea la incidencia con tu cuenta. Sin `gh`, todo sigue como antes.
+- **La versión de DevBar en cada línea de log**, en los errores recientes del
+  reporte y en los logs del instalador, para distinguir qué versión escribió
+  cada cosa tras una actualización.
+
+- **Aviso cuando un asistente pide conectarse por MCP.** La primera vez que
+  una IA se conecta a DevBar (y de nuevo si vuelve mientras sigue pendiente,
+  como mucho cada 5 minutos) aparece una notificación del sistema; «Revisar»
+  abre Ajustes › MCP para aprobarla o rechazarla.
+- **Conectar DevBar pidiéndoselo a tu IA.** En Ajustes › MCP › Conectar un
+  cliente, «Con tu IA» da un texto listo para pegar en el chat de tu
+  asistente, con el comando exacto de tu instalación, para que se configure
+  él solo.
 
 ### Cambiado
 
@@ -11,6 +66,37 @@ Todas las novedades relevantes de DevBar. El formato sigue
   3 días antes de instalar una versión nueva, parches de seguridad de
   dependencias) pasa a `pnpm-workspace.yaml`, que es donde pnpm la lee desde la
   versión 11. En la app no cambia nada; para compilar DevBar hace falta pnpm 12.
+
+### Corregido
+
+- **Una actualización en Windows ya no falla con «EPERM» al prepararse**
+  cuando una copia anterior sigue abierta (por el instalador o el antivirus):
+  DevBar reutiliza la copia ya verificada o la prepara en otra carpeta.
+- **Los servicios se paran de forma ordenada en Windows.** Antes se mataban en
+  seco; ahora todos sus procesos (también los que lanzan por su cuenta)
+  reciben Ctrl+C y tienen hasta 5 segundos para cerrarse solos (por ejemplo,
+  para terminar de escribir en una base de datos); después se cierra el grupo
+  entero, sin dejar ninguno atrás. Mientras tanto aparecen como
+  «Deteniendo…». Si DevBar se cierra de golpe, sus servicios se cierran con
+  él. Las acciones y los pre-scripts no se meten en un grupo: lo que abren
+  (un editor, una aplicación) sigue abierto aunque terminen; al pararlos
+  también reciben primero Ctrl+C. Limitación conocida: un servicio
+  que abre el navegador (por ejemplo con `--open`) cuando el navegador está
+  cerrado lo cerrará al pararse o al cerrar DevBar; con el navegador ya
+  abierto no pasa.
+- **Al detener el control remoto se cierran sus conexiones abiertas**, en vez
+  de quedar colgadas las pantallas conectadas a él.
+- **En Windows y Linux, apagar o cerrar sesión para los servicios y guarda lo
+  que estaba en marcha** para recuperarlo al volver (en Windows se fuerzan,
+  porque el sistema no da tiempo a esperar). En macOS se trata como salir de
+  DevBar. Al salir se cancelan las descargas de actualización en curso.
+
+### Seguridad
+
+- **Vulnerabilidad crítica corregida en `cross-spawn`**, que llega a la app
+  con la librería de MCP: en Windows, un argumento manipulado podía ejecutar
+  órdenes al lanzar un `.bat` o `.cmd`. DevBar no lanza procesos con ella, pero
+  la versión vulnerable ya no se incluye.
 
 ## [0.16.1] - 2026-11-28
 

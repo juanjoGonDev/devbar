@@ -34,6 +34,7 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
     Promise.resolve(true),
   );
   let startThrows = false;
+  let startRefused = false;
   const runner = createScheduleRunner({
     configStore: {
       listGroups: () => groups,
@@ -45,6 +46,8 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
       getState: (id) => states.get(id) ?? makeState({ id }),
       start: (pid) => {
         if (startThrows) throw new Error('spawn failed');
+        if (startRefused)
+          return { ok: false, error: 'DevBar se está cerrando' };
         started.push(pid);
         return { ok: true };
       },
@@ -81,6 +84,9 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
     confirmIfNeeded,
     failStart: () => {
       startThrows = true;
+    },
+    refuseStarts: () => {
+      startRefused = true;
     },
   };
 }
@@ -367,6 +373,14 @@ describe('src/main/schedule-runner.ts', () => {
       expect(h.started).toEqual(['cmd:g1:web']);
     });
 
+    it('skips a run whose previous one is still stopping', async () => {
+      const h = harness([api()]);
+      h.lastRuns.set('cmd:g1:web', local(9, 0).toISOString());
+      h.states.set('cmd:g1:web', makeState({ status: 'stopping' }));
+      await h.runner.checkSchedules(local(9, 15));
+      expect(h.started).toEqual([]);
+    });
+
     it('logs nothing when a due rule-mode target simply starts', async () => {
       const group = makeGroup({
         commands: [makeCommand({ id: 'web', schedule: EVERY_DAY })],
@@ -379,14 +393,62 @@ describe('src/main/schedule-runner.ts', () => {
   });
 
   describe('startScheduleLoop', () => {
-    it('aligns the first tick to the next wall-clock minute, then ticks every 60s', () => {
+    it('checks a second after boot, aligns the next tick to the wall-clock minute, then ticks every 60s', () => {
       const h = harness();
       h.runner.startScheduleLoop();
-      expect(h.timers[0]?.ms).toBe(60000 - (1_000_000_000_000 % 60000));
-      h.timers[0]?.fn();
-      expect(h.timers[1]).toMatchObject({ ms: 60000, repeating: true });
+      expect(h.timers[0]).toMatchObject({ ms: 1000, repeating: false });
+      expect(h.timers[1]?.ms).toBe(60000 - (1_000_000_000_000 % 60000));
       h.timers[1]?.fn();
+      expect(h.timers[2]).toMatchObject({ ms: 60000, repeating: true });
+      h.timers[2]?.fn();
       expect(h.broadcast).not.toHaveBeenCalled();
+    });
+
+    it('counts a start the process manager refused as no start, and leaves its occurrence to the next launch once the quit began', async () => {
+      const group = makeGroup({
+        commands: [makeCommand({ id: 'web', schedule: EVERY_DAY })],
+        actions: [makeAction({ id: 'seed', schedule: EVERY_DAY })],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('cmd:g1:web', BEFORE);
+      h.lastRuns.set('act:g1:seed', BEFORE);
+      // The quit begins while the first one is confirmed.
+      h.confirmIfNeeded.mockImplementation(() => {
+        h.runner.stopScheduleLoop();
+        h.refuseStarts();
+        return Promise.resolve(true);
+      });
+      await h.runner.checkSchedules(AT);
+      expect(h.started).toEqual([]);
+      expect(h.broadcast).not.toHaveBeenCalled();
+      expect(h.runner.claimScheduledAction('act:g1:seed')).toBe(false);
+      expect(h.lastRuns.get('cmd:g1:web')).toBe(BEFORE);
+      expect(h.lastRuns.get('act:g1:seed')).toBe(BEFORE);
+    });
+
+    it('counts a refused start as no start, moving on to the next occurrence', async () => {
+      const group = makeGroup({
+        actions: [makeAction({ id: 'seed', schedule: EVERY_DAY })],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('act:g1:seed', BEFORE);
+      h.refuseStarts();
+      await h.runner.checkSchedules(AT);
+      expect(h.broadcast).not.toHaveBeenCalled();
+      expect(h.runner.claimScheduledAction('act:g1:seed')).toBe(false);
+      expect(h.lastRuns.get('act:g1:seed')).toBe(AT.toISOString());
+    });
+
+    it('starts nothing once stopped for the quit', async () => {
+      const group = makeGroup({
+        commands: [makeCommand({ id: 'web', schedule: EVERY_DAY })],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('cmd:g1:web', BEFORE);
+      h.runner.stopScheduleLoop();
+      await h.runner.checkSchedules(AT);
+      expect(h.started).toEqual([]);
+      expect(h.lastRuns.get('cmd:g1:web')).toBe(BEFORE);
     });
   });
 

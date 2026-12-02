@@ -18,6 +18,8 @@ type ProblemLevel = 'warn' | 'error';
 export interface ProblemEntry {
   /** ISO time of the LAST occurrence (a grouped run keeps the newest). */
   ts: string;
+  /** The app version that recorded it; absent in entries older than it. */
+  version?: string;
   level: ProblemLevel;
   /** `main`, or `renderer:<window>`. */
   source: string;
@@ -39,6 +41,8 @@ interface JournalOptions {
   fs: JournalFs;
   now: () => Date;
   session: string;
+  /** The running app's version, stamped on each new entry. */
+  appVersion: string;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
   capacity?: number;
@@ -63,6 +67,7 @@ function isEntry(value: unknown): value is ProblemEntry {
   const e = value as Record<string, unknown>;
   return (
     typeof e.ts === 'string' &&
+    (e.version === undefined || typeof e.version === 'string') &&
     (e.level === 'warn' || e.level === 'error') &&
     typeof e.source === 'string' &&
     typeof e.message === 'string' &&
@@ -84,7 +89,8 @@ function load(fs: JournalFs, file: string, capacity: number): ProblemEntry[] {
 }
 
 export function createErrorJournal(options: JournalOptions): ErrorJournal {
-  const { filePath, fs, now, session, setTimer, clearTimer } = options;
+  const { filePath, fs, now, session, appVersion, setTimer, clearTimer } =
+    options;
   const capacity = options.capacity ?? JOURNAL_CAPACITY;
   const maxChars = options.maxMessageChars ?? MAX_MESSAGE_CHARS;
   const debounceMs = options.debounceMs ?? DEBOUNCE_MS;
@@ -127,7 +133,15 @@ export function createErrorJournal(options: JournalOptions): ErrorJournal {
       last.count += 1;
       last.ts = ts;
     } else {
-      entries.push({ ts, level, source, message: text, count: 1, session });
+      entries.push({
+        ts,
+        version: appVersion,
+        level,
+        source,
+        message: text,
+        count: 1,
+        session,
+      });
       if (entries.length > capacity)
         entries.splice(0, entries.length - capacity);
     }

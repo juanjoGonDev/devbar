@@ -61,6 +61,8 @@ export interface AppWindows {
 export function createAppWindows(deps: AppWindowsDeps): AppWindows {
   const { registry } = deps;
   let forceCloseConfig = false;
+  /** The quit's cleanup began: no config window, however new, may veto it. */
+  let quitting = false;
 
   /**
    * Over every other app: an accessory (menu-bar) app's `focus()` does not
@@ -129,7 +131,7 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
       });
     }
     win.on('close', (event) => {
-      if (forceCloseConfig) return;
+      if (forceCloseConfig || quitting) return;
       event.preventDefault();
       win.webContents.send('config:closeRequested');
     });
@@ -148,7 +150,7 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
     ensureConfigWindow,
 
     releaseConfigCloseGuard(): void {
-      forceCloseConfig = true;
+      quitting = true;
     },
 
     confirmCloseConfig(): void {
@@ -204,7 +206,9 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
     ensurePrescriptConfirmWindow(token): BrowserWindow {
       const win = deps.createWindow({
         width: 380,
-        height: 300, // fixed for v1; CSS ellipsis/wrap handles long commands
+        // Fixed; CSS ellipsis/wrap handles long commands. Tall enough for
+        // an update install's «Posponer…» view without a scroll.
+        height: 360,
         frame: false,
         resizable: false,
         alwaysOnTop: true,

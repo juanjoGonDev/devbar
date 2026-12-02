@@ -4,9 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   RESUME_STATE_FILE,
+  RESUME_UPDATE_WINDOW_MS,
   RESUME_WINDOW_MS,
   SessionResumeTracker,
   consumeSnapshot,
+  resumeGate,
+  resumeWindowMs,
+  runningSet,
   saveSnapshot,
   type ResumeSnapshot,
   type Timers,
@@ -89,10 +93,12 @@ describe('saveSnapshot', () => {
     );
     const snap = readSnapshot(dir);
     expect(snap).toEqual({
-      v: 1,
+      v: 2,
       at: NOW,
       exit: 'kill',
       services: ['cmd:g1:a', 'cmd:g2:b'],
+      actions: [],
+      workflows: [],
     });
     // Atomic write leaves no tmp litter.
     expect(fs.readdirSync(dir)).toEqual([RESUME_STATE_FILE]);
@@ -177,8 +183,10 @@ describe('consumeSnapshot', () => {
   });
 
   it('returns none when there is no file', () => {
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'none',
     });
     expect(fileExists(dir)).toBe(false);
@@ -193,10 +201,13 @@ describe('consumeSnapshot', () => {
         seen.push(id);
         return id !== 'cmd:g2:b';
       },
+      '10m',
       clock,
     );
     expect(decision).toEqual({
       resume: ['cmd:g1:a', 'cmd:g3:c'],
+      actions: [],
+      workflows: [],
       reason: 'fresh',
     });
     // The gate only saw the ids in stored order.
@@ -210,8 +221,10 @@ describe('consumeSnapshot', () => {
       const d = makeDir();
       try {
         saveSnapshot(d, ['cmd:g1:a'], exit, clock);
-        expect(consumeSnapshot(d, () => true, clock)).toEqual({
+        expect(consumeSnapshot(d, () => true, '10m', clock)).toEqual({
           resume: ['cmd:g1:a'],
+          actions: [],
+          workflows: [],
           reason: 'fresh',
         });
       } finally {
@@ -222,8 +235,10 @@ describe('consumeSnapshot', () => {
 
   it('never resumes a deliberate quit and still deletes the file', () => {
     saveSnapshot(dir, ['cmd:g1:a'], 'quit', clock);
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'user-quit',
     });
     expect(fileExists(dir)).toBe(false);
@@ -232,8 +247,10 @@ describe('consumeSnapshot', () => {
   it('drops a snapshot older than the window (and deletes it)', () => {
     const oldClock = { now: () => NOW - RESUME_WINDOW_MS - 1000 };
     saveSnapshot(dir, ['cmd:g1:a'], 'kill', oldClock);
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'stale',
     });
     expect(fileExists(dir)).toBe(false);
@@ -242,8 +259,10 @@ describe('consumeSnapshot', () => {
   it('accepts a snapshot exactly at the window boundary', () => {
     const atEdge = { now: () => NOW - RESUME_WINDOW_MS };
     saveSnapshot(dir, ['cmd:g1:a'], 'kill', atEdge);
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: ['cmd:g1:a'],
+      actions: [],
+      workflows: [],
       reason: 'fresh',
     });
   });
@@ -251,16 +270,20 @@ describe('consumeSnapshot', () => {
   it('treats a future at (clock rewind) as fresh, not corrupt', () => {
     const futureClock = { now: () => NOW + RESUME_WINDOW_MS * 2 };
     saveSnapshot(dir, ['cmd:g1:a'], 'kill', futureClock);
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: ['cmd:g1:a'],
+      actions: [],
+      workflows: [],
       reason: 'fresh',
     });
   });
 
   it.each(['{not json', '42', 'null', '"str"'])('corrupt payload %s', (raw) => {
     fs.writeFileSync(path.join(dir, RESUME_STATE_FILE), raw);
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'corrupt',
     });
     expect(fileExists(dir)).toBe(false);
@@ -271,25 +294,31 @@ describe('consumeSnapshot', () => {
       path.join(dir, RESUME_STATE_FILE),
       JSON.stringify({ v: 1, services: ['cmd:g1:a'] }),
     );
-    expect(consumeSnapshot(dir, () => true, clock).reason).toBe('corrupt');
+    expect(consumeSnapshot(dir, () => true, '10m', clock).reason).toBe(
+      'corrupt',
+    );
     expect(fileExists(dir)).toBe(false);
 
     fs.writeFileSync(
       path.join(dir, RESUME_STATE_FILE),
       JSON.stringify({ v: 1, at: 'yesterday', services: 'nope' }),
     );
-    expect(consumeSnapshot(dir, () => true, clock).reason).toBe('corrupt');
+    expect(consumeSnapshot(dir, () => true, '10m', clock).reason).toBe(
+      'corrupt',
+    );
     expect(fileExists(dir)).toBe(false);
   });
 
   it('rejects unknown schema versions, unknown exit reasons and non-finite timestamps', () => {
     const corrupt = (snap: unknown) => {
       fs.writeFileSync(path.join(dir, RESUME_STATE_FILE), JSON.stringify(snap));
-      expect(consumeSnapshot(dir, () => true, clock).reason).toBe('corrupt');
+      expect(consumeSnapshot(dir, () => true, '10m', clock).reason).toBe(
+        'corrupt',
+      );
       expect(fileExists(dir)).toBe(false);
     };
     // A future version's snapshot must not start services under unknown semantics.
-    corrupt({ v: 2, at: 0, exit: 'kill', services: ['cmd:g1:a'] });
+    corrupt({ v: 3, at: 0, exit: 'kill', services: ['cmd:g1:a'] });
     corrupt({ v: undefined, at: 0, exit: 'kill', services: ['cmd:g1:a'] });
     // An unrecognised exit reason has unknown resume semantics.
     corrupt({ v: 1, at: 0, exit: 'crash', services: ['cmd:g1:a'] });
@@ -309,8 +338,10 @@ describe('consumeSnapshot', () => {
         services: [42, null, 'cmd:g1:a', { nested: true }, 'cmd:g2:b'],
       }),
     );
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: ['cmd:g1:a', 'cmd:g2:b'],
+      actions: [],
+      workflows: [],
       reason: 'fresh',
     });
     expect(fileExists(dir)).toBe(false);
@@ -318,8 +349,10 @@ describe('consumeSnapshot', () => {
 
   it('reports empty when the gate rejects everything (and deletes the file)', () => {
     saveSnapshot(dir, ['cmd:gone:a', 'act:g1:x'], 'kill', clock);
-    expect(consumeSnapshot(dir, () => false, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => false, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'empty',
     });
     expect(fileExists(dir)).toBe(false);
@@ -331,8 +364,10 @@ describe('consumeSnapshot', () => {
       path.join(dir, RESUME_STATE_FILE),
       JSON.stringify({ v: 1, at: NOW, exit: 'live', services: [] }),
     );
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'empty',
     });
     expect(fileExists(dir)).toBe(false);
@@ -340,9 +375,11 @@ describe('consumeSnapshot', () => {
 
   it('is idempotent: a second consume finds nothing', () => {
     saveSnapshot(dir, ['cmd:g1:a'], 'kill', clock);
-    consumeSnapshot(dir, () => true, clock);
-    expect(consumeSnapshot(dir, () => true, clock)).toEqual({
+    consumeSnapshot(dir, () => true, '10m', clock);
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
       resume: [],
+      actions: [],
+      workflows: [],
       reason: 'none',
     });
   });
@@ -358,13 +395,163 @@ describe('consumeSnapshot', () => {
     saveSnapshot(dir, ['cmd:g1:a'], 'kill', clock);
     fs.chmodSync(dir, 0o555); // read+traverse, no write: rm fails
     try {
-      const decision = consumeSnapshot(dir, () => true, clock);
+      const decision = consumeSnapshot(dir, () => true, '10m', clock);
       expect(decision.reason).toBe('fresh');
       // Deletion was best-effort: the file survives the failed rm.
       expect(fileExists(dir)).toBe(true);
     } finally {
       fs.chmodSync(dir, 0o755);
     }
+  });
+});
+
+describe('actions and workflows (schema v2)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = makeDir();
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('saves and resumes running actions and workflows next to the services', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'update', clock, {
+      actions: ['act:g1:build'],
+      workflows: ['wf1'],
+    });
+    const seen: string[] = [];
+    expect(
+      consumeSnapshot(
+        dir,
+        (id, kind) => {
+          seen.push(`${kind}:${id}`);
+          return true;
+        },
+        '10m',
+        clock,
+      ),
+    ).toEqual({
+      resume: ['cmd:g1:a'],
+      actions: ['act:g1:build'],
+      workflows: ['wf1'],
+      reason: 'fresh',
+    });
+    expect(seen).toEqual([
+      'service:cmd:g1:a',
+      'action:act:g1:build',
+      'workflow:wf1',
+    ]);
+  });
+
+  it('keeps a snapshot holding only an action', () => {
+    saveSnapshot(dir, [], 'update', clock, { actions: ['act:g1:build'] });
+    expect(fileExists(dir)).toBe(true);
+  });
+
+  it('still reads a v1 snapshot, services only', () => {
+    fs.writeFileSync(
+      path.join(dir, RESUME_STATE_FILE),
+      JSON.stringify({ v: 1, at: NOW, exit: 'update', services: ['cmd:g1:a'] }),
+    );
+    expect(consumeSnapshot(dir, () => true, '10m', clock)).toEqual({
+      resume: ['cmd:g1:a'],
+      actions: [],
+      workflows: [],
+      reason: 'fresh',
+    });
+  });
+
+  it('waits longer for an update, whose installer may take minutes', () => {
+    // The Windows installer bat alone may wait ~5 min for DevBar to exit.
+    const later = { now: () => NOW + 25 * 60 * 1000 };
+    expect(RESUME_UPDATE_WINDOW_MS).toBeGreaterThanOrEqual(30 * 60 * 1000);
+    saveSnapshot(dir, ['cmd:g1:a'], 'update', clock);
+    expect(consumeSnapshot(dir, () => true, '10m', later).reason).toBe('fresh');
+    saveSnapshot(dir, ['cmd:g1:a'], 'kill', clock);
+    expect(consumeSnapshot(dir, () => true, '10m', later).reason).toBe('stale');
+  });
+
+  it('flushes the actions and workflows it is handed', () => {
+    const tracker = new SessionResumeTracker(dir, {
+      clock,
+      timers: makeFakeTimers().timers,
+    });
+    tracker.flush('update', ['cmd:g1:a'], { workflows: ['wf1'] });
+    expect(readSnapshot(dir)).toMatchObject({
+      services: ['cmd:g1:a'],
+      actions: [],
+      workflows: ['wf1'],
+    });
+  });
+});
+
+describe('the resume window setting', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = makeDir();
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const after = (ms: number) => ({ now: () => NOW + ms });
+  const HOUR = 60 * 60 * 1000;
+
+  it('keeps a kill snapshot as long as the setting says', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'kill', clock);
+    expect(consumeSnapshot(dir, () => true, '4h', after(3 * HOUR)).reason).toBe(
+      'fresh',
+    );
+    saveSnapshot(dir, ['cmd:g1:a'], 'kill', clock);
+    expect(consumeSnapshot(dir, () => true, '4h', after(5 * HOUR)).reason).toBe(
+      'stale',
+    );
+  });
+
+  it('never goes stale with «Siempre»', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'live', clock);
+    expect(
+      consumeSnapshot(dir, () => true, 'unlimited', after(30 * 24 * HOUR))
+        .reason,
+    ).toBe('fresh');
+  });
+
+  it('gives an update at least 30 minutes, whatever the setting', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'update', clock);
+    expect(
+      consumeSnapshot(dir, () => true, '10m', after(25 * 60 * 1000)).reason,
+    ).toBe('fresh');
+    saveSnapshot(dir, ['cmd:g1:a'], 'update', clock);
+    expect(consumeSnapshot(dir, () => true, '4h', after(3 * HOUR)).reason).toBe(
+      'fresh',
+    );
+  });
+
+  it('never resumes a logoff or a crash with «Nunca», only an update', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'kill', { now: () => NOW + HOUR });
+    expect(consumeSnapshot(dir, () => true, 'never', clock).reason).toBe(
+      'stale',
+    );
+    saveSnapshot(dir, ['cmd:g1:a'], 'live', clock);
+    expect(consumeSnapshot(dir, () => true, 'never', clock).reason).toBe(
+      'stale',
+    );
+    // An update follows the install dialog's checkbox, for 30 minutes.
+    saveSnapshot(dir, ['cmd:g1:a'], 'update', clock);
+    expect(
+      consumeSnapshot(dir, () => true, 'never', after(25 * 60 * 1000)).reason,
+    ).toBe('fresh');
+  });
+
+  it('still never resumes a deliberate quit', () => {
+    saveSnapshot(dir, ['cmd:g1:a'], 'quit', clock);
+    expect(consumeSnapshot(dir, () => true, 'unlimited', clock).reason).toBe(
+      'user-quit',
+    );
+  });
+
+  it('reads an unknown setting as 10 minutes', () => {
+    expect(resumeWindowMs('2y' as never)).toBe(RESUME_WINDOW_MS);
+    expect(resumeWindowMs('unlimited')).toBeNull();
   });
 });
 
@@ -487,6 +674,16 @@ describe('SessionResumeTracker', () => {
     expect(snap.services).toEqual(['cmd:g1:a', 'cmd:g2:b']);
   });
 
+  it('snapshot writes now but keeps tracking, timers included', () => {
+    tracker.track(['cmd:g1:a']); // pending write + refresh armed
+    const ok = tracker.snapshot('kill', ['cmd:g1:a']);
+    expect(ok).toBe(true);
+    expect(readSnapshot(dir).exit).toBe('kill');
+    // A cancelled logoff goes on: crash-resume keeps refreshing.
+    expect(fake.pendingIntervals()).toBe(1);
+    expect(fake.pendingTimeouts()).toBe(1);
+  });
+
   it('flush without ids falls back to the tracked set', () => {
     tracker.track(['cmd:g1:a']);
     tracker.flush('update');
@@ -554,5 +751,65 @@ describe('SessionResumeTracker', () => {
     expect(Math.abs(Date.now() - snap.at)).toBeLessThan(5000);
     realTracker.flush('quit', []);
     expect(fileExists(dir)).toBe(false);
+  });
+});
+
+describe('runningSet', () => {
+  const resolveTarget = (id: string) =>
+    ({
+      'cmd:g1:web': { kind: 'command', target: { name: 'Web', command: 'x' } },
+      'cmd:g1:gated': {
+        kind: 'command',
+        target: { name: 'Gated', command: 'x', confirm: true },
+      },
+      'act:g1:build': {
+        kind: 'action',
+        target: { name: 'Build', command: 'pnpm build' },
+      },
+      'act:g1:blank': {
+        kind: 'action',
+        target: { name: 'Blank', command: ' ' },
+      },
+    })[id] ?? null;
+  const workflow = (id: string) =>
+    ({
+      wf1: { name: 'Deploy', trigger: { kind: 'manual', confirm: false } },
+      wf2: { name: 'Asks', trigger: { kind: 'manual', confirm: true } },
+    })[id] ?? null;
+
+  it('collects only what a relaunch would bring back, with its names', () => {
+    expect(
+      runningSet(
+        {
+          runningCommandIds: () => ['cmd:g1:web', 'cmd:g1:gated'],
+          runningActionIds: () => ['act:g1:build', 'act:g1:blank', 'act:gone'],
+          resolveTarget,
+        },
+        {
+          runStates: () => [
+            { workflowId: 'wf1', status: 'running' },
+            { workflowId: 'wf2', status: 'running' },
+            { workflowId: 'wf3', status: 'success' },
+          ],
+          workflow,
+        },
+      ),
+    ).toEqual({
+      services: ['cmd:g1:web'],
+      actions: ['act:g1:build'],
+      workflows: ['wf1'],
+      // For the install dialog: what each re-run is called.
+      labels: ['Build', 'Deploy'],
+    });
+  });
+
+  it('shares its gate with the relaunch', () => {
+    const gate = resumeGate({ resolveTarget, workflow });
+    expect(gate('cmd:g1:web', 'service')).toBe(true);
+    expect(gate('cmd:g1:gated', 'service')).toBe(false);
+    expect(gate('act:g1:build', 'service')).toBe(false); // wrong kind
+    expect(gate('act:g1:blank', 'action')).toBe(false);
+    expect(gate('wf2', 'workflow')).toBe(false);
+    expect(gate('gone', 'workflow')).toBe(false);
   });
 });

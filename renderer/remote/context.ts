@@ -30,7 +30,7 @@ export interface PanelContext {
   serverNow(): number;
   hostName(): string;
   state(): RemoteStateView | null;
-  toast(message: string): void;
+  toast(message: string, tone?: 'error'): void;
   showTab(tab: TabName): void;
   openLogs(processId: string): void;
   openConfirm(token: string): void;

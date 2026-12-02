@@ -7,6 +7,7 @@ import {
 } from './helpers/renderer-dom.js';
 import { installJsdomGaps } from './helpers/logs-dom.js';
 import type { PrescriptConfirmContext } from '../src/ipc-contract.js';
+import { tipOf } from './helpers/tip.js';
 
 /**
  * `renderer/prescript-confirm.ts` is the gate in front of a pre-script: it
@@ -149,6 +150,265 @@ describe('renderer/prescript-confirm.ts', () => {
     });
   });
 
+  describe('postponing an install', () => {
+    const now = new Date(2026, 10, 28, 12, 10);
+
+    async function openInstall(): Promise<RendererWindow> {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(now);
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({
+          title: 'DevBar v1.3.0 está lista',
+          confirmLabel: 'Reiniciar e instalar',
+          cancelLabel: 'Ahora no',
+          postpone: true,
+          resumeCounts: { services: 3, actions: 0, workflows: 1 },
+          resumeNames: ['Deploy'],
+          clickToConfirm: true,
+        }),
+      );
+      return gate;
+    }
+
+    const choice = (name: string): HTMLElement => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-postpone="${name}"]`,
+      );
+      if (!el) throw new Error(`no choice ${name}`);
+      return el;
+    };
+
+    it('offers «Posponer…» and opens its view without answering', async () => {
+      const gate = await openInstall();
+      const later = byId('pc-btn-later');
+      expect(later.hidden).toBe(false);
+      expect(later.textContent).toContain('Posponer…');
+      later.click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([]);
+      expect(byId('pc-ask').hidden).toBe(true);
+      expect(byId('pc-postpone').hidden).toBe(false);
+      expect(byId('pc-postpone-title').textContent).toBe('¿Cuándo la instalo?');
+      // It closes at that time: what is unsaved must be saved before.
+      expect(
+        document
+          .querySelector('.pc-postpone-note')
+          ?.textContent?.replace(/\s+/g, ' '),
+      ).toContain('A esa hora DevBar se cerrará');
+      expect(choice('hour').textContent).toContain('13:10');
+      expect(choice('tonight').textContent).toContain('22:00');
+      expect(choice('tomorrow').textContent).toContain('09:00');
+    });
+
+    it('exposes the choices as one radio group, moved through with the arrows', async () => {
+      await openInstall();
+      byId('pc-btn-later').click();
+      const radios = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-postpone]'),
+      );
+      expect(radios.map((r) => r.getAttribute('role'))).toEqual([
+        'radio',
+        'radio',
+        'radio',
+        'radio',
+      ]);
+      expect(radios.map((r) => r.getAttribute('aria-checked'))).toEqual([
+        'false',
+        'false',
+        'false',
+        'false',
+      ]);
+      // One tab stop for the whole group.
+      expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1]);
+      radios[0]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+      );
+      expect(document.activeElement).toBe(radios[1]);
+      expect(radios[1]?.getAttribute('aria-checked')).toBe('true');
+      expect(radios.map((r) => r.tabIndex)).toEqual([-1, 0, -1, -1]);
+      radios[1]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+      );
+      expect(radios[0]?.getAttribute('aria-checked')).toBe('true');
+      radios[0]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }),
+      );
+      expect(radios[3]?.getAttribute('aria-checked')).toBe('true');
+      // Arrowing onto «Otra hora» keeps the focus in the group…
+      expect(document.activeElement).toBe(radios[3]);
+      // …a click on it moves to the time input.
+      radios[3]?.click();
+      expect(document.activeElement).toBe(byId('pc-other-time'));
+    });
+
+    it('calls «Esta noche» «Mañana por la noche» once 22:00 has passed', async () => {
+      await openInstall();
+      vi.setSystemTime(new Date(2026, 10, 28, 23, 0));
+      byId('pc-btn-later').click();
+      expect(choice('tonight').textContent).toContain('Mañana por la noche');
+      expect(choice('tonight').textContent).toContain('22:00');
+      byId('pc-btn-back').click();
+      vi.setSystemTime(now);
+      byId('pc-btn-later').click();
+      expect(choice('tonight').textContent).toContain('Esta noche');
+    });
+
+    it('calls «Mañana» «Esta mañana» after midnight, at the coming 09:00', async () => {
+      await openInstall();
+      vi.setSystemTime(new Date(2026, 10, 28, 2, 0));
+      byId('pc-btn-later').click();
+      expect(choice('tomorrow').textContent).toContain('Esta mañana');
+      expect(choice('tomorrow').textContent).toContain('09:00');
+      byId('pc-btn-back').click();
+      vi.setSystemTime(now);
+      byId('pc-btn-later').click();
+      expect(choice('tomorrow').textContent).toContain('Mañana');
+      expect(choice('tomorrow').textContent).not.toContain('Esta mañana');
+    });
+
+    it('moves the focus into the choices, and back to «Posponer…»', async () => {
+      await openInstall();
+      byId('pc-btn-later').click();
+      expect(document.activeElement).toBe(choice('hour'));
+      choice('tomorrow').click();
+      byId('pc-btn-back').click();
+      expect(document.activeElement).toBe(byId('pc-btn-later'));
+      byId('pc-btn-later').click();
+      // The checked choice is the one to land on.
+      expect(document.activeElement).toBe(choice('tomorrow'));
+    });
+
+    it('asks for a time before scheduling', async () => {
+      const gate = await openInstall();
+      byId('pc-btn-later').click();
+      byId('pc-btn-schedule').click();
+      expect(byId('pc-postpone-error').hidden).toBe(false);
+      expect(byId('pc-postpone-error').textContent).toBe(
+        'Elige una hora primero',
+      );
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([]);
+    });
+
+    it('schedules the chosen time', async () => {
+      const gate = await openInstall();
+      byId('pc-btn-later').click();
+      choice('tonight').click();
+      byId('pc-btn-schedule').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        [
+          't1',
+          'later',
+          { at: new Date(2026, 10, 28, 22, 0).getTime(), resume: true },
+        ],
+      ]);
+    });
+
+    it('takes a new answer when main refuses the time it was sent', async () => {
+      const gate = await openInstall();
+      byId('pc-btn-later').click();
+      choice('hour').click();
+      byId('pc-btn-schedule').click();
+      await gate.fail(
+        'resolvePrescriptConfirm',
+        new Error('Invalid IPC postponed install time'),
+      );
+      expect(byId('pc-postpone-error').hidden).toBe(false);
+      expect(byId('pc-postpone-error').textContent).toBe(
+        'Esa hora ya no vale: elige otra',
+      );
+      vi.setSystemTime(new Date(2026, 10, 28, 12, 20));
+      byId('pc-btn-schedule').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toHaveLength(2);
+      expect(gate.argsFor('resolvePrescriptConfirm')[1]).toEqual([
+        't1',
+        'later',
+        { at: new Date(2026, 10, 28, 13, 20).getTime(), resume: true },
+      ]);
+    });
+
+    it('takes another time from the time input it reveals', async () => {
+      const gate = await openInstall();
+      byId('pc-btn-later').click();
+      const input = byId('pc-other-time') as HTMLInputElement;
+      expect(input.hidden).toBe(true);
+      choice('other').click();
+      expect(input.hidden).toBe(false);
+      input.value = '08:30';
+      byId('pc-btn-schedule').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        [
+          't1',
+          'later',
+          { at: new Date(2026, 10, 29, 8, 30).getTime(), resume: true },
+        ],
+      ]);
+    });
+
+    it('offers to bring back what runs, checked, saying how much', async () => {
+      const gate = await openInstall();
+      const resume = byId('pc-resume-check') as HTMLInputElement;
+      expect(byId('pc-resume').hidden).toBe(false);
+      expect(resume.checked).toBe(true);
+      expect(byId('pc-resume').textContent).toContain(
+        'Volver a iniciar lo que esté en marcha',
+      );
+      expect(byId('pc-resume-hint').textContent).toBe('3 servicios, «Deploy»');
+      byId('pc-btn-confirm').dispatchEvent(
+        new MouseEvent('click', { bubbles: true, detail: 1 }),
+      );
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        ['t1', 'confirm', { resume: true }],
+      ]);
+    });
+
+    it('names at most three re-runs, saying how many more', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({
+          postpone: true,
+          resumeCounts: { services: 0, actions: 3, workflows: 2 },
+          resumeNames: ['Build', 'Lint', 'Test', 'Deploy', 'Seed'],
+        }),
+      );
+      expect(byId('pc-resume-hint').textContent).toBe(
+        '«Build», «Lint», «Test» y 2 más',
+      );
+      // Clamped to one line: the whole text stays in its tooltip.
+      expect(tipOf(byId('pc-resume-hint'))).toBe(
+        '«Build», «Lint», «Test» y 2 más',
+      );
+    });
+
+    it('sends the unchecked choice with a postponed install too', async () => {
+      const gate = await openInstall();
+      (byId('pc-resume-check') as HTMLInputElement).checked = false;
+      byId('pc-btn-later').click();
+      choice('tomorrow').click();
+      byId('pc-btn-schedule').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        [
+          't1',
+          'later',
+          { at: new Date(2026, 10, 29, 9, 0).getTime(), resume: false },
+        ],
+      ]);
+    });
+
+    it('goes back to the first view with «Volver»', async () => {
+      const gate = await openInstall();
+      byId('pc-btn-later').click();
+      byId('pc-btn-back').click();
+      expect(byId('pc-ask').hidden).toBe(false);
+      expect(byId('pc-postpone').hidden).toBe(true);
+      byId('pc-btn-cancel').click();
+      expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
+        ['t1', 'cancel'],
+      ]);
+    });
+  });
+
   describe('the answer it sends back', () => {
     it('confirms from the confirm button', async () => {
       const gate = await openGate('?token=t1');
@@ -157,6 +417,13 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(gate.argsFor('resolvePrescriptConfirm')).toEqual([
         ['t1', 'confirm'],
       ]);
+    });
+
+    it('has no «Posponer…» nor «Volver a iniciar…» for a script', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle('getPrescriptConfirmContext', context());
+      expect(byId('pc-btn-later').hidden).toBe(true);
+      expect(byId('pc-resume').hidden).toBe(true);
     });
 
     it('cancels from the cancel button', async () => {
