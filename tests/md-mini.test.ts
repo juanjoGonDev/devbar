@@ -60,6 +60,45 @@ describe('renderMarkdown', () => {
     expect(html).toBe('<p>text</p>');
   });
 
+  it('shows fenced code as escaped text, links and emphasis included', () => {
+    const html = renderMarkdown(
+      '````text\n<b>x</b> **y** [l](https://e.x) @alguien\n```\n````\nafter',
+    );
+    expect(html).toContain(
+      '<pre><code>&lt;b&gt;x&lt;/b&gt; **y** [l](https://e.x) @alguien\n```</code></pre>',
+    );
+    expect(html).not.toContain('<a ');
+    expect(html).toContain('<p>after</p>');
+  });
+
+  it("renders GitHub's alerts and plain quotes", () => {
+    const html = renderMarkdown(
+      '> [!WARNING]\n> Texto generado\n> por una IA\n\n> una cita',
+    );
+    expect(html).toContain(
+      '<div class="md-alert md-alert-warning"><p class="md-alert-title">Warning</p><p>Texto generado por una IA</p></div>',
+    );
+    expect(html).toContain('<blockquote><p>una cita</p></blockquote>');
+  });
+
+  it('renders numbered lists and underscore emphasis, not snake_case', () => {
+    const html = renderMarkdown(
+      '1. uno\n2. dos\n\n_… y 3 más._ snake_case_name',
+    );
+    expect(html.replace(/\n/g, '')).toContain(
+      '<ol><li>uno</li><li>dos</li></ol>',
+    );
+    expect(html).toContain('<em>… y 3 más.</em> snake_case_name');
+  });
+
+  it('keeps an empty section when asked to, as GitHub does', () => {
+    expect(
+      renderMarkdown('### Vacía\n### Llena\ntexto', {
+        keepEmptyHeadings: true,
+      }),
+    ).toContain('<h4>Vacía</h4>');
+  });
+
   it('drops HTML comments, including ones spanning lines', () => {
     const md =
       '<!-- Release notes generated using configuration in .github/release.yml at v0.9.7 -->\n## Changes\n<!-- a\nb -->\n- one';
