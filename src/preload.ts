@@ -93,6 +93,8 @@ const api: DevBarApi = {
     errorReport: () => ipcRenderer.invoke('dev:errorReport'),
     aiReport: () => ipcRenderer.invoke('dev:aiReport'),
     clearReports: () => ipcRenderer.invoke('dev:clearReports'),
+    temporaryPreview: (on) =>
+      ipcRenderer.invoke('dev:temporaryPreview', { on }),
     fixtureGroupsStatus: () => ipcRenderer.invoke('dev:fixtureGroupsStatus'),
     setFixtureGroups: (on, repeat) =>
       ipcRenderer.invoke('dev:setFixtureGroups', { on, repeat }),

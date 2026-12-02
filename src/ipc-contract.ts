@@ -233,6 +233,9 @@ interface DevSimulationApi {
   aiReport(): Promise<SimpleResult>;
   /** Dismisses every report waiting in the tray strip. */
   clearReports(): Promise<SimpleResult>;
+  /** Marks sample items as temporary in every window, or shows the real
+   *  ones again; nothing is created nor removed. */
+  temporaryPreview(on: boolean): Promise<SimpleResult>;
   /** Whether the "Grupos de prueba" are shown, and how many copies. */
   fixtureGroupsStatus(): Promise<FixtureGroupsStatus>;
   /** Shows `repeat` copies of the test groups instead of the real ones, or

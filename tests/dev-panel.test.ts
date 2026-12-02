@@ -38,6 +38,7 @@ const DEV_METHODS = [
   'errorReport',
   'aiReport',
   'clearReports',
+  'temporaryPreview',
 ] as const;
 
 function installApi(): void {
@@ -139,6 +140,7 @@ describe('renderer/dev/dev-panel.ts', () => {
         'Icono de la barra',
         'Diálogos y avisos',
         'Reportes de fallos',
+        'Elementos temporales',
         'Grupos y workflows de prueba',
       ]);
     });
@@ -178,7 +180,7 @@ describe('renderer/dev/dev-panel.ts', () => {
       expect(tabs(section).map((tab) => tab.textContent)).toEqual([
         'Actualizaciones',
         'Avisos',
-        'Reportes',
+        'IA',
         'Datos de prueba',
       ]);
       expect(tabs(section).map((tab) => tab.ariaSelected)).toEqual([
@@ -197,7 +199,10 @@ describe('renderer/dev/dev-panel.ts', () => {
     it('opens a tab on click and moves with the arrow keys', () => {
       const { section } = mount();
       tabs(section)[2]?.click();
-      expect(visibleCards(section)).toEqual(['Reportes de fallos']);
+      expect(visibleCards(section)).toEqual([
+        'Reportes de fallos',
+        'Elementos temporales',
+      ]);
       tabs(section)[2]?.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
       );
@@ -240,6 +245,8 @@ describe('renderer/dev/dev-panel.ts', () => {
       ['Simular error detectado', 'errorReport', []],
       ['Simular reporte de una IA', 'aiReport', []],
       ['Vaciar la franja', 'clearReports', []],
+      ['Marcar como temporales', 'temporaryPreview', [true]],
+      ['Quitar marcas', 'temporaryPreview', [false]],
     ])('«%s» triggers its own simulation', async (label, method, args) => {
       const { section } = mount();
 

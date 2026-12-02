@@ -13,7 +13,7 @@ type TabId = 'updates' | 'notices' | 'reports' | 'fixtures';
 const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
   { id: 'updates', label: 'Actualizaciones' },
   { id: 'notices', label: 'Avisos' },
-  { id: 'reports', label: 'Reportes' },
+  { id: 'reports', label: 'IA' },
   { id: 'fixtures', label: 'Datos de prueba' },
 ];
 /** The tab a reopened panel lands on: the one used last. */
@@ -176,6 +176,21 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
           run: () => api.dev.aiReport(),
         },
         { label: 'Vaciar la franja', run: () => api.dev.clearReports() },
+      ],
+    },
+    {
+      tab: 'reports',
+      title: 'Elementos temporales',
+      note: 'Lo que una IA crea con temporary: true se borra al terminar su sesión MCP, y DevBar lo marca con un borde punteado en la bandeja y en Ajustes, con un aviso al pasar el ratón. Esto solo pinta esas marcas: el primer grupo entero y, del segundo, su primer comando, acción y pre-script, y el primer workflow. No crea ni borra nada; «Quitar marcas» deja las reales.',
+      actions: [
+        {
+          label: 'Marcar como temporales',
+          run: () => api.dev.temporaryPreview(true),
+        },
+        {
+          label: 'Quitar marcas',
+          run: () => api.dev.temporaryPreview(false),
+        },
       ],
     },
   ];

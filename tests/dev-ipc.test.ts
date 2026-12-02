@@ -74,6 +74,7 @@ interface Recorded {
   stops: string[];
   loggedErrors: string[];
   reports: string[];
+  previews: boolean[];
 }
 
 let recorded: Recorded;
@@ -116,6 +117,7 @@ function makeHooks(): DevHooks {
     },
     toast: (kind, message) => void recorded.toasts.push({ kind, message }),
     logError: (message) => void recorded.loggedErrors.push(message),
+    previewTemporary: (on) => void recorded.previews.push(on),
     problemReports: {
       resetLimits: () => void recorded.reports.push('reset'),
       assistantProposed: (draft) => {
@@ -179,6 +181,7 @@ describe('src/dev/dev-ipc.ts', () => {
       stops: [],
       loggedErrors: [],
       reports: [],
+      previews: [],
     };
     registerDevIpc(makeHooks());
   });
@@ -221,6 +224,7 @@ describe('src/dev/dev-ipc.ts', () => {
         'dev:simulateTrayColor',
         'dev:simulateTrayCount',
         'dev:simulateUpdate',
+        'dev:temporaryPreview',
       ]);
     });
   });
@@ -476,6 +480,13 @@ describe('src/dev/dev-ipc.ts', () => {
       reportsOpen = false;
       await expect(fire('dev:aiReport')).resolves.toMatchObject({ ok: false });
       expect(recorded.toasts.at(-1)?.kind).toBe('error');
+    });
+
+    it('marks sample items as temporary, and takes the marks away', async () => {
+      await fire('dev:temporaryPreview', { on: true });
+      await fire('dev:temporaryPreview', { on: false });
+      await fire('dev:temporaryPreview', 'yes');
+      expect(recorded.previews).toEqual([true, false, false]);
     });
 
     it('empties the tray strip', async () => {

@@ -47,6 +47,9 @@ export interface DevHooks {
   toast(kind: string, message: string): void;
   /** An error through the real logger, as one of DevBar's own would be. */
   logError(message: string): void;
+  /** Marks sample items as temporary in every window; false shows the real
+   *  ones again. Nothing is created nor removed. */
+  previewTemporary(on: boolean): void;
   /** The report notices (src/main/problem-reports.ts). */
   problemReports: {
     assistantProposed(draft: {
@@ -287,6 +290,13 @@ export function registerDevIpc(hooks: DevHooks): void {
       ? { ok: true }
       : refuse(new Error('DevBar no puede mostrar avisos ahora'));
   });
+  ipcMain.handle(
+    'dev:temporaryPreview',
+    (_e: IpcMainInvokeEvent, payload: unknown) => {
+      hooks.previewTemporary(asRecord(payload).on === true);
+      return { ok: true };
+    },
+  );
   ipcMain.handle('dev:clearReports', () => {
     for (const { id } of hooks.problemReports.pending())
       hooks.problemReports.settle(id);

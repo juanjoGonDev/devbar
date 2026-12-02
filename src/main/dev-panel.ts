@@ -5,6 +5,9 @@ import type { FixtureEnvironment } from '../dev/fixture-groups.js';
 import type { AvailableUpdate } from '../domain-types.js';
 import type { ConfirmQueue } from './confirm-queue.js';
 import type { TrayColor } from '../ipc-contract.js';
+import type { TemporaryMark } from '../ipc-contract/mcp-api.js';
+import type { Group, Workflow } from '../domain-types.js';
+import { sendToRenderers, type WindowRegistry } from './renderer-bus.js';
 
 /**
  * The bridge the development-only simulation panel reaches the running app
@@ -46,6 +49,34 @@ export interface DevPanelDeps {
   pruneStagedUpdates: (keep: string) => void;
   fixtures: DevHooks['fixtures'];
   problemReports: DevHooks['problemReports'];
+  /** Where the sample temporary marks come from, and go to. */
+  configStore: { listGroups(): Group[]; listWorkflows(): Workflow[] };
+  registry: WindowRegistry;
+  /** The real temporary marks, shown again after the sample. */
+  temporaryMarks: () => TemporaryMark[];
+}
+
+const SAMPLE_CLIENT = 'Claude Code (simulado)';
+
+/** The first group as a whole, the second group's first command, action
+ *  and pre-script, and the first workflow: one mark of each kind. */
+function sampleMarks(deps: DevPanelDeps): TemporaryMark[] {
+  const [first, second] = deps.configStore.listGroups();
+  const marks: TemporaryMark[] = [];
+  const client = SAMPLE_CLIENT;
+  if (first)
+    marks.push({ kind: 'group', groupId: first.id, id: first.id, client });
+  for (const [kind, item] of [
+    ['command', second?.commands?.[0]],
+    ['action', second?.actions?.[0]],
+    ['prescript', second?.preScripts?.[0]],
+  ] as const)
+    if (second && item)
+      marks.push({ kind, groupId: second.id, id: item.id, client });
+  const workflow = deps.configStore.listWorkflows()[0];
+  if (workflow)
+    marks.push({ kind: 'workflow', groupId: null, id: workflow.id, client });
+  return marks;
 }
 
 /**
@@ -167,6 +198,12 @@ export function createDevHooks(deps: DevPanelDeps): DevHooks {
       ),
     toast: (kind, message) => deps.toast(kind, message),
     logError: (message) => console.error(message),
+    previewTemporary: (on) =>
+      sendToRenderers(
+        deps.registry,
+        'mcp:temporary',
+        on ? sampleMarks(deps) : deps.temporaryMarks(),
+      ),
     problemReports: deps.problemReports,
     fixtures: deps.fixtures,
     // Not process.execPath: unpackaged that resolves to Electron's own bundle,

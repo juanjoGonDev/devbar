@@ -325,6 +325,7 @@ const trayHost = createTrayHost(() => menuBar, host, configStore);
 // a REAL installed bundle — the only place notifications and the updater behave
 // for real.
 const devHooks = {
+  ...host,
   ...wiring,
   currentVersion: host.appVersion,
   setSimulatedUpdate: updater.setSimulatedUpdate,
@@ -339,9 +340,8 @@ const devHooks = {
   showCompletionNotification: notifications.showCompletionNotification,
   toast,
   installedBundle: selfUpdate.installedAppPath,
-  updatesDir: host.updatesDir,
   stageFromZip: updater.stageFromZip,
-  removeFile: host.removeFile,
+  temporaryMarks: () => mcp.temporary(),
   stagedVersion: () => updater.staged()?.version ?? null,
   pruneStagedUpdates: updater.pruneStagedUpdates,
   fixtures: createFixtureHost({
