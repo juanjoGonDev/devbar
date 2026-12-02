@@ -1,0 +1,128 @@
+name: 🛡️ Security overrides
+
+# Dependabot never moves a transitive dependency past the range its parent
+# declares, so an advisory whose only fix is outside that range stays open
+# with no pull request. This job proposes the same fix the repository applies
+# by hand: an exact, range-scoped override in pnpm-workspace.yaml.
+
+on:
+  schedule:
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: security-overrides
+  cancel-in-progress: false
+
+jobs:
+  overrides:
+    name: Propose overrides for advisories Dependabot cannot fix
+    if: github.repository == 'juanjoGonDev/devbar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Every push and gh call authenticates with the automation token, so
+    # GITHUB_TOKEN needs no permissions. A pull request opened with
+    # GITHUB_TOKEN would not trigger CI either.
+    permissions: {}
+    env:
+      BASE_BRANCH: main
+      FIX_BRANCH: fix/security-overrides
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Skip while a proposal is open
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error title=Missing token::Configure REPOSITORY_AUTOMATION_TOKEN or PAT_FINE with Contents and Pull requests read/write."
+            exit 1
+          fi
+          # ponytail: one proposal at a time. Its branch may carry commits
+          # adapting the code, so it is never force-pushed; advisories that
+          # appear meanwhile are proposed once it is merged or closed.
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --state open --json url --jq '.[0].url // ""')
+          if [[ -n "$open" ]]; then
+            echo "::notice title=Proposal already open::$open"
+          fi
+          echo "url=$open" >> "$GITHUB_OUTPUT"
+
+      - name: Fix advisories
+        if: steps.open.outputs.url == ''
+        run: |
+          set -euo pipefail
+          # In-range fixes first, so an override is only added where the
+          # parent's range has none. Both keep minimumReleaseAge: a fix newer
+          # than the cooldown fails the install and is retried the next day.
+          # This exits non-zero while advisories remain; the override pass
+          # below is the one that has to succeed.
+          pnpm audit --fix update --no-add-release-age-exclusions || true
+          pnpm audit --fix override --no-add-release-age-exclusions
+          pnpm install --lockfile-only
+
+      - name: Open pull request
+        if: steps.open.outputs.url == ''
+        # The token stays out of the pnpm step above.
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "Nothing to fix."
+            exit 0
+          fi
+
+          actor=$(gh api user --jq .login)
+          git config user.name "$actor"
+          git config user.email "${actor}@users.noreply.github.com"
+
+          # Package names of the added overrides, e.g. `tar@<8.0.2: 8.0.2`.
+          packages=$(git diff -U0 pnpm-workspace.yaml \
+            | sed -n "s/^+  '\{0,1\}\(@\{0,1\}[^@]*\)@.*/\1/p" \
+            | sort -u | paste -sd, - | sed 's/,/, /g')
+          title="fix(deps): patch the ${packages:-dependency} security advisories"
+
+          git switch -c "$FIX_BRANCH"
+          git commit -am "$title"
+
+          authorization=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$authorization"
+          # Overwrites only a branch left behind by a closed proposal.
+          git -c http.extraheader="Authorization: Basic $authorization" \
+            push --force origin "HEAD:refs/heads/${FIX_BRANCH}"
+
+          body=$(cat <<EOF
+          Automated by the scheduled **Security overrides** workflow. These advisories have no Dependabot pull request because their fix is outside the range a parent package declares.
+
+          \`\`\`diff
+          $(git diff HEAD~1 -- pnpm-workspace.yaml)
+          \`\`\`
+
+          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; the workflow never overwrites an open proposal. To decline an advisory instead, add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
+          EOF
+          )
+
+          gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base "$BASE_BRANCH" \
+            --head "$FIX_BRANCH" \
+            --title "$title" \
+            --label dependencies \
+            --assignee "$actor" \
+            --body "$body"
