@@ -467,6 +467,29 @@ describe('src/main/mcp/temporary-items.ts', () => {
       expect(runtime.groups[0]?.preScripts).toEqual([]);
     });
 
+    it('wakes up every minute without reading or writing anything until something is due', async () => {
+      const runtime = usedPreScript();
+      const h = store(runtime, [
+        { slice: PRESCRIPT, until: 'after_time', deferred: true },
+        { slice: WORKFLOW, until: 'after_time', dueAt: 4_600_000 },
+      ]);
+      await h.temporary.launch();
+      const read = h.port.snapshot.bind(h.port);
+      let reads = 0;
+      h.port.snapshot = () => {
+        reads++;
+        return read();
+      };
+      const pushes = h.pushes.length;
+
+      h.clock.advance(60_000);
+      await drained();
+
+      expect(reads).toBe(0);
+      expect(h.pushes).toHaveLength(pushes);
+      expect(h.clock.timers.map((t) => t.ms)).toEqual([60_000]);
+    });
+
     it('stops tracking it, and keeps it, once a non-temporary workflow uses it too', async () => {
       const runtime = usedPreScript();
       const h = store(runtime);

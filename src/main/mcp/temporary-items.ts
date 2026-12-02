@@ -105,8 +105,12 @@ export interface TemporaryItems {
   quit(): Promise<void>;
 }
 
-/** The longest delay setTimeout takes; a later deadline is re-armed. */
-const MAX_TIMER_MS = 2 ** 31 - 1;
+/** The timer wakes up at least this often: a timer stands still while
+ *  the computer sleeps, so one set for the deadline itself could fire long
+ *  after it. A wake-up with nothing due only re-arms. */
+// ponytail: up to a minute late after waking up; upgrade by re-arming on
+// powerMonitor's `resume` if that ever matters.
+const MAX_TIMER_MS = 60_000;
 
 /** Why it went, for the audit summary. */
 const REMOVED: Record<TemporaryLifetime, string> = {
@@ -260,7 +264,8 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     timer = deps.setTimer(
       () => {
         timer = null;
-        void sweep(isDue).finally(arm);
+        if (items.some(isDue)) void sweep(isDue).finally(arm);
+        else arm();
       },
       Math.min(MAX_TIMER_MS, Math.max(0, next - deps.now())),
     );

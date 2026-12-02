@@ -269,7 +269,8 @@ describe('src/main/mcp/temporary-items.ts', () => {
 
       h.temporary.ran(run(true));
       h.temporary.ran(run(false));
-      expect(h.clock.timers.map((t) => t.ms)).toEqual([10 * MINUTE]);
+      // It wakes up every minute to look.
+      expect(h.clock.timers.map((t) => t.ms)).toEqual([MINUTE]);
       h.clock.advance(9 * MINUTE);
       // Started again a minute before it was due: no countdown while it runs.
       h.temporary.ran(run(true));
@@ -347,25 +348,20 @@ describe('src/main/mcp/temporary-items.ts', () => {
       );
     });
 
-    it('waits in steps setTimeout can take for a deadline far away', async () => {
+    it('catches, within a minute of waking up, a deadline that passed while the computer slept', async () => {
       const runtime = app();
       const h = temporaryStore(runtime);
       await h.temporary.launch();
-      const thirtyDays = 30 * 24 * 60 * MINUTE;
+      const week = 7 * 24 * 60 * MINUTE;
       h.temporary.add(
-        added('after_time', command('api'), { seconds: thirtyDays / 1000 }),
+        added('after_time', command('api'), { seconds: week / 1000 }),
       );
 
-      expect(h.clock.timers.map((t) => t.ms)).toEqual([2 ** 31 - 1]);
-      h.clock.advance(2 ** 31 - 1);
+      // Asleep for a week: the clock moves on, the timers do not.
+      h.clock.now += week;
+      h.clock.advance(MINUTE);
       await drained();
-      expect(left(runtime)).toContain('api');
-      expect(h.clock.timers.map((t) => t.ms)).toEqual([
-        thirtyDays - (2 ** 31 - 1),
-      ]);
 
-      h.clock.advance(thirtyDays - (2 ** 31 - 1));
-      await drained();
       expect(left(runtime)).not.toContain('api');
     });
 
