@@ -1,0 +1,49 @@
+name: Reportar un fallo
+description: Algo de DevBar no funciona como esperabas.
+title: 'Reporte de fallo — DevBar '
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        La forma más rápida: en DevBar, **Ajustes › Acerca de › Reportar un fallo** rellena todo esto por ti (versión, sistema, errores recientes y log, ya sin credenciales). Los reportes que DevBar crea o que propone un asistente de IA tienen estas mismas secciones.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: ¿Qué ha pasado?
+      description: Qué esperabas y qué ha pasado en su lugar.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      placeholder: |
+        1. …
+        2. …
+  - type: textarea
+    id: environment
+    attributes:
+      label: Entorno
+      description: Lo encontrarás en Ajustes › Acerca de.
+      placeholder: |
+        - DevBar: 0.19.0
+        - Sistema: darwin arm64 (25.0.0)
+        - Electron 45.3.2 / Node 24.15.0
+    validations:
+      required: true
+  - type: textarea
+    id: problems
+    attributes:
+      label: Errores y avisos recientes
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Log de la app (últimas líneas)
+      render: text
+  - type: textarea
+    id: previous-log
+    attributes:
+      label: Log de la sesión anterior (últimas líneas)
+      render: text

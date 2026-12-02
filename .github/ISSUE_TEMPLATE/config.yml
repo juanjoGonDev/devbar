@@ -1,0 +1,3 @@
+# DevBar opens /issues/new?title=…&body=… with its report pre-filled: that
+# URL needs blank issues, so they stay enabled.
+blank_issues_enabled: true
