@@ -144,7 +144,7 @@ function summaryText(errors: number, warnings: number): string {
 function originText(origin: ReportOrigin): string {
   return origin.kind === 'error'
     ? 'DevBar ha detectado un error y te propone reportarlo. Si sabes qué estabas haciendo, añádelo antes de publicar.'
-    : `«${origin.client}» ha detectado un problema y te propone reportarlo. Su descripción lo ha escrito una IA y no está verificado: revísalo antes de publicar.`;
+    : `«${origin.client}» ha detectado un problema y te propone reportarlo. Su descripción la ha escrito una IA y no está verificada: revísala antes de publicar.`;
 }
 
 /** Each open asks again; only the newest answer may paint the dialog. */
@@ -369,7 +369,9 @@ async function runAction(
 function showReview(dlg: HTMLDialogElement, open: boolean): void {
   const review = dlg.querySelector<HTMLElement>('[data-gh-review]');
   if (review) review.hidden = !open;
-  if (open) dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.focus();
+  // The title first: it is what GitHub lists the issue by, and a notice's
+  // title may come from an assistant.
+  if (open) dlg.querySelector<HTMLInputElement>('[data-gh-title]')?.focus();
 }
 
 function focusGithub(dlg: HTMLDialogElement): void {
@@ -435,9 +437,15 @@ export function openReportModal(about?: string): void {
         dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value ?? '';
       const title =
         dlg.querySelector<HTMLInputElement>('[data-gh-title]')?.value ?? '';
-      const invalid = ghTitleError(title) ?? ghBodyError(body);
+      const badTitle = ghTitleError(title);
+      const invalid = badTitle ?? ghBodyError(body);
       if (invalid) {
         setStatus(dlg, { ok: false, message: invalid });
+        dlg
+          .querySelector<HTMLElement>(
+            badTitle ? '[data-gh-title]' : '[data-gh-body]',
+          )
+          ?.focus();
         return;
       }
       showReview(dlg, false);

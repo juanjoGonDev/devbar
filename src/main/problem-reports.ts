@@ -134,9 +134,14 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         return;
       seen.notified = true;
       lastErrorNotice = deps.now();
+      const ask = '¿Quieres reportarlo?';
       deps.notify({
         title: 'DevBar ha detectado un error',
-        body: `${line}. ¿Quieres reportarlo?`,
+        body: !line
+          ? ask
+          : line.endsWith('…')
+            ? `${line} ${ask}`
+            : `${line}. ${ask}`,
         cta: 'Reportar…',
         action: `report:${seen.id}`,
       });

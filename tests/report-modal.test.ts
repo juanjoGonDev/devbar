@@ -76,7 +76,9 @@ describe('renderer/report-modal.ts', () => {
       expect(origin(opened.dlg)?.hidden).toBe(false);
       const text = origin(opened.dlg)?.textContent?.replace(/\s+/g, ' ');
       expect(text).toContain('«Claude Code» ha detectado un problema');
-      expect(text).toContain('lo ha escrito una IA y no está verificado');
+      expect(text).toContain(
+        'Su descripción la ha escrito una IA y no está verificada',
+      );
     });
 
     it('says DevBar detected the error it reports', async () => {
@@ -109,6 +111,8 @@ describe('renderer/report-modal.ts', () => {
       const title =
         opened.dlg.querySelector<HTMLInputElement>('[data-gh-title]');
       expect(title?.value).toBe('Propuesto');
+      // The title comes first: it is what GitHub lists the issue by.
+      expect(document.activeElement).toBe(title);
       if (title) title.value = 'Corregido';
       opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
       expect(win.argsFor('reportIssue')).toEqual([
@@ -127,6 +131,9 @@ describe('renderer/report-modal.ts', () => {
       expect(
         opened.dlg.querySelector('[data-status]')?.textContent ?? '',
       ).toContain('El título está vacío');
+      expect(document.activeElement).toBe(
+        opened.dlg.querySelector('[data-gh-title]'),
+      );
     });
 
     it('copies it, and opens GitHub on it without gh', async () => {

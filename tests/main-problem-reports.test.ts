@@ -72,6 +72,17 @@ describe('src/main/problem-reports.ts', () => {
       });
     });
 
+    it('ends a cut or empty line cleanly', () => {
+      const { reports, notices, tick } = harness();
+      reports.errorRecorded(error(`${'x'.repeat(200)}`));
+      tick(ERROR_NOTICE_GAP_MS);
+      reports.errorRecorded(error('   ', 'renderer:tray'));
+      expect(notices.map((n) => n.body)).toEqual([
+        `${'x'.repeat(119)}… ¿Quieres reportarlo?`,
+        '¿Quieres reportarlo?',
+      ]);
+    });
+
     it('keeps secrets and home paths out of the notice', () => {
       const { reports, notices } = harness();
       reports.errorRecorded(
