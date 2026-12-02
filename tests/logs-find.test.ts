@@ -41,6 +41,7 @@ describe('renderer/logs/find.ts', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   function key(
@@ -180,6 +181,85 @@ describe('renderer/logs/find.ts', () => {
       find.closeFind();
       expect(drawnText()).toEqual(['ok', 'fallo']);
       expect(view.view.levelFilter.size).toBe(0);
+    });
+
+    describe('the line being read', () => {
+      /**
+       * A layout jsdom does not have: rows stacked in `#lines`, each taller
+       * while the bar is open, because `main` gives the tick lane its width
+       * and every line rewraps. `main` scrolls over them.
+       */
+      function fakeLayout(): void {
+        const rows = (): Element[] => Array.from(elements.linesEl.children);
+        const rowHeight = (): number =>
+          document.documentElement.dataset.findOpen === 'true' ? 30 : 20;
+        vi.spyOn(
+          HTMLElement.prototype,
+          'offsetHeight',
+          'get',
+        ).mockImplementation(function (this: HTMLElement) {
+          return this.parentElement === elements.linesEl ? rowHeight() : 0;
+        });
+        vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(
+          function (this: HTMLElement) {
+            return this.parentElement === elements.linesEl
+              ? rows().indexOf(this) * rowHeight()
+              : 0;
+          },
+        );
+        let scrollTop = 0;
+        Object.defineProperties(elements.mainEl, {
+          scrollTop: {
+            configurable: true,
+            get: () => scrollTop,
+            set: (value: number) => {
+              scrollTop = value;
+            },
+          },
+          scrollHeight: {
+            configurable: true,
+            get: () => rows().length * rowHeight(),
+          },
+          clientHeight: { configurable: true, get: () => 100 },
+        });
+      }
+
+      /** How far line `entryIndex` sits from the top of what `main` shows. */
+      function offsetOf(entryIndex: number): number {
+        const row = elements.linesEl.querySelector<HTMLElement>(
+          `.line[data-eidx="${entryIndex}"]`,
+        );
+        if (!row) throw new Error(`line ${entryIndex} is not drawn`);
+        return row.offsetTop - elements.mainEl.scrollTop;
+      }
+
+      it('stays where it was when the bar opens and closes, though every line rewraps', async () => {
+        const { dispatchLive } = await import('../renderer/logs/live.js');
+        pane.resetBuffer(
+          Array.from({ length: 40 }, (_, i) => entry(`línea ${i}`)),
+        );
+        fakeLayout();
+        dispatchLive({ type: 'leftTail' }); // scrolled back, reading
+        elements.mainEl.scrollTop = 205; // line 10, its top 5px cut off
+        expect(offsetOf(10)).toBe(-5);
+        find.openFind();
+        expect(offsetOf(10)).toBe(-5);
+        find.closeFind();
+        expect(offsetOf(10)).toBe(-5);
+      });
+
+      it('leaves the tail at the tail while following it', () => {
+        pane.resetBuffer(
+          Array.from({ length: 40 }, (_, i) => entry(`línea ${i}`)),
+        );
+        fakeLayout();
+        elements.mainEl.scrollTop = elements.mainEl.scrollHeight;
+        expect(view.view.live.following).toBe(true);
+        find.openFind();
+        expect(elements.mainEl.scrollTop).toBe(40 * 30);
+        find.closeFind();
+        expect(elements.mainEl.scrollTop).toBe(40 * 20);
+      });
     });
   });
 

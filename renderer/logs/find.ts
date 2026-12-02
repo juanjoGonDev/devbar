@@ -47,6 +47,12 @@ import {
 } from './elements.js';
 import { installFindHooks, rowHooks, view } from './view.js';
 import {
+  keepReadingPlace,
+  readingPlace,
+  topEntryInView,
+  type ReadingPlace,
+} from './reading-place.js';
+import {
   DEFAULT_FIND_OPTIONS,
   appendMatch,
   buildMatches,
@@ -177,21 +183,6 @@ function scheduleTicks(): void {
 
 // ─────────────────────────── Matching ───────────────────────────
 
-/** The first drawn line the reader can actually see, to start searching from. */
-function topEntryInView(): number {
-  const rows = linesEl.children;
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const row = rows[mid] as HTMLElement;
-    if (row.offsetTop + row.offsetHeight <= mainEl.scrollTop) lo = mid + 1;
-    else hi = mid;
-  }
-  const row = rows[lo] as HTMLElement | undefined;
-  return row ? Number(row.dataset.eidx) : (buffer.visible[0] ?? 0);
-}
-
 /** Count every match in `visible` again, keeping the cursor where it was. */
 function recount(): void {
   const previous = view.findCurrent;
@@ -302,10 +293,18 @@ function selectedLogText(): string {
   return text.includes('\n') ? '' : text;
 }
 
-function setOpen(next: boolean): void {
+/**
+ * Open or close the bar, and say where the reader was when that changes
+ * anything: while the bar is open `main` gives the tick lane its width, so
+ * every row rewraps. Hand the place to `keepReadingPlace` once the rows are
+ * drawn again.
+ */
+function setOpen(next: boolean): ReadingPlace | null {
+  const place = next === isOpen ? null : readingPlace();
   isOpen = next;
   findEl.hidden = !next;
   document.documentElement.dataset.findOpen = next ? 'true' : '';
+  return place;
 }
 
 /** Show the widget; `focus` puts the cursor in the box, its text selected. */
@@ -313,12 +312,13 @@ export function openFind(focus = true): void {
   const selected = focus ? selectedLogText() : '';
   if (selected) findInputEl.value = selected;
   const wasOpen = isOpen;
-  setOpen(true);
+  const place = setOpen(true);
   if (focus) {
     findInputEl.focus();
     findInputEl.select();
   }
   if (!wasOpen || selected) applyQuery();
+  keepReadingPlace(place);
 }
 
 /**
@@ -329,7 +329,7 @@ export function openFind(focus = true): void {
 export function closeFind(): void {
   if (!isOpen) return;
   const anchor = view.findCurrent?.entry;
-  setOpen(false);
+  const place = setOpen(false);
   compiled = NOTHING;
   paintError();
   view.findRe = null;
@@ -343,6 +343,7 @@ export function closeFind(): void {
   } else rowHooks.repaint();
   paintCounter();
   paintTicks();
+  keepReadingPlace(place);
   mainEl.focus({ preventScroll: true });
 }
 
@@ -360,8 +361,9 @@ export function filterBy(query: string): void {
   options = { ...options, onlyMatches: true };
   saveOptions();
   paintToggles();
-  setOpen(true);
+  const place = setOpen(true);
   applyQuery();
+  keepReadingPlace(place);
 }
 
 /** Empty the box, for an entry point that must not inherit a stale search. */
