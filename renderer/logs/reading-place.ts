@@ -4,7 +4,9 @@
  *
  * The find bar needs both. It starts searching from the line on screen, and
  * while it is open `main` gives the tick lane its width, so every drawn row
- * rewraps and the same `scrollTop` would show other lines.
+ * rewraps and the same `scrollTop` would show other lines. It puts the place
+ * back the moment it opens or closes, before it searches or filters: reading
+ * a row's `offsetTop` lays the rewrapped rows out first.
  */
 import { buffer } from './buffer.js';
 import { linesEl, mainEl } from './elements.js';
@@ -36,9 +38,9 @@ function drawnRow(entryIndex: number): HTMLElement | null {
 }
 
 /**
- * The line the reader is on, for `keepReadingPlace` once the rows are drawn
- * again. Nothing while following the tail, which the pane keeps at the tail
- * on its own.
+ * The line the reader is on, for `keepReadingPlace` once the rows have
+ * rewrapped. Nothing while following the tail, which the pane keeps at the
+ * tail on its own.
  */
 export function readingPlace(): ReadingPlace | null {
   if (view.live.following) return null;
@@ -47,10 +49,7 @@ export function readingPlace(): ReadingPlace | null {
   return row ? { entry, offset: row.offsetTop - mainEl.scrollTop } : null;
 }
 
-/**
- * Put the line the reader was on back where it was. A filter that redrew the
- * window without it has already chosen where to stand, and that stays.
- */
+/** Put the line the reader was on back where it was, rows rewrapped or not. */
 export function keepReadingPlace(place: ReadingPlace | null): void {
   const row = place && drawnRow(place.entry);
   if (place && row) mainEl.scrollTop = row.offsetTop - place.offset;

@@ -50,7 +50,6 @@ import {
   keepReadingPlace,
   readingPlace,
   topEntryInView,
-  type ReadingPlace,
 } from './reading-place.js';
 import {
   DEFAULT_FIND_OPTIONS,
@@ -294,17 +293,18 @@ function selectedLogText(): string {
 }
 
 /**
- * Open or close the bar, and say where the reader was when that changes
- * anything: while the bar is open `main` gives the tick lane its width, so
- * every row rewraps. Hand the place to `keepReadingPlace` once the rows are
- * drawn again.
+ * Open or close the bar, keeping the reader on the line they were on: while
+ * the bar is open `main` gives the tick lane its width, so every row rewraps.
+ * The place goes back right after the toggle, before anything else runs, so
+ * a search starts from the line actually on screen and a filter redrawn
+ * afterwards still decides where to stand.
  */
-function setOpen(next: boolean): ReadingPlace | null {
+function setOpen(next: boolean): void {
   const place = next === isOpen ? null : readingPlace();
   isOpen = next;
   findEl.hidden = !next;
   document.documentElement.dataset.findOpen = next ? 'true' : '';
-  return place;
+  keepReadingPlace(place);
 }
 
 /** Show the widget; `focus` puts the cursor in the box, its text selected. */
@@ -312,13 +312,12 @@ export function openFind(focus = true): void {
   const selected = focus ? selectedLogText() : '';
   if (selected) findInputEl.value = selected;
   const wasOpen = isOpen;
-  const place = setOpen(true);
+  setOpen(true);
   if (focus) {
     findInputEl.focus();
     findInputEl.select();
   }
   if (!wasOpen || selected) applyQuery();
-  keepReadingPlace(place);
 }
 
 /**
@@ -329,7 +328,7 @@ export function openFind(focus = true): void {
 export function closeFind(): void {
   if (!isOpen) return;
   const anchor = view.findCurrent?.entry;
-  const place = setOpen(false);
+  setOpen(false);
   compiled = NOTHING;
   paintError();
   view.findRe = null;
@@ -343,7 +342,6 @@ export function closeFind(): void {
   } else rowHooks.repaint();
   paintCounter();
   paintTicks();
-  keepReadingPlace(place);
   mainEl.focus({ preventScroll: true });
 }
 
@@ -361,9 +359,8 @@ export function filterBy(query: string): void {
   options = { ...options, onlyMatches: true };
   saveOptions();
   paintToggles();
-  const place = setOpen(true);
+  setOpen(true);
   applyQuery();
-  keepReadingPlace(place);
 }
 
 /** Empty the box, for an entry point that must not inherit a stale search. */

@@ -233,6 +233,23 @@ describe('renderer/logs/find.ts', () => {
         return row.offsetTop - elements.mainEl.scrollTop;
       }
 
+      /**
+       * `scrollIntoView` that centres the row in `main`, as a browser does:
+       * the stub only records the call, so a test of where a filter left the
+       * reader needs the scroll to happen.
+       */
+      function centreWhenRevealed(): void {
+        vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(
+          function (this: Element) {
+            const row = this.closest<HTMLElement>('.line');
+            if (!row) return;
+            const { mainEl } = elements;
+            mainEl.scrollTop =
+              row.offsetTop - (mainEl.clientHeight - row.offsetHeight) / 2;
+          },
+        );
+      }
+
       it('stays where it was when the bar opens and closes, though every line rewraps', async () => {
         const { dispatchLive } = await import('../renderer/logs/live.js');
         pane.resetBuffer(
@@ -246,6 +263,45 @@ describe('renderer/logs/find.ts', () => {
         expect(offsetOf(10)).toBe(-5);
         find.closeFind();
         expect(offsetOf(10)).toBe(-5);
+      });
+
+      it('searches a query already in the box from the line on screen, not from one the rewrap pushed above it', async () => {
+        const { dispatchLive } = await import('../renderer/logs/live.js');
+        pane.resetBuffer(
+          Array.from({ length: 40 }, (_, i) => entry(`línea ${i}`)),
+        );
+        fakeLayout();
+        dispatchLive({ type: 'leftTail' }); // scrolled back, reading
+        elements.mainEl.scrollTop = 205; // line 10, its top 5px cut off
+        elements.findInputEl.value = 'línea'; // left from the last search
+        find.openFind();
+        expect(view.view.findCurrent?.entry).toBe(10);
+        expect(offsetOf(10)).toBe(-5);
+      });
+
+      it('leaves the hit it was on in view when it closes with «Solo coincidencias» on', async () => {
+        const { dispatchLive } = await import('../renderer/logs/live.js');
+        pane.resetBuffer(
+          Array.from({ length: 100 }, (_, i) =>
+            entry(i % 10 === 0 ? `api ${i}` : `línea ${i}`),
+          ),
+        );
+        fakeLayout();
+        centreWhenRevealed();
+        dispatchLive({ type: 'press' }); // paused
+        find.openFind();
+        elements.findOnlyBtn.click();
+        search('api');
+        for (let i = 0; i < 3; i += 1) key(elements.findInputEl, 'Enter');
+        const anchor = view.view.findCurrent?.entry;
+        key(elements.findInputEl, 'Escape');
+        const row = elements.linesEl.querySelector<HTMLElement>(
+          `.line[data-eidx="${anchor}"]`,
+        );
+        if (!row) throw new Error(`line ${anchor} is not drawn`);
+        const { scrollTop, clientHeight } = elements.mainEl;
+        expect(row.offsetTop).toBeGreaterThanOrEqual(scrollTop);
+        expect(row.offsetTop).toBeLessThan(scrollTop + clientHeight);
       });
 
       it('leaves the tail at the tail while following it', () => {
