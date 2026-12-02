@@ -22,12 +22,18 @@ Todas las novedades relevantes de DevBar. El formato sigue
   aparece marcado como generado por IA y sin verificar. No se publica nada
   hasta que lo hagas tú. Como mucho, un reporte por asistente cada 5 minutos.
 - **Elementos temporales para la IA.** Un asistente puede crear grupos,
-  comandos, acciones, pre-scripts y workflows temporales: DevBar los borra al
-  terminar su sesión MCP (o al volver a abrirse, si se cerró antes), sin
-  pedirte otra aprobación y con la opción de deshacerlo. Un pre-script que
-  aún use un workflow permanente se conserva. Mientras existen, se ven con un
-  borde punteado en el menú de la bandeja y en Ajustes, y al pasar el ratón
-  dicen qué IA los creó.
+  comandos, acciones, pre-scripts y workflows temporales, y DevBar los borra
+  solo, sin pedirte otra aprobación y con la opción de deshacerlo. Por
+  defecto se borran al cerrar DevBar (o al volver a abrirlo, si se cerró de
+  golpe), pero la IA puede elegir otro momento: al terminar su sesión MCP,
+  después de ejecutarse (al acabar una acción o un workflow, o al pararse un
+  comando, ya sea en el acto o pasado un rato) o tras un plazo, que se
+  cumple aunque DevBar haya estado cerrado entre medias. Un pre-script que
+  aún use un workflow permanente se conserva. Mientras existen, se ven con
+  un borde punteado en el menú de la bandeja y en Ajustes, y al pasar el
+  ratón dicen qué IA los creó y cuándo se borrarán. La IA puede consultar
+  qué le borró DevBar, con su definición, para volver a crearlo si aún lo
+  necesita.
 - **Formulario para reportar fallos en GitHub.** Quien reporte un fallo
   directamente en GitHub rellena las mismas secciones que el reporte de
   DevBar y el que propone la IA.
