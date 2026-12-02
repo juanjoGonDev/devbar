@@ -30,6 +30,8 @@ import {
  */
 
 const MAX_SUMMARY = 200;
+/** The most removals of temporary items a client looks back on. */
+const MAX_REMOVALS = 500;
 
 export const PERMISSION_DENIED = (tool: string): string =>
   `Este asistente no tiene permiso para «${tool}» en DevBar (Ajustes › MCP).`;
@@ -159,6 +161,12 @@ export function createCalls(
       sleep: (ms) => deps.sleep(ms),
       changes: deps.changes,
       lastUndo: () => deps.audit.latestUndoable(client.id),
+      removedTemporaries: () =>
+        deps.audit.list({
+          clientId: client.id,
+          temporary: true,
+          limit: MAX_REMOVALS,
+        }),
       retireUndo: (entryId) => {
         deps.audit.update(entryId, { undoToken: undefined });
       },

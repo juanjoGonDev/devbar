@@ -41,7 +41,8 @@ export type UndoSlice =
   | { kind: 'workflow'; id: string }
   | { kind: 'all' };
 
-interface BackupRecord {
+/** What a backup holds: the whole configuration, and the slice it is for. */
+export interface BackupRecord {
   slice: UndoSlice;
   snapshot: ConfigSnapshot;
 }

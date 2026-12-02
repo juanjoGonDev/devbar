@@ -105,6 +105,15 @@ export interface McpAuditEntry {
   diff?: McpDiffLine[];
   /** Present while the change can still be undone (`undoMcpChange`). */
   undoToken?: string;
+  /** DevBar removed by itself what an assistant created as temporary. */
+  temporary?: {
+    kind: TemporaryMark['kind'];
+    /** Why it went: the lifetime it was created with. */
+    until: TemporaryLifetime;
+    /** The backup taken just before, which holds its definition. Unlike
+     *  `undoToken`, it stays once the removal is undone. */
+    backup: string;
+  };
 }
 
 /** A column of the «Actividad» table, as it sorts. */

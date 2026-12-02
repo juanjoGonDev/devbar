@@ -287,7 +287,16 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       target,
       result: error ? 'error' : 'ok',
       summary: error ?? `temporal: borrado por DevBar ${REMOVED[item.until]}`,
-      ...(error || undoToken === undefined ? {} : { undoToken }),
+      ...(error || undoToken === undefined
+        ? {}
+        : {
+            undoToken,
+            temporary: {
+              kind: slice.kind,
+              until: item.until,
+              backup: undoToken,
+            },
+          }),
     });
   };
 

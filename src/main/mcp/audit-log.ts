@@ -28,6 +28,8 @@ const MAX_LIMIT = 500;
 /** The newest entries, optionally of one client (main's own reads). */
 interface AuditListQuery {
   clientId?: string;
+  /** Only DevBar's removals of temporary items. */
+  temporary?: boolean;
   /** At most this many (1–500). */
   limit: number;
 }
@@ -151,6 +153,7 @@ export function createAuditLog(deps: AuditLogDeps): AuditLog {
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
       return [...entries.values()]
         .filter((entry) => !query.clientId || entry.clientId === query.clientId)
+        .filter((entry) => !query.temporary || entry.temporary !== undefined)
         .sort((a, b) => b.at - a.at)
         .slice(0, limit)
         .map((entry) => structuredClone(entry));

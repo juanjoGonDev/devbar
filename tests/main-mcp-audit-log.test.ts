@@ -99,6 +99,21 @@ describe('src/main/mcp/audit-log.ts', () => {
     expect(h.log.list({ limit: 10, clientId: 'c2' })).toHaveLength(1);
   });
 
+  it('keeps only the removals of temporary items when asked', () => {
+    const h = harness();
+    h.log.record(draft({ tool: 'delete_command' }));
+    h.log.record(
+      draft({
+        tool: 'delete_command',
+        temporary: { kind: 'command', until: 'after_run', backup: 'b1' },
+      }),
+    );
+
+    expect(
+      h.log.list({ limit: 10, temporary: true }).map((e) => e.temporary),
+    ).toEqual([{ kind: 'command', until: 'after_run', backup: 'b1' }]);
+  });
+
   it('settles an entry under the same id; the last line wins on reload', () => {
     const h = harness();
     const pending = h.log.record(

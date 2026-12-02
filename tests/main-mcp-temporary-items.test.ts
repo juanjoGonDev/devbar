@@ -142,6 +142,13 @@ describe('src/main/mcp/temporary-items.ts', () => {
       summary: 'temporal: borrado por DevBar al terminar la sesión',
       undoToken: expect.any(String) as unknown,
     });
+    const removal = h.audit.list({ limit: 1, temporary: true })[0];
+    // The backup outlives the undo token: it holds the definition.
+    expect(removal?.temporary).toEqual({
+      kind: 'command',
+      until: 'session_ends',
+      backup: removal?.undoToken,
+    });
     expect(JSON.parse(h.temporaryFile.content ?? '')).toEqual([]);
   });
 

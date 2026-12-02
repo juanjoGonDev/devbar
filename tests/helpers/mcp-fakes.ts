@@ -24,7 +24,10 @@ import { createClientStore } from '../../src/main/mcp/client-store.js';
 import { createConfirmDesk } from '../../src/main/mcp/confirm-desk.js';
 import { createConfigChanges } from '../../src/main/mcp/config-changes.js';
 import type { McpRuntime } from '../../src/main/mcp/runtime.js';
-import { createTemporaryItems } from '../../src/main/mcp/temporary-items.js';
+import {
+  createTemporaryItems,
+  type TemporaryItems,
+} from '../../src/main/mcp/temporary-items.js';
 import { fakeConfigPort, type FakeConfigPort } from './mcp-config-fakes.js';
 import { createSession, type Session } from '../../src/main/mcp/session.js';
 import type { ToolDef } from '../../src/main/mcp/tools/tool-kit.js';
@@ -204,7 +207,8 @@ export interface McpHarness {
   timers: { fn: () => void; ms: number }[];
   firstApprovals: Set<string>;
   port: FakeConfigPort;
-  /** What the temporary-items list last wrote, as JSON. */
+  /** The session's temporary items, and what their list last wrote. */
+  temporary: TemporaryItems;
   temporaryFile: { content: string | null };
   /** Bug reports the assistant proposed, and whether DevBar takes more. */
   proposals: AssistantDraft[];
@@ -264,6 +268,18 @@ export async function mcpHarness(
   const temporaryFile = { content: null as string | null };
   const proposals: AssistantDraft[] = [];
   const proposalsAccepted = { value: true };
+  const temporary = createTemporaryItems({
+    load: () => temporaryFile.content,
+    save: (content) => {
+      temporaryFile.content = content;
+    },
+    changes,
+    audit,
+    changed: () => undefined,
+    now: () => now,
+    setTimer,
+    clearTimer,
+  });
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   const session = createSession(serverSide, {
     clients,
@@ -271,18 +287,7 @@ export async function mcpHarness(
     desk,
     runtime,
     changes,
-    temporary: createTemporaryItems({
-      load: () => temporaryFile.content,
-      save: (content) => {
-        temporaryFile.content = content;
-      },
-      changes,
-      audit,
-      changed: () => undefined,
-      now: () => now,
-      setTimer,
-      clearTimer,
-    }),
+    temporary,
     proposeReport: (draft) => {
       proposals.push(draft);
       return proposalsAccepted.value;
@@ -313,6 +318,7 @@ export async function mcpHarness(
     timers,
     firstApprovals,
     port,
+    temporary,
     temporaryFile,
     proposals,
     proposalsAccepted,
