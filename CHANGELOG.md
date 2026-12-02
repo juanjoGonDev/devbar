@@ -16,7 +16,7 @@ Todas las novedades relevantes de DevBar. El formato sigue
 
 - **La barra de búsqueda ya no tapa el log.** Ocupa su propia fila bajo la
   barra de herramientas en lugar de flotar sobre las líneas. En una ventana
-  estrecha pasa a dos filas y conserva los filtros de nivel, «Solo
+  estrecha se reparte en varias filas y conserva los filtros de nivel, «Solo
   coincidencias» y las flechas. Las marcas de cada coincidencia tienen su
   propia franja a la derecha.
 
