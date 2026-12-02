@@ -38,6 +38,7 @@ function core() {
   return {
     home,
     changes: createConfigChanges(fakeConfigPort(fakeRuntime())),
+    proposeReport: () => true,
     clients: createClientStore({
       read: () => undefined,
       write: () => undefined,

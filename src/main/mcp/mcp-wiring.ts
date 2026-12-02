@@ -26,6 +26,7 @@ import {
 import { localEndpoint } from './local-endpoint.js';
 import { mcpRuntime, type McpRuntimeWiring } from './runtime.js';
 import { MCP_TOOLS } from './tools/catalog.js';
+import type { ProblemReports } from '../problem-reports.js';
 
 /**
  * The MCP server wired to the real collaborators: the config store, the disk,
@@ -184,6 +185,8 @@ interface McpAppWiring extends McpRuntimeWiring {
     ensureConfigWindow(options?: { goto?: string; urgent?: boolean }): void;
   };
   notifications: { showBannerNotification: McpWiring['showBanner'] };
+  /** A bug report an assistant proposes: a notice for the user. */
+  problemReports: Pick<ProblemReports, 'assistantProposed'>;
 }
 
 /** The MCP control surface, plus the tap its config tools write through. */
@@ -226,7 +229,15 @@ export function mcpFor(app: McpAppWiring): McpApp {
     },
     {
       endpointFor: (core) =>
-        localEndpoint({ ...core, changes }, runtime, app.host.appVersion()),
+        localEndpoint(
+          {
+            ...core,
+            changes,
+            proposeReport: app.problemReports.assistantProposed,
+          },
+          runtime,
+          app.host.appVersion(),
+        ),
       restore: (entry) =>
         entry.undoToken
           ? changes.restore(entry.undoToken)

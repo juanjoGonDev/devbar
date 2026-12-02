@@ -28,6 +28,7 @@ import { createTemporaryItems } from '../../src/main/mcp/temporary-items.js';
 import { fakeConfigPort, type FakeConfigPort } from './mcp-config-fakes.js';
 import { createSession, type Session } from '../../src/main/mcp/session.js';
 import type { ToolDef } from '../../src/main/mcp/tools/tool-kit.js';
+import type { AssistantDraft } from '../../src/main/problem-reports.js';
 import type {
   McpConfirmRequest,
   McpScopes,
@@ -204,6 +205,9 @@ export interface McpHarness {
   port: FakeConfigPort;
   /** What the temporary-items list last wrote, as JSON. */
   temporaryFile: { content: string | null };
+  /** Bug reports the assistant proposed, and whether DevBar takes more. */
+  proposals: AssistantDraft[];
+  proposalsAccepted: { value: boolean };
   /** Approves the connected client with these scopes. */
   approve(scopes?: Partial<McpScopes>): void;
   close(): Promise<void>;
@@ -257,6 +261,8 @@ export async function mcpHarness(
   const port = fakeConfigPort(runtime);
   const changes = createConfigChanges(port);
   const temporaryFile = { content: null as string | null };
+  const proposals: AssistantDraft[] = [];
+  const proposalsAccepted = { value: true };
   const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
   const session = createSession(serverSide, {
     clients,
@@ -272,6 +278,10 @@ export async function mcpHarness(
       changes,
       audit,
     }),
+    proposeReport: (draft) => {
+      proposals.push(draft);
+      return proposalsAccepted.value;
+    },
     tools,
     version: '0.12.0',
     firstApprovals,
@@ -299,6 +309,8 @@ export async function mcpHarness(
     firstApprovals,
     port,
     temporaryFile,
+    proposals,
+    proposalsAccepted,
     approve: (scopes) => {
       const id = clients.list()[0]?.id;
       if (!id) throw new Error('no client identified yet');

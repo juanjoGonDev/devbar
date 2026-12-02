@@ -13,6 +13,7 @@ import type { McpRuntime } from './runtime.js';
 import { createCalls, isAllowed, text } from './session-calls.js';
 import { registerResources } from './session-resources.js';
 import type { TemporaryItems } from './temporary-items.js';
+import type { AssistantDraft } from '../problem-reports.js';
 import type { ToolDef } from './tools/tool-kit.js';
 
 /**
@@ -35,6 +36,8 @@ export interface SessionDeps {
   changes: ConfigChanges;
   /** What this session creates as temporary, removed when it closes. */
   temporary: TemporaryItems;
+  /** A bug report an assistant proposes (src/main/problem-reports.ts). */
+  proposeReport(draft: AssistantDraft): boolean;
   tools: readonly ToolDef[];
   version: string;
   /** «Ask the first time» answers, shared by every session of the app. */
@@ -50,7 +53,7 @@ export interface Session {
 }
 
 const PENDING_TOOL = 'devbar_access';
-const INSTRUCTIONS = `DevBar is a menu-bar launcher for local development services. A group is a project folder with commands (long-running services such as dev servers), actions (one-off tasks such as a build) and pre-scripts (steps that workflows run). Wherever a tool asks for a group, command, action, pre-script or workflow, its id or its name is accepted. The user grants this client its permissions in DevBar › Settings › MCP; some calls wait until the user confirms them in DevBar, and are rejected when nobody answers within 60 seconds. Configuration changes show the user a diff to approve, unless the user allowed this client to skip it, and can always be undone (undo_last_change). For throwaway or experimental items pass \`temporary: true\` to the create_* tools: DevBar removes them when this session ends, so never leave non-temporary scratch items behind and never delete temporary ones yourself.`;
+const INSTRUCTIONS = `DevBar is a menu-bar launcher for local development services. A group is a project folder with commands (long-running services such as dev servers), actions (one-off tasks such as a build) and pre-scripts (steps that workflows run). Wherever a tool asks for a group, command, action, pre-script or workflow, its id or its name is accepted. The user grants this client its permissions in DevBar › Settings › MCP; some calls wait until the user confirms them in DevBar, and are rejected when nobody answers within 60 seconds. Configuration changes show the user a diff to approve, unless the user allowed this client to skip it, and can always be undone (undo_last_change). For throwaway or experimental items pass \`temporary: true\` to the create_* tools: DevBar removes them when this session ends, so never leave non-temporary scratch items behind and never delete temporary ones yourself. Whenever you detect a bug in DevBar itself (a tool failing in a way your input does not explain, wrong or inconsistent results, DevBar crashing or misbehaving), call report_devbar_problem with a short title, what happened and how to reproduce it: DevBar shows the user a draft to review, edit and publish on GitHub, and publishes nothing by itself. Do not use it for problems in the user's own projects or services, and never include secrets or personal data.`;
 
 function pendingText(client: McpClient | null): string {
   if (client?.status === 'revoked')

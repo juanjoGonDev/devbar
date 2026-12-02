@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ConfigChanges } from './config-changes.js';
 import type { McpEndpoint } from './mcp-control.js';
 import type { McpCore } from './mcp-wiring.js';
+import type { AssistantDraft } from '../problem-reports.js';
 import type { McpRuntime } from './runtime.js';
 import { createSession, type Session } from './session.js';
 import { createSocketEndpoint } from './socket-endpoint.js';
@@ -29,7 +30,10 @@ const timers = {
 
 /** The real local endpoint: the socket (or pipe) and a session per assistant. */
 export function localEndpoint(
-  core: McpCore & { changes: ConfigChanges },
+  core: McpCore & {
+    changes: ConfigChanges;
+    proposeReport(draft: AssistantDraft): boolean;
+  },
   runtime: McpRuntime,
   version: string,
 ): McpEndpoint {

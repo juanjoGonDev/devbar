@@ -19,6 +19,7 @@ import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
 import type { TemporarySlice } from '../temporary-items.js';
+import type { AssistantDraft } from '../../problem-reports.js';
 
 /**
  * What every MCP tool of DevBar is made of: its scope (the permission that
@@ -91,6 +92,9 @@ export interface ToolContext {
   retireUndo(entryId: string): void;
   /** Created as temporary: removed when this session ends. */
   markTemporary(slice: TemporarySlice): void;
+  /** Shows the user this client's bug report to review; false when it
+   *  sent one too recently. */
+  proposeReport(draft: Omit<AssistantDraft, 'client'>): boolean;
 }
 
 export interface ToolDef<S extends Shape = Shape> {

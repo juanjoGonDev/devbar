@@ -162,6 +162,9 @@ export function createCalls(
       retireUndo: (entryId) => {
         deps.audit.update(entryId, { undoToken: undefined });
       },
+      // The name the user approved it under, never one the draft claims.
+      proposeReport: (draft) =>
+        deps.proposeReport({ ...draft, client: client.name }),
       markTemporary: (slice) => {
         deps.temporary.add({
           slice,
