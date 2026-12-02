@@ -159,6 +159,35 @@ previewBody` when the answer arrives).
 - **Suggested fix:** keep the notified keys in their own bounded set (for
   example the last few hundred), apart from the reports' text.
 
+### Edits typed before the preview loads are replaced
+
+- **What:** if the user opens «Editar» and types before `reportPreview`
+  answers, the answer fills the title and the text over those edits.
+- **Where:** `renderer/report-modal.ts` (`loadPreview`).
+- **Why left:** the preview answers in milliseconds, before anyone types.
+- **Suggested fix:** keep the fields disabled until the preview answers, or
+  keep a field the user changed meanwhile.
+
+### Copying a cleared editor copies the original report
+
+- **What:** with the text cleared, «Copiar markdown» sends an empty body,
+  main falls back to its own report, copies it, and the notice counts as sent.
+- **Where:** `src/main/ipc/report-ipc.ts` (`app:copyReport`),
+  `renderer/report-modal.ts` (copy handler).
+- **Why left:** it needs the user to empty the editor and copy it anyway.
+- **Suggested fix:** refuse an empty body that the dialog sent, as publishing
+  does, and keep the fallback only for a body that was never sent.
+
+### The Markdown preview differs from GitHub in two corners
+
+- **What:** `_text_` inside inline code is shown as emphasis, and an HTML
+  comment inside fenced code is dropped. GitHub shows both literally.
+- **Where:** `renderer/md-mini.ts` (`inline`, `stripComments`).
+- **Why left:** it only changes how the preview looks. What is published is
+  the Markdown itself.
+- **Suggested fix:** stash code spans before applying emphasis, and strip
+  comments only outside fences.
+
 ### The tray strip hides which error it would dismiss
 
 - **What:** the strip says «DevBar ha detectado un error» for every error, and
