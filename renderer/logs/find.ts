@@ -435,9 +435,10 @@ const SHORTCUTS: ReadonlyArray<{
   },
 ];
 
-// Each tooltip names the chord this platform actually uses.
+// Each tooltip names the chord this platform actually uses, in words like
+// the toolbar's «Buscar (Cmd+F)»: the renderer types no symbol glyphs.
 for (const { button, letter, name } of SHORTCUTS) {
-  button.title = `${name} (${MAC ? '⌥⌘' : 'Alt+'}${letter})`;
+  button.title = `${name} (${MAC ? 'Opción+Cmd+' : 'Alt+'}${letter})`;
   button.setAttribute(
     'aria-keyshortcuts',
     `${MAC ? 'Alt+Meta' : 'Alt'}+${letter}`,

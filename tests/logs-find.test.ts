@@ -538,15 +538,15 @@ describe('renderer/logs/find.ts', () => {
         expect(toggles().map(pressed)).toEqual([false, false, false]);
       });
 
-      it('names ⌥⌘C, ⌥⌘W and ⌥⌘R in the tooltips and to assistive tech', () => {
+      it('names Opción+Cmd+C, W and R in the tooltips, in words and to assistive tech', () => {
         const named = toggles().map((button) => [
           button.getAttribute('title'),
           button.getAttribute('aria-keyshortcuts'),
         ]);
         expect(named).toEqual([
-          ['Distinguir mayúsculas (⌥⌘C)', 'Alt+Meta+C'],
-          ['Palabra completa (⌥⌘W)', 'Alt+Meta+W'],
-          ['Expresión regular (⌥⌘R)', 'Alt+Meta+R'],
+          ['Distinguir mayúsculas (Opción+Cmd+C)', 'Alt+Meta+C'],
+          ['Palabra completa (Opción+Cmd+W)', 'Alt+Meta+W'],
+          ['Expresión regular (Opción+Cmd+R)', 'Alt+Meta+R'],
         ]);
       });
     });
