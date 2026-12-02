@@ -45,6 +45,9 @@ body {
   --badge-info-bg: rgba(0, 122, 255, 0.12);
   --badge-warn-fg: #c93400;
   --badge-warn-bg: rgba(255, 149, 0, 0.16);
+  /* The tray strip of reports waiting to be sent: a yellow wash that
+     stands out from the update strip above it. */
+  --report-wash: rgba(255, 214, 10, 0.2);
   /* Bezeled button surfaces (macOS-style depth) */
   --btn-bg: linear-gradient(180deg, #ffffff, #f2f2f4);
   --btn-bg-primary: linear-gradient(180deg, #3d93ff, #0a7bff);
@@ -73,6 +76,7 @@ body {
   --badge-info-bg: rgba(10, 132, 255, 0.2);
   --badge-warn-fg: #ffa94d;
   --badge-warn-bg: rgba(255, 159, 10, 0.2);
+  --report-wash: rgba(255, 214, 10, 0.13);
   --btn-bg: linear-gradient(180deg, #4b4b4e, #3a3a3d);
   --btn-shadow:
     0 1px 1.5px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -5161,6 +5165,13 @@ dialog form {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Reports waiting to be sent (renderer/tray/report-strip.ts). */
+#report-strip {
+  background: var(--report-wash);
+}
+#report-strip .strip-title {
+  font-weight: 600;
 }
 .tray-strip .strip-spacer {
   flex: 1 1 auto;
