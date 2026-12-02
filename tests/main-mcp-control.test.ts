@@ -180,11 +180,37 @@ describe('src/main/mcp/mcp-control.ts', () => {
     const first = h.control.setEnabled(true);
     const second = h.control.setEnabled(true);
     const off = h.control.setEnabled(false);
+    // The queued start runs on a later tick: let it begin before it ends.
+    for (let tick = 0; tick < 10 && !calls.includes('start'); tick++)
+      await Promise.resolve();
     finish();
     await Promise.all([first, second, off]);
 
     // One server, and the stop closes it instead of leaving it behind.
     expect(calls).toEqual(['start', 'stop:true']);
+  });
+
+  it('ends listening when switched off then on without waiting', async () => {
+    const h = harness();
+    await h.control.setEnabled(true);
+
+    const off = h.control.setEnabled(false);
+    const on = h.control.setEnabled(true);
+    await Promise.all([off, on]);
+
+    // Each switch takes its turn: the setting and the endpoint agree.
+    expect(h.calls).toEqual([
+      'save:true',
+      'start',
+      'save:false',
+      'save:true',
+      'stop',
+      'start',
+    ]);
+    expect(h.control.state()).toMatchObject({
+      settings: { enabled: true },
+      listening: true,
+    });
   });
 
   it('reports why the endpoint could not start, in Spanish', async () => {

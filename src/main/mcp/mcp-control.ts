@@ -104,33 +104,35 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   };
   deps.clients.onChange(() => push());
 
-  const open = async (): Promise<void> => {
-    try {
-      await deps.endpoint.start();
-      error = null;
-    } catch (failure) {
-      error = `No se pudo abrir el servidor MCP: ${errorMessage(failure)}`;
-    }
+  /**
+   * Switch-ons and switch-offs run one after another, in the order asked:
+   * each sees the endpoint the previous one left. Two starts at once would
+   * open two servers, and a stop racing a start would leave one running.
+   */
+  let lifecycle: Promise<void> = Promise.resolve();
+  const queued = (step: () => Promise<void>): Promise<void> => {
+    const run = lifecycle.then(step);
+    lifecycle = run.catch(() => undefined);
+    return run;
   };
-  /** The start on its way: overlapping switch-ons share it (a second one
-   *  would open a second server the first never closes). */
-  let starting: Promise<void> | null = null;
-  const start = (): Promise<void> => {
-    // Already serving: starting again would sweep the temporary items the
-    // open sessions still use, as if they were a crash's leftovers.
-    if (deps.endpoint.listening()) return Promise.resolve();
-    starting ??= open().finally(() => {
-      starting = null;
+  const start = (): Promise<void> =>
+    queued(async () => {
+      // Already serving: starting again would sweep the temporary items
+      // the open sessions still use, as if they were a crash's leftovers.
+      if (deps.endpoint.listening()) return;
+      try {
+        await deps.endpoint.start();
+        error = null;
+      } catch (failure) {
+        error = `No se pudo abrir el servidor MCP: ${errorMessage(failure)}`;
+      }
     });
-    return starting;
-  };
-  const stop = async (): Promise<void> => {
-    deps.desk.cancelAll();
-    // A start still on its way would open the server after this stop.
-    await starting;
-    await deps.endpoint.stop();
-    error = null;
-  };
+  const stop = (): Promise<void> =>
+    queued(async () => {
+      deps.desk.cancelAll();
+      await deps.endpoint.stop();
+      error = null;
+    });
   const mutation = (result: ClientStoreResult): McpMutationResult =>
     result.ok ? { ok: true, state: state() } : result;
 
