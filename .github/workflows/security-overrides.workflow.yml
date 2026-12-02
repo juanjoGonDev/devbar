@@ -48,15 +48,16 @@ jobs:
           # ponytail: one proposal at a time; advisories that appear while it
           # is open are added when it is regenerated, merged or closed.
           # A fork can open a pull request from a branch with the same name,
-          # so only this repository's own branch counts.
+          # so only this repository's own branch into main counts. The body
+          # records the commit this workflow pushed last.
           # A plain assignment, so a failed lookup stops the run instead of
           # reading as "no proposal" and overwriting the open one's branch.
           proposal=$(gh pr list \
-            --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --state open \
-            --json number,mergeable,commits,headRefOid,url,isCrossRepository \
+            --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --base "$BASE_BRANCH" --state open \
+            --json number,mergeable,headRefOid,body,url,isCrossRepository \
             --jq '[.[] | select(.isCrossRepository | not)][0] // empty
-              | "\(.number) \(.mergeable) \(.commits | length) \(.headRefOid) \(.url)"')
-          read -r number mergeable commits head url <<<"$proposal"
+              | "\(.number) \(.mergeable) \(.headRefOid) \((.body // "" | capture("<!-- security-overrides: (?<sha>[0-9a-f]{40}) -->") | .sha) // "none") \(.url)"')
+          read -r number mergeable head pushed url <<<"$proposal"
 
           # GitHub computes mergeability lazily after main moves.
           if [[ "$mergeable" == UNKNOWN ]]; then
@@ -67,13 +68,15 @@ jobs:
           regenerate=false
           if [[ -z "$number" ]]; then
             echo "No open proposal."
-          elif [[ "$mergeable" == CONFLICTING && "$commits" == 1 ]]; then
-            # Only this workflow's own commit: it is rebuilt on top of main,
-            # the way Dependabot recreates its own pull requests.
+          elif [[ "$mergeable" == CONFLICTING && "$head" == "$pushed" ]]; then
+            # Still exactly what this workflow pushed: it is rebuilt on top
+            # of main, the way Dependabot recreates its own pull requests.
+            # A new commit or an amend changes the head, so human work is
+            # never replaced; the token's commits share the owner's name.
             regenerate=true
             echo "::notice title=Regenerating proposal::$url conflicts with ${BASE_BRANCH}."
           elif [[ "$mergeable" == CONFLICTING ]]; then
-            echo "::warning title=Proposal conflicts with ${BASE_BRANCH}::$url has commits of its own, so it is left as is. Rebase it, or close it so the next run proposes it again."
+            echo "::warning title=Proposal conflicts with ${BASE_BRANCH}::$url has changes of its own, so it is left as is. Rebase it, or close it so the next run proposes it again."
           else
             echo "::notice title=Proposal already open::$url"
           fi
@@ -139,7 +142,9 @@ jobs:
           # A lockfile-only change stays inside the declared ranges, which
           # Dependabot's own security updates already cover.
           if git diff --quiet -- pnpm-workspace.yaml; then
-            if [[ -n "$PROPOSAL" ]]; then
+            # Unless someone pushed to it while this run was fixing.
+            if [[ -n "$PROPOSAL" ]] && [[ "$(gh pr view "$PROPOSAL" --repo "$GITHUB_REPOSITORY" \
+              --json headRefOid --jq .headRefOid)" == "$PROPOSAL_HEAD" ]]; then
               gh pr close "$PROPOSAL" --repo "$GITHUB_REPOSITORY" \
                 --comment "${BASE_BRANCH} no longer needs these overrides."
             fi
@@ -153,9 +158,12 @@ jobs:
 
           # Dependabot's security pull request for the same package changes
           # the same lockfile lines; whichever merged second would conflict.
-          # Its fix lands first and the next run builds on top of it.
+          # Its fix lands first and the next run builds on top of it. Only
+          # one queued to merge on its own counts: an update held back for
+          # review would hold this proposal back with it.
           dependabot=$(gh pr list --repo "$GITHUB_REPOSITORY" --author app/dependabot \
-            --state open --limit 100 --json url,title --jq '.[] | "\(.url) \(.title)"')
+            --state open --limit 100 --json url,title,autoMergeRequest \
+            --jq '.[] | select(.autoMergeRequest != null) | "\(.url) \(.title)"')
           for package in "${packages[@]}"; do
             if waiting=$(grep -F " bump ${package} from " <<<"$dependabot"); then
               echo "::notice title=Waiting for Dependabot::${waiting%% *} updates ${package}; proposed after it merges."
@@ -194,7 +202,9 @@ jobs:
           $(git diff HEAD~1 -- pnpm-workspace.yaml)
           \`\`\`
 
-          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; once it has commits of its own, the workflow no longer regenerates it. Closing it is not enough to decline an advisory, since the next run proposes it again: add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
+          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; once its head is not the commit below (a new commit or an amend), the workflow no longer regenerates it. Closing it is not enough to decline an advisory, since the next run proposes it again: add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
+
+          <!-- security-overrides: $(git rev-parse HEAD) -->
           EOF
           )
 
