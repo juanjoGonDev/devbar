@@ -442,6 +442,29 @@ found these besides the severe ones fixed with it.
 - **Suggested fix:** pass the query to the audit lookup, or page until the
   limit is reached.
 
+### Opening another report clears an edited draft
+
+- **What:** while the report dialog holds edited text, opening another report
+  from the tray strip or a notice resets both fields without asking.
+- **Where:** `renderer/report-modal.ts` (`loadPreview`, reached from
+  `openReportModal`).
+- **Why left:** it needs a second report opened while the first one is being
+  edited; only the user's edits are lost, the report itself is still pending.
+- **Suggested fix:** when `edited(dlg)`, ask before replacing the report, and
+  open the new one directly when nothing was edited.
+
+### A report click right after a dismissal is ignored
+
+- **What:** the strip's double-click guard is shared by both buttons, so a
+  click on «Reportar…» within 400 ms of dismissing the previous report is
+  ignored.
+- **Where:** `renderer/tray/report-strip.ts` (`guarded`).
+- **Why left:** that guard is what keeps the second half of a double click
+  from landing on the report the first click uncovered; a deliberate click
+  that fast is rare and a second try works.
+- **Suggested fix:** remember which action the last click was, and only
+  swallow a repeat of the same one.
+
 ### Wording
 
 - **What:**
