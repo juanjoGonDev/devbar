@@ -15,15 +15,18 @@ import {
  * Main keeps the list (src/main/problem-reports.ts) and pushes every change.
  */
 
-/** A click this soon after the strip moved on to another report is the
- *  second half of a double click aimed at the one before: ignored. */
+/** A click this soon after the strip's last one is the second half of a
+ *  double click, which would land on the report the first one uncovered:
+ *  ignored. A first click always counts. */
 const CLICK_GUARD_MS = 400;
-let shownId: string | undefined;
-let shownAt = 0;
+let lastClick = Number.NEGATIVE_INFINITY;
 const guarded =
   (action: () => void): (() => void) =>
   () => {
-    if (Date.now() - shownAt >= CLICK_GUARD_MS) action();
+    const now = Date.now();
+    const second = now >= lastClick && now - lastClick < CLICK_GUARD_MS;
+    lastClick = now;
+    if (!second) action();
   };
 
 const label = (report: PendingReport): string =>
@@ -36,10 +39,6 @@ function show(pending: readonly PendingReport[]): void {
   if (!el) return;
   const newest = pending[0];
   const behind = pending.length - 1;
-  if (newest?.id !== shownId) {
-    shownId = newest?.id;
-    shownAt = Date.now();
-  }
   paintStrip(
     el,
     newest

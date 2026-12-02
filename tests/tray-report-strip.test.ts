@@ -83,9 +83,18 @@ describe('renderer/tray/report-strip.ts', () => {
     now.mockReturnValue(5_000);
     // «Revisar…» for an assistant's report, as its notice says.
     button('Revisar…').click();
+    now.mockReturnValue(6_000);
     button('Descartar el reporte').click();
     expect(win.argsFor('openReport')).toEqual([['a1']]);
     expect(win.argsFor('dismissReport')).toEqual([['a1']]);
+  });
+
+  it('takes the first click on a report that has just appeared', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const win = await openTray();
+    await win.settle('pendingReports', [error]);
+    button('Reportar…').click();
+    expect(win.argsFor('openReport')).toEqual([['e1']]);
   });
 
   it('ignores the second click of a double click, on the report it uncovers', async () => {
