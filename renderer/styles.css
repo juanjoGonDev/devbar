@@ -48,6 +48,8 @@ body {
   /* The tray strip of reports waiting to be sent: a yellow wash that
      stands out from the update strip above it. */
   --report-wash: rgba(255, 214, 10, 0.2);
+  /* What an assistant created as temporary (renderer/temporary-marks.ts). */
+  --temporary-outline: rgba(0, 122, 255, 0.75);
   /* GitHub's «Open» state, in the issue preview of «Reportar fallo». */
   --issue-open: #1f883d;
   /* Bezeled button surfaces (macOS-style depth) */
@@ -79,6 +81,7 @@ body {
   --badge-warn-fg: #ffa94d;
   --badge-warn-bg: rgba(255, 159, 10, 0.2);
   --report-wash: rgba(255, 214, 10, 0.13);
+  --temporary-outline: rgba(10, 132, 255, 0.85);
   --issue-open: #238636;
   --btn-bg: linear-gradient(180deg, #4b4b4e, #3a3a3d);
   --btn-shadow:
@@ -5276,6 +5279,12 @@ dialog form {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Created by an assistant as temporary (MCP): DevBar removes it when that
+   assistant's session ends. Its tooltip and description say so. */
+.is-temporary {
+  outline: 1.5px dotted var(--temporary-outline);
+  outline-offset: -1.5px;
 }
 /* Reports waiting to be sent (renderer/tray/report-strip.ts). */
 #report-strip {

@@ -1,0 +1,95 @@
+import { latestWins } from './latest-wins.js';
+import type { TemporaryMark } from '../src/ipc-contract/mcp-api.js';
+
+/**
+ * What assistants created as temporary (MCP) is marked wherever it is drawn:
+ * a dotted outline, a description for screen readers and, unless the
+ * element has its own, a tooltip. Rows are rebuilt all the time (the tray's
+ * several times a second), so the marks are painted again after every
+ * change under the watched root.
+ */
+
+const MARKED = 'is-temporary';
+
+const quoted = (value: string): string => value.replace(/["\\]/g, '\\$&');
+
+/** Where a mark's item is drawn: the tray and the config window. */
+function selectorsFor(mark: TemporaryMark): string {
+  const id = quoted(mark.id);
+  const group = quoted(mark.groupId ?? '');
+  if (mark.kind === 'group')
+    return `.group-wrapper[data-group-id="${group}"], .nav-card[data-id="${group}"]`;
+  if (mark.kind === 'workflow')
+    return `.tray-wf-row[data-workflow-id="${id}"], .wf-row[data-id="${id}"]`;
+  return `.group-wrapper[data-group-id="${group}"] [data-kind="${mark.kind}"][data-id="${id}"], .sub-item-list[data-kind="${mark.kind}"][data-group-id="${group}"] [data-id="${id}"]`;
+}
+
+const description = (mark: TemporaryMark): string =>
+  `Temporal: lo creó «${mark.client}» y se borrará al terminar su sesión`;
+
+function unmark(el: HTMLElement): void {
+  el.classList.remove(MARKED);
+  el.removeAttribute('aria-description');
+  if (el.dataset.temporaryTip === undefined) return;
+  delete el.dataset.temporaryTip;
+  delete el.dataset.tip;
+}
+
+function mark(el: HTMLElement, text: string): void {
+  el.classList.add(MARKED);
+  el.setAttribute('aria-description', text);
+  // An own tooltip wins: only one this module set is replaced.
+  const ownTip =
+    el.hasAttribute('title') ||
+    (el.dataset.tip !== undefined && el.dataset.temporaryTip === undefined);
+  if (ownTip) return;
+  el.dataset.tip = text;
+  el.dataset.temporaryTip = '';
+}
+
+export function paintTemporary(
+  root: ParentNode,
+  marks: readonly TemporaryMark[],
+): void {
+  const wanted = new Map<HTMLElement, string>();
+  for (const item of marks)
+    for (const el of root.querySelectorAll<HTMLElement>(selectorsFor(item)))
+      wanted.set(el, description(item));
+  for (const el of root.querySelectorAll<HTMLElement>(`.${MARKED}`))
+    if (!wanted.has(el)) unmark(el);
+  for (const [el, text] of wanted) mark(el, text);
+}
+
+/** Keeps `root` marked: at start, on every push, after every redraw. */
+export function watchTemporary(root: HTMLElement = document.body): void {
+  let marks: TemporaryMark[] = [];
+  let queued = false;
+  const repaint = (): void => {
+    if (queued) return;
+    queued = true;
+    queueMicrotask(() => {
+      queued = false;
+      paintTemporary(root, marks);
+    });
+  };
+  // Only nodes coming and going: the marks' own attributes never wake it.
+  new MutationObserver(repaint).observe(root, {
+    childList: true,
+    subtree: true,
+  });
+  const pushed = latestWins();
+  const initial = pushed.claim();
+  window.api
+    .getMcpTemporary()
+    .then((current) => {
+      if (!initial()) return;
+      marks = current;
+      repaint();
+    })
+    .catch(() => {});
+  window.api.onMcpTemporary((current) => {
+    pushed.invalidate();
+    marks = current;
+    repaint();
+  });
+}

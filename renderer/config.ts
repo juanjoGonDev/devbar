@@ -3,6 +3,7 @@ import { byId } from './dom.js';
 import { openChangelog } from './changelog.js';
 import { createWorkflowsSection } from './workflows/section.js';
 import { installTooltips } from './tooltip.js';
+import { watchTemporary } from './temporary-marks.js';
 import { initTheme } from './theme.js';
 import { hydrateIcons } from './icon.js';
 import { createToast, errorMessage } from './config/toast.js';
@@ -433,3 +434,4 @@ if (window.api && window.api.getAppVersion) {
 }
 
 installTooltips();
+watchTemporary();

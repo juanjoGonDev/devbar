@@ -25,7 +25,9 @@ Todas las novedades relevantes de DevBar. El formato sigue
   comandos, acciones, pre-scripts y workflows temporales: DevBar los borra al
   terminar su sesión MCP (o al volver a abrirse, si se cerró antes), sin
   pedirte otra aprobación y con la opción de deshacerlo. Un pre-script que
-  aún use un workflow permanente se conserva.
+  aún use un workflow permanente se conserva. Mientras existen, se ven con un
+  borde punteado en el menú de la bandeja y en Ajustes, y al pasar el ratón
+  dicen qué IA los creó.
 - **Formulario para reportar fallos en GitHub.** Quien reporte un fallo
   directamente en GitHub rellena las mismas secciones que el reporte de
   DevBar y el que propone la IA.
