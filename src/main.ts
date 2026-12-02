@@ -37,7 +37,7 @@ import { createElectronHost, settleDisplay } from './main/electron-host.js';
 import { setupMenubar, wireProcessEvents } from './main/lifecycle.js';
 import { createLogWindows } from './main/log-windows.js';
 import { createNotifications } from './main/notification-banner.js';
-import { problemReportsFor } from './main/problem-reports-wiring.js';
+import { noticesFor } from './main/problem-reports-wiring.js';
 import {
   anyAppWindowOpen,
   applyDockVisibility,
@@ -292,7 +292,7 @@ const wiring = {
   repaintWindows,
   registry,
   syncRepoWatchers,
-  problemReports: problemReportsFor(notifications, registry),
+  problemReports: noticesFor(notifications, registry, () => shutdown.phase()),
   ...settingsPushes(registry),
 };
 
