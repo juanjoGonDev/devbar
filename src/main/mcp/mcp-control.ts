@@ -105,6 +105,9 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   deps.clients.onChange(() => push());
 
   const start = async (): Promise<void> => {
+    // Already serving: starting again would sweep the temporary items the
+    // open sessions still use, as if they were a crash's leftovers.
+    if (deps.endpoint.listening()) return;
     try {
       await deps.endpoint.start();
       error = null;

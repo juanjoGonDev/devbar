@@ -142,6 +142,16 @@ describe('src/main/mcp/mcp-control.ts', () => {
     expect(h.pushes.at(-1)).toEqual(state);
   });
 
+  it('leaves a running endpoint alone when switched on again', async () => {
+    const h = harness();
+    await h.control.setEnabled(true);
+
+    await h.control.setEnabled(true);
+
+    // A second start would sweep the temporary items of the open sessions.
+    expect(h.calls).toEqual(['save:true', 'start', 'save:true']);
+  });
+
   it('reports why the endpoint could not start, in Spanish', async () => {
     const h = harness({}, new Error('EADDRINUSE'));
 
