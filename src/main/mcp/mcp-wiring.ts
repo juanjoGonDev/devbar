@@ -252,15 +252,16 @@ export function mcpFor(app: McpAppWiring): McpApp {
   return Object.assign(parts.control, { tapIpc: tap.tap });
 }
 
-/** «Control remoto»'s close, with the MCP endpoint closing alongside. */
+/** «Control remoto»'s close, with the MCP endpoint closing alongside: done
+ *  once what assistants made temporary until DevBar closes is gone. */
 export function withMcpShutdown(
   remote: { close(): void },
   control: Pick<McpControl, 'shutdown'>,
-): { close(): void } {
+): { close(): Promise<void> } {
   return {
     close: () => {
       remote.close();
-      void control.shutdown();
+      return control.shutdown();
     },
   };
 }

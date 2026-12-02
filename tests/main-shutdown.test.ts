@@ -1,83 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import {
-  createShutdownController,
-  routeExits,
-  withDeadline,
-  type ShutdownDeps,
-} from '../src/main/shutdown.js';
-import type { ResumeExitReason, ResumeExtras } from '../src/session-resume.js';
-
-interface Flush {
-  exit: ResumeExitReason;
-  ids: readonly string[] | undefined;
-  extras?: ResumeExtras | undefined;
-}
-
-function harness(overrides: Partial<ShutdownDeps> = {}) {
-  const flushes: Flush[] = [];
-  const calls: string[] = [];
-  let stopAllResult = { ok: true, failed: [] as string[] };
-  let stopAllDelay: Promise<void> | null = null;
-  const deps: ShutdownDeps = {
-    isPrimary: true,
-    smokeMode: false,
-    repoWatcher: { closeAll: () => calls.push('closeAll') },
-    remoteServer: { close: () => calls.push('remoteClose') },
-    workflowRunner: {
-      shutdown: () => calls.push('wfShutdown'),
-      anyRunning: () => false,
-      cancelAll: () => calls.push('cancel'),
-    },
-    processManager: {
-      shutdown: () => calls.push('pmShutdown'),
-      endsWithDevBar: () => false,
-      runningIds: () => [],
-      stopAll: async () => {
-        if (stopAllDelay) await stopAllDelay;
-        return stopAllResult;
-      },
-      forceKillAll: () => calls.push('forceKillAll'),
-    },
-    sessionResume: () => ({
-      flush: (exit, ids, extras) => {
-        flushes.push({ exit, ids, ...(extras ? { extras } : {}) });
-        return true;
-      },
-      snapshot: (exit, ids, extras) => {
-        calls.push('snapshot');
-        flushes.push({ exit, ids, ...(extras ? { extras } : {}) });
-        return true;
-      },
-    }),
-    runningSet: () => ({
-      services: ['cmd:g1:web', 'cmd:g1:api'],
-      actions: [],
-      workflows: [],
-    }),
-    releaseConfigCloseGuard: () => calls.push('releaseGuard'),
-    stopUpdates: () => calls.push('stopUpdates'),
-    abortReport: () => calls.push('abortReport'),
-    stopSchedules: () => calls.push('stopSchedules'),
-    appQuit: () => calls.push('quit'),
-    processExit: (code) => calls.push(`exit:${code}`),
-    setTimer: (fn) => {
-      calls.push('timer');
-      return fn;
-    },
-    ...overrides,
-  };
-  return {
-    controller: createShutdownController(deps),
-    flushes,
-    calls,
-    setStopAll: (value: { ok: boolean; failed: string[] }) => {
-      stopAllResult = value;
-    },
-    blockStopAll: (promise: Promise<void>) => {
-      stopAllDelay = promise;
-    },
-  };
-}
+import { routeExits, withDeadline } from '../src/main/shutdown.js';
+import { shutdownHarness as harness } from './helpers/shutdown-fakes.js';
 
 describe('src/main/shutdown.ts', () => {
   describe('withDeadline', () => {
@@ -124,6 +47,55 @@ describe('src/main/shutdown.ts', () => {
         'closeAll',
         'remoteClose',
       ]);
+    });
+
+    it('stops the services only once MCP removed what went with DevBar', async () => {
+      let closed = (): void => {};
+      let stops = 0;
+      const h = harness({
+        remoteServer: {
+          close: () =>
+            new Promise<void>((resolve) => {
+              closed = resolve;
+            }),
+        },
+        processManager: {
+          shutdown: () => undefined,
+          endsWithDevBar: () => false,
+          runningIds: () => [],
+          stopAll: () => {
+            stops++;
+            return Promise.resolve({ ok: true, failed: [] });
+          },
+          forceKillAll: () => undefined,
+        },
+      });
+
+      const cleanup = h.controller.cleanup();
+      for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+      // What runs is already captured; nothing is stopped yet.
+      expect(h.flushes).toHaveLength(1);
+      expect(stops).toBe(0);
+      closed();
+      await cleanup;
+
+      expect(stops).toBe(1);
+    });
+
+    it('goes on with the quit when MCP takes longer than its budget', async () => {
+      const h = harness({
+        remoteServer: { close: () => new Promise<void>(() => undefined) },
+        closeDeadlineMs: 5,
+      });
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await h.controller.cleanup();
+
+      expect(h.controller.phase()).toBe('done');
+      expect(error).toHaveBeenCalledWith(
+        expect.stringMatching(/closing MCP: cleanup still not done after 5 ms/),
+      );
+      error.mockRestore();
     });
 
     it('cancels the running workflows', async () => {
@@ -465,7 +437,7 @@ describe('src/main/shutdown.ts', () => {
       expect(h.calls).toContain('forceKillAll');
     });
 
-    it('writes the resume snapshot, forces the services down, then cleans up', () => {
+    it('writes the resume snapshot, forces the services down, then cleans up', async () => {
       const order: string[] = [];
       const h = harness({
         sessionResume: () => ({
@@ -487,6 +459,8 @@ describe('src/main/shutdown.ts', () => {
         },
       });
       h.controller.onSessionEnd(true);
+      // The cleanup waits for MCP before it stops anything.
+      for (let tick = 0; tick < 10; tick++) await Promise.resolve();
       // No soft stop (and its Ctrl+C helper) before the forced kills.
       expect(order.slice(0, 3)).toEqual(['flush', 'forceKillAll', 'flush']);
       expect(order.indexOf('stopAll')).toBeGreaterThan(

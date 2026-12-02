@@ -22,6 +22,7 @@ import { errorMessage } from '../ipc-validators.js';
 import type { AuditLog } from './audit-log.js';
 import type { ClientStore, ClientStoreResult } from './client-store.js';
 import type { ConfirmDesk } from './confirm-desk.js';
+import type { TemporaryItems } from './temporary-items.js';
 
 /**
  * Settings › MCP as main sees it: the switch, the client list, the audit log,
@@ -37,8 +38,9 @@ export interface McpEndpoint {
   start(): Promise<void>;
   stop(): Promise<void>;
   listening(): boolean;
-  /** What assistants created as temporary. */
-  temporary(): TemporaryMark[];
+  /** What assistants created as temporary, and when it goes: it lives
+   *  alongside the endpoint, listening or not. */
+  temporary: Pick<TemporaryItems, 'list' | 'launch' | 'quit'>;
 }
 
 export interface McpControlDeps {
@@ -64,9 +66,11 @@ export interface McpControl {
   /** What assistants created as temporary, for the windows to mark. */
   temporary(): TemporaryMark[];
   setEnabled(enabled: boolean): Promise<McpState>;
-  /** Boot: brings the endpoint up when the switch is on. */
+  /** Boot, once: removes what a previous run left temporary, then brings
+   *  the endpoint up when the switch is on. */
   startIfEnabled(): Promise<void>;
-  /** Quit: closes the endpoint and cancels what was waiting. */
+  /** Quit: closes the endpoint, cancels what was waiting and removes what
+   *  was temporary until DevBar closes. */
   shutdown(): Promise<void>;
   approve(id: string, scopes?: Partial<McpScopes>): McpMutationResult;
   reject(id: string): McpMutationResult;
@@ -122,8 +126,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   };
   const start = (): Promise<void> =>
     queued(async () => {
-      // Already serving: starting again would sweep the temporary items
-      // the open sessions still use, as if they were a crash's leftovers.
+      // Already serving: starting again would open a second server.
       if (deps.endpoint.listening()) return;
       try {
         await deps.endpoint.start();
@@ -155,7 +158,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
 
   return {
     state,
-    temporary: () => deps.endpoint.temporary(),
+    temporary: () => deps.endpoint.temporary.list(),
     setEnabled: async (enabled) => {
       deps.settings.save({ ...deps.settings.get(), enabled });
       if (enabled) await start();
@@ -163,13 +166,15 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
       return push();
     },
     startIfEnabled: async () => {
+      // MCP on or off: what assistants made temporary still goes.
+      await deps.endpoint.temporary.launch();
       if (!deps.settings.get().enabled) return;
       await start();
       push();
     },
     shutdown: async () => {
       deps.clients.flush();
-      await stop();
+      await Promise.all([stop(), deps.endpoint.temporary.quit()]);
     },
     approve: (id, scopes) => mutation(deps.clients.approve(id, scopes)),
     reject: (id) => mutation(deps.clients.reject(id)),

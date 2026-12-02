@@ -53,7 +53,11 @@ function harness() {
         start: () => Promise.resolve(),
         stop: () => Promise.resolve(),
         listening: () => false,
-        temporary: () => [],
+        temporary: {
+          list: () => [],
+          launch: () => Promise.resolve(),
+          quit: () => Promise.resolve(),
+        },
       }),
       restore: () => Promise.resolve({ ok: true }),
     },
@@ -198,19 +202,28 @@ describe('src/main/mcp/mcp-wiring.ts', () => {
     );
   });
 
-  it('closes the MCP endpoint alongside «Control remoto»', () => {
+  it('closes the MCP endpoint alongside «Control remoto», and says when it is done', async () => {
     const calls: string[] = [];
+    let done = (): void => {};
 
-    withMcpShutdown(
+    const closing = withMcpShutdown(
       { close: () => calls.push('remote') },
       {
         shutdown: () => {
           calls.push('mcp');
-          return Promise.resolve();
+          return new Promise<void>((resolve) => {
+            done = resolve;
+          });
         },
       },
     ).close();
-
+    void closing.then(() => calls.push('closed'));
+    await Promise.resolve();
     expect(calls).toEqual(['remote', 'mcp']);
+
+    done();
+    await closing;
+    await Promise.resolve();
+    expect(calls).toEqual(['remote', 'mcp', 'closed']);
   });
 });

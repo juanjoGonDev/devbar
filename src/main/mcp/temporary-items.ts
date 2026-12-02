@@ -1,5 +1,8 @@
 import type { Workflow } from '../../domain-types.js';
-import type { TemporaryMark } from '../../ipc-contract/mcp-api.js';
+import type {
+  TemporaryLifetime,
+  TemporaryMark,
+} from '../../ipc-contract/mcp-api.js';
 import { errorMessage } from '../ipc-validators.js';
 import type { AuditLog } from './audit-log.js';
 import type {
@@ -7,24 +10,49 @@ import type {
   ConfigSnapshot,
   UndoSlice,
 } from './config-changes.js';
+import type { RunEvent } from './runtime.js';
 import { handlerError } from './tools/config-apply.js';
 import { label } from './tools/tool-kit.js';
 
 /**
- * What an assistant created with `temporary: true`. DevBar removes it itself
- * when the session that created it closes, and on the next start whatever a
- * crash or a force quit left behind; the list is written on every change so
- * a crash never loses it.
+ * What an assistant created with `temporary: true`, and when DevBar removes
+ * it by itself — the lifetime the assistant chose:
+ *
+ * - `devbar_closes` (the default): when DevBar quits; after a crash or a
+ *   power cut, at the next start.
+ * - `session_ends`: when the MCP session that created it closes, or at the
+ *   next start when DevBar went first.
+ * - `after_run`: when a run of it ends — an action finishing, a command's
+ *   process stopping for any reason, a workflow run ending — or `seconds`
+ *   later; starting again meanwhile restarts that countdown at the next
+ *   end. Never while it runs, never if it never runs, and the stop of
+ *   DevBar's own quit is not a run ending.
+ * - `after_time`: at a deadline set when it was created. The deadline is
+ *   on disk, so one that fell due while DevBar was closed goes at the next
+ *   start; one that falls due while it runs is stopped first.
+ *
+ * The leftovers of a previous run are removed once per launch, MCP on or
+ * off: switching MCP off and on again removes nothing. The list is written
+ * on every change so a crash never loses it.
  *
  * Removal runs the same handlers delete_* does (a running command or
  * workflow is stopped first) but asks nothing — the user already approved
  * creating it — and is audited with an undo token like any MCP change. An
  * item a workflow that stays still runs (a pre-script, or the group holding
  * it) is kept and stops being temporary; one already gone is just forgotten.
- * A temporary group takes everything in it along.
+ * A temporary group takes everything in it along. Removals run one after
+ * another, so two triggers never remove the same item twice.
  */
 
 export type TemporarySlice = Exclude<UndoSlice, { kind: 'all' }>;
+
+/** When an assistant asked for its item to go (see the top of the file). */
+export interface TemporaryRequest {
+  until: TemporaryLifetime;
+  /** `after_time`: how long until it goes; `after_run`: the delay after a
+   *  run ends (none: right away). */
+  seconds?: number;
+}
 
 export interface TemporaryItem {
   slice: TemporarySlice;
@@ -32,6 +60,12 @@ export interface TemporaryItem {
   session: string;
   clientId: string;
   clientName: string;
+  until: TemporaryLifetime;
+  /** `after_run`: how long after a run ends it goes (none: right away). */
+  seconds?: number;
+  /** When it goes, epoch ms: `after_time`'s deadline, or `after_run`'s
+   *  countdown since its last run ended. */
+  dueAt?: number;
 }
 
 export interface TemporaryItemsDeps {
@@ -42,16 +76,40 @@ export interface TemporaryItemsDeps {
   audit: AuditLog;
   /** The list changed: the windows mark what is temporary. */
   changed(marks: TemporaryMark[]): void;
+  now(): number;
+  setTimer(fn: () => void, ms: number): unknown;
+  clearTimer(handle: unknown): void;
 }
 
+/** None of these throws: a session closing, a quit or a launch must not
+ *  fail on what is temporary. */
 export interface TemporaryItems {
-  add(item: TemporaryItem): void;
+  add(item: Omit<TemporaryItem, 'seconds' | 'dueAt'> & TemporaryRequest): void;
   /** What is temporary now, and who created it. */
   list(): TemporaryMark[];
-  /** Removes what `session` created, or everything left over (startup).
-   *  Never throws: a session closing or MCP starting must not fail on it. */
-  sweep(session?: string): Promise<void>;
+  /** Removes what `session` created to go when it ends. */
+  sessionClosed(session: string): Promise<void>;
+  /** A command, action or workflow run started or ended. */
+  ran(run: RunEvent): void;
+  /** Once per launch: removes what a previous run left behind (what went
+   *  with DevBar or a session, and what fell due), then keeps the
+   *  deadlines. Later calls do nothing. */
+  launch(): Promise<void>;
+  /** DevBar quits: removes what goes with it (no session outlives it
+   *  either). Nothing is removed after it. */
+  quit(): Promise<void>;
 }
+
+/** The longest delay setTimeout takes; a later deadline is re-armed. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** Why it went, for the audit summary. */
+const REMOVED: Record<TemporaryLifetime, string> = {
+  devbar_closes: 'al cerrarse',
+  session_ends: 'al terminar la sesión',
+  after_run: 'tras ejecutarse',
+  after_time: 'al vencer su plazo',
+};
 
 function markOf({ slice, clientName }: TemporaryItem): TemporaryMark {
   if (slice.kind === 'workflow')
@@ -89,6 +147,14 @@ function removal(slice: TemporarySlice): [string, unknown] {
   return ['preScripts:delete', { groupId, scriptId: id }];
 }
 
+/** What runs as itself: a command, an action or a workflow. */
+function runKey(item: TemporarySlice | RunEvent): string | null {
+  if (item.kind === 'workflow') return `workflow:${item.id}`;
+  if (item.kind === 'command' || item.kind === 'action')
+    return `${item.kind}:${item.groupId}:${item.id}`;
+  return null;
+}
+
 /** Workflows first, then what lives in groups, then the groups. */
 const ORDER: Record<TemporarySlice['kind'], number> = {
   workflow: 0,
@@ -98,14 +164,41 @@ const ORDER: Record<TemporarySlice['kind'], number> = {
   group: 2,
 };
 
+const positive = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : undefined;
+
+/** Its lifetime as written; one written before lifetimes existed went
+ *  when its session ended, and a deadline that cannot be read is past. */
+function lifetimeOf(
+  raw: Partial<TemporaryItem>,
+): Pick<TemporaryItem, 'until' | 'seconds' | 'dueAt'> {
+  const until =
+    typeof raw.until === 'string' && Object.hasOwn(REMOVED, raw.until)
+      ? raw.until
+      : 'session_ends';
+  const seconds = positive(raw.seconds);
+  const dueAt = positive(raw.dueAt);
+  if (until === 'after_time') return { until, dueAt: dueAt ?? 0 };
+  if (until !== 'after_run') return { until };
+  return {
+    until,
+    ...(seconds === undefined ? {} : { seconds }),
+    ...(dueAt === undefined ? {} : { dueAt }),
+  };
+}
+
 function parse(content: string | null): TemporaryItem[] {
   try {
     const value: unknown = JSON.parse(content ?? '[]');
     if (!Array.isArray(value)) return [];
-    return (value as (Partial<TemporaryItem> | null)[]).filter(
-      (item): item is TemporaryItem =>
-        typeof item?.session === 'string' &&
-        typeof item.slice?.kind === 'string',
+    return (value as (Partial<TemporaryItem> | null)[]).flatMap((item) =>
+      item &&
+      typeof item.session === 'string' &&
+      typeof item.slice?.kind === 'string'
+        ? [{ ...(item as TemporaryItem), ...lifetimeOf(item) }]
+        : [],
     );
   } catch {
     return [];
@@ -131,11 +224,38 @@ function targetOf(
   return item ? label(group.name, item.name) : null;
 }
 
+/** Nothing a session or DevBar's own run holds outlives a quit. */
+const goesWithDevBar = (item: TemporaryItem): boolean =>
+  item.until === 'devbar_closes' || item.until === 'session_ends';
+
 export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   let items = parse(deps.load());
-  // A list that cannot be written costs the leftovers' cleanup after a
-  // crash, never the session or the MCP switch: neither may throw.
+  /** Removes on deadlines only between the launch and the quit. */
+  let phase: 'waiting' | 'running' | 'closed' = 'waiting';
+  let timer: unknown = null;
+  let queue: Promise<void> = Promise.resolve();
+  const isDue = (item: TemporaryItem): boolean =>
+    item.dueAt !== undefined && item.dueAt <= deps.now();
+
+  /** One timer, for the nearest deadline. */
+  const arm = (): void => {
+    if (timer !== null) deps.clearTimer(timer);
+    timer = null;
+    if (phase !== 'running') return;
+    const next = Math.min(...items.flatMap((item) => item.dueAt ?? []));
+    if (!Number.isFinite(next)) return;
+    timer = deps.setTimer(
+      () => {
+        timer = null;
+        void sweep(isDue).finally(arm);
+      },
+      Math.min(MAX_TIMER_MS, Math.max(0, next - deps.now())),
+    );
+  };
+
   const list = (): TemporaryMark[] => items.map(markOf);
+  // A list that cannot be written costs the leftovers' cleanup after a
+  // crash, never the session, the quit or the launch: none may throw.
   const persist = (): void => {
     deps.changed(list());
     try {
@@ -143,6 +263,7 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     } catch (failure) {
       console.warn(`[mcp] temporary.json: ${errorMessage(failure)}`);
     }
+    arm();
   };
 
   const remove = async (item: TemporaryItem, target: string): Promise<void> => {
@@ -165,15 +286,15 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       tool: `delete_${slice.kind}`,
       target,
       result: error ? 'error' : 'ok',
-      summary: error ?? 'temporal: borrado por DevBar',
+      summary: error ?? `temporal: borrado por DevBar ${REMOVED[item.until]}`,
       ...(error || undoToken === undefined ? {} : { undoToken }),
     });
   };
 
-  const sweepNow = async (session?: string): Promise<void> => {
-    const mine = items.filter(
-      (item) => session === undefined || item.session === session,
-    );
+  const sweepNow = async (
+    picked: (item: TemporaryItem) => boolean,
+  ): Promise<void> => {
+    const mine = items.filter(picked);
     if (mine.length === 0) return;
     const snapshot = deps.changes.port.snapshot();
     const leaving = new Set(
@@ -200,7 +321,11 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     const ordered = [...mine].sort(
       (a, b) => ORDER[a.slice.kind] - ORDER[b.slice.kind],
     );
+    const done = new Set<TemporaryItem>();
     for (const item of ordered) {
+      // One started again meanwhile (`after_run`) is no longer due: it stays.
+      if (!picked(item)) continue;
+      done.add(item);
       const { slice } = item;
       const target = targetOf(slice, snapshot);
       // Skipped: kept because a staying workflow uses it, or leaving
@@ -213,24 +338,64 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
               (slice.kind === 'prescript' && used(slice.groupId, slice.id)));
       if (target !== null && !skip) await remove(item, target);
     }
-    items = items.filter((item) => !mine.includes(item));
+    // Gone meanwhile, with its group or by hand: nothing left to remove.
+    const after = deps.changes.port.snapshot();
+    items = items.filter(
+      (item) => !done.has(item) && targetOf(item.slice, after) !== null,
+    );
     persist();
+  };
+
+  /** Removals run one after another, each picking from the list as it is
+   *  then. */
+  const sweep = (picked: (item: TemporaryItem) => boolean): Promise<void> => {
+    const run = queue.then(() =>
+      sweepNow(picked).catch((failure: unknown) => {
+        console.warn(
+          `[mcp] no se pudieron borrar los temporales: ${errorMessage(failure)}`,
+        );
+      }),
+    );
+    queue = run;
+    return run;
   };
 
   return {
     list,
-    add: (item) => {
-      items.push(item);
+    add: ({ seconds, ...item }) => {
+      if (item.until === 'after_time')
+        items.push({ ...item, dueAt: deps.now() + (seconds ?? 0) * 1000 });
+      else if (item.until === 'after_run' && seconds !== undefined)
+        items.push({ ...item, seconds });
+      else items.push(item);
       persist();
     },
-    sweep: async (session) => {
-      try {
-        await sweepNow(session);
-      } catch (failure) {
-        console.warn(
-          `[mcp] no se pudieron borrar los temporales: ${errorMessage(failure)}`,
-        );
+    sessionClosed: (session) =>
+      sweep(
+        (item) => item.until === 'session_ends' && item.session === session,
+      ),
+    ran: (run) => {
+      if (phase === 'closed') return;
+      const key = runKey(run);
+      let touched = false;
+      for (const item of items) {
+        if (item.until !== 'after_run' || runKey(item.slice) !== key) continue;
+        if (!run.running) item.dueAt = deps.now() + (item.seconds ?? 0) * 1000;
+        else if (item.dueAt === undefined) continue;
+        else delete item.dueAt;
+        touched = true;
       }
+      if (touched) persist();
+    },
+    launch: () => {
+      if (phase !== 'waiting') return Promise.resolve();
+      phase = 'running';
+      return sweep((item) => goesWithDevBar(item) || isDue(item)).finally(arm);
+    },
+    quit: () => {
+      phase = 'closed';
+      arm();
+      return sweep(goesWithDevBar);
     },
   };
 }

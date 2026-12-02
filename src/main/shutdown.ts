@@ -68,8 +68,12 @@ export interface ShutdownDeps {
   isPrimary: boolean;
   smokeMode: boolean;
   repoWatcher: { closeAll(): void };
-  /** «Control remoto»: stop listening on the LAN before anything else goes. */
-  remoteServer: { close(): void };
+  /**
+   * «Control remoto» and MCP: stop listening before anything else goes. It
+   * settles once the MCP half removed what assistants made temporary until
+   * DevBar closes.
+   */
+  remoteServer: { close(): Promise<void> };
   workflowRunner: {
     anyRunning(): boolean;
     cancelAll(): unknown;
@@ -105,6 +109,8 @@ export interface ShutdownDeps {
   setTimer?: (fn: () => void, ms: number) => unknown;
   now?: () => number;
   stopAllDeadlineMs?: number;
+  /** How long the quit waits for `remoteServer.close()`. */
+  closeDeadlineMs?: number;
   forceExitDelayMs?: number;
 }
 
@@ -153,6 +159,9 @@ export function createShutdownController(
   // give-up 6.5 s: see src/process/spawn.ts). The Windows installer .bat
   // waits up to ~300 s for DevBar's pid, so a longer quit never races it.
   const stopAllDeadlineMs = deps.stopAllDeadlineMs ?? 12_000;
+  // Removing a temporary command waits for it to stop: a few seconds at most,
+  // and what is still there at the deadline goes at the next start.
+  const closeDeadlineMs = deps.closeDeadlineMs ?? 5000;
   const forceExitDelayMs = deps.forceExitDelayMs ?? 4000;
   const now = deps.now ?? Date.now;
   const processExit =
@@ -231,7 +240,8 @@ export function createShutdownController(
       }
       deps.abortReport();
       deps.repoWatcher.closeAll();
-      deps.remoteServer.close();
+      // Settles once MCP removed what went with DevBar: awaited below.
+      const closing = deps.remoteServer.close();
       // Session resume: capture what runs BEFORE anything is cancelled or
       // stopped (afterwards there is nothing left to hand over). Smoke mode
       // runs on CI hosts without user services — skip it.
@@ -244,6 +254,12 @@ export function createShutdownController(
         } catch (_) {}
       }
       if (tracker && running) flushResume(tracker, running, reason);
+      // A temporary service MCP removes is stopped by its removal, before
+      // the rest stop (the next launch never resumes one that is gone).
+      // Bounded: what is still there at the deadline goes at the next start.
+      await withDeadline(closing, closeDeadlineMs).catch((err: unknown) =>
+        console.error(`shutdown: closing MCP: ${errorMessage(err)}`),
+      );
       // Every running service — commands, actions AND pre-scripts: stopAll
       // walks the manager's own state, not just the configured commands. Each
       // stop escalates to SIGKILL / taskkill /F after 5 s; the overall deadline

@@ -158,6 +158,7 @@ export function fakeRuntime(groups: Group[] = defaultGroups()): FakeRuntime {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    onRun: () => () => undefined,
   };
   return runtime;
 }
@@ -278,6 +279,9 @@ export async function mcpHarness(
       changes,
       audit,
       changed: () => undefined,
+      now: () => now,
+      setTimer,
+      clearTimer,
     }),
     proposeReport: (draft) => {
       proposals.push(draft);

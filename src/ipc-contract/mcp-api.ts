@@ -289,10 +289,18 @@ export interface McpState {
 export type McpMutationResult =
   { ok: true; state: McpState } | { ok: false; error: string };
 
+/**
+ * When DevBar removes what an assistant created as temporary: when DevBar
+ * quits, when its MCP session ends, after it runs, or at a deadline
+ * (src/main/mcp/temporary-items.ts).
+ */
+export type TemporaryLifetime =
+  'devbar_closes' | 'session_ends' | 'after_run' | 'after_time';
+
 /** The MCP calls of the window API (part of `DevBarApi`). */
 /**
- * Something an assistant created as temporary: DevBar removes it when that
- * assistant's MCP session ends, and the windows mark it as such.
+ * Something an assistant created as temporary: DevBar removes it by itself,
+ * and the windows mark it as such.
  */
 export interface TemporaryMark {
   kind: 'group' | 'command' | 'action' | 'prescript' | 'workflow';

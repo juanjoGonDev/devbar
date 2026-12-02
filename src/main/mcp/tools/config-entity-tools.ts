@@ -18,6 +18,7 @@ import {
   given,
   handlerError,
   iconFields,
+  temporaryRequest,
 } from './config-apply.js';
 import {
   ACTION_INPUT,
@@ -25,7 +26,7 @@ import {
   GROUP_INPUT,
   PRESCRIPT_INPUT,
   reason,
-  temporary,
+  TEMPORARY_INPUT,
 } from './config-schemas.js';
 import {
   defineTool,
@@ -50,7 +51,7 @@ const OWN_PARAMS = [
   'reason',
   'image',
   'folder',
-  'temporary',
+  ...Object.keys(TEMPORARY_INPUT),
 ];
 
 const DESTRUCTIVE = { destructiveHint: true, openWorldHint: false } as const;
@@ -96,7 +97,7 @@ const groupTools: ToolDef[] = [
       name: z.string().min(1).max(200),
       folder: z.string().min(1).max(4096),
       reason,
-      temporary,
+      ...TEMPORARY_INPUT,
     },
     annotations: WRITES,
     run: async (args, ctx) => {
@@ -119,7 +120,7 @@ const groupTools: ToolDef[] = [
         change: diffEntity(GROUP_FIELDS, null, after),
         reason: args.reason,
         slice: { kind: 'group', groupId: after.id },
-        temporary: args.temporary,
+        temporary: temporaryRequest('group', args),
         write: async () => {
           await storeIcon();
           return handlerError(
@@ -291,7 +292,7 @@ async function upsert(
     change: diffEntity(kind.fields, before, after),
     reason: args.reason as string | undefined,
     slice: { kind: kind.key, groupId: group.id, id: after.id },
-    temporary: args.temporary as boolean | undefined,
+    temporary: temporaryRequest(kind.key, args),
     write: async () => {
       await storeIcon();
       return handlerError(
@@ -320,7 +321,7 @@ function kindTools(kind: Kind): ToolDef[] {
         name: z.string().min(1).max(200),
         command: z.string().min(1).max(10_000).describe('The command line.'),
         reason,
-        temporary,
+        ...TEMPORARY_INPUT,
       },
       annotations: WRITES,
       run: (args, ctx) => upsert(kind, ctx, args, null),

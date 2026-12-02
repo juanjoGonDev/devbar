@@ -1,3 +1,4 @@
+import { parseProcessId } from '../../compound-id.js';
 import type { Group, LogEntry, ProcessState } from '../../domain-types.js';
 import type {
   GroupState,
@@ -22,6 +23,19 @@ import {
 
 type Outcome = { ok: boolean; error?: string | undefined };
 
+/** A command, action or workflow run that started (`running`) or ended. */
+export type RunEvent =
+  | {
+      kind: 'command' | 'action';
+      groupId: string;
+      id: string;
+      running: boolean;
+    }
+  | { kind: 'workflow'; id: string; running: boolean };
+
+/** A process on its way: started, running or stopping. */
+const LIVE: ReadonlySet<string> = new Set(['starting', 'running', 'stopping']);
+
 export interface McpRuntime {
   listGroups(): Group[];
   groupStates(): GroupState[];
@@ -44,6 +58,8 @@ export interface McpRuntime {
   stopWorkflow(workflowId: string): Outcome;
   /** Groups or workflows changed (status, ports, config): the bus' pulse. */
   onChange(listener: (what: 'groups' | 'workflows') => void): () => void;
+  /** A command, action or workflow run started or ended. */
+  onRun(listener: (run: RunEvent) => void): () => void;
 }
 
 /** The slice of main.ts's collaborators this is built from. */
@@ -55,6 +71,10 @@ export interface McpRuntimeWiring extends Omit<
   processManager: Omit<RuntimeActionsDeps['processManager'], 'getState'> & {
     getLogs(id: string): LogEntry[];
     getState(id: string): ProcessState;
+    on(
+      event: 'change',
+      listener: (state: { id: string; status: string }) => void,
+    ): unknown;
   };
   workflowRunner: RuntimeActionsDeps['workflowRunner'] & {
     runState(workflowId: string): WorkflowRunState | null;
@@ -66,12 +86,52 @@ export interface McpRuntimeWiring extends Omit<
   registry: WindowRegistry;
 }
 
+/** Turns state pushes into run starts and ends: each once, per run. */
+function runTracker(listeners: Set<(run: RunEvent) => void>) {
+  const live = new Set<string>();
+  return (key: string, running: boolean, run: RunEvent): void => {
+    if (running === live.has(key)) return;
+    if (running) live.add(key);
+    else live.delete(key);
+    for (const listener of listeners) listener(run);
+  };
+}
+
 export function mcpRuntime(app: McpRuntimeWiring): McpRuntime {
   const actions = createRuntimeActions(app);
   const listeners = new Set<(what: 'groups' | 'workflows') => void>();
+  const runListeners = new Set<(run: RunEvent) => void>();
+  const tracked = runTracker(runListeners);
+  app.processManager.on('change', ({ id, status }) => {
+    const parsed = parseProcessId(id);
+    const running = LIVE.has(status);
+    if (parsed.kind === 'command')
+      tracked(id, running, {
+        kind: 'command',
+        groupId: parsed.groupId,
+        id: parsed.commandId,
+        running,
+      });
+    else if (parsed.kind === 'action')
+      tracked(id, running, {
+        kind: 'action',
+        groupId: parsed.groupId,
+        id: parsed.actionId,
+        running,
+      });
+  });
   // The MCP sessions hear the renderer stream as one more bus listener.
   app.registry.listeners.add({
-    send: (channel) => {
+    send: (channel, payload) => {
+      const run = channel === 'workflows:runState' ? record(payload) : null;
+      if (run && typeof run.workflowId === 'string') {
+        const running = run.status === 'running';
+        tracked(`workflow:${run.workflowId}`, running, {
+          kind: 'workflow',
+          id: run.workflowId,
+          running,
+        });
+      }
       const what =
         channel === 'groups:update'
           ? 'groups'
@@ -105,6 +165,10 @@ export function mcpRuntime(app: McpRuntimeWiring): McpRuntime {
     onChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    onRun: (listener) => {
+      runListeners.add(listener);
+      return () => runListeners.delete(listener);
     },
   };
 }

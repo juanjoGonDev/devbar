@@ -17,7 +17,8 @@ import { MCP_TOOLS } from './tools/catalog.js';
  * The local endpoint over the real network stack and disk: a Unix socket or
  * named pipe (src/main/mcp/socket-endpoint.ts) with one MCP session per
  * assistant connection, all of them closed when the switch goes off. The
- * temporary items a crash left behind are removed before it listens again.
+ * temporary items live alongside, MCP on or off: what the assistants made
+ * temporary goes on its own time (src/main/mcp/temporary-items.ts).
  */
 
 const OWNER_ONLY_FILE = 0o600;
@@ -56,7 +57,10 @@ export function localEndpoint(
     changes: core.changes,
     audit: core.audit,
     changed: (marks) => core.temporaryChanged(marks),
+    now: () => Date.now(),
+    ...timers,
   });
+  runtime.onRun((run) => temporary.ran(run));
   const endpoint = createSocketEndpoint({
     home: core.home,
     platform: process.platform,
@@ -97,12 +101,7 @@ export function localEndpoint(
   });
   return {
     ...endpoint,
-    temporary: () => temporary.list(),
-    start: async () => {
-      // No session is open yet: whatever is still listed outlived its own.
-      await temporary.sweep();
-      await endpoint.start();
-    },
+    temporary,
     stop: async () => {
       // An open session would otherwise keep answering until it hangs up.
       await Promise.all([...sessions].map((session) => session.close()));

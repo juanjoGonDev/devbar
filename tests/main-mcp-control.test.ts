@@ -86,9 +86,19 @@ function harness(
         return Promise.resolve();
       },
       listening: () => listening,
-      temporary: () => [
-        { kind: 'workflow', groupId: null, id: 'wf1', client: 'Codex' },
-      ],
+      temporary: {
+        list: () => [
+          { kind: 'workflow', groupId: null, id: 'wf1', client: 'Codex' },
+        ],
+        launch: () => {
+          calls.push('launch');
+          return Promise.resolve();
+        },
+        quit: () => {
+          calls.push('quit');
+          return Promise.resolve();
+        },
+      },
     },
     connectCommand: () => COMMANDS,
     restore: () => {
@@ -151,7 +161,7 @@ describe('src/main/mcp/mcp-control.ts', () => {
 
     await h.control.setEnabled(true);
 
-    // A second start would sweep the temporary items of the open sessions.
+    // A second start would open a second server.
     expect(h.calls).toEqual(['save:true', 'start', 'save:true']);
   });
 
@@ -176,7 +186,11 @@ describe('src/main/mcp/mcp-control.ts', () => {
           return Promise.resolve();
         },
         listening: () => listening,
-        temporary: () => [],
+        temporary: {
+          list: () => [],
+          launch: () => Promise.resolve(),
+          quit: () => Promise.resolve(),
+        },
       },
     });
 
@@ -256,14 +270,42 @@ describe('src/main/mcp/mcp-control.ts', () => {
   it('starts at boot only when the switch is on', async () => {
     const off = harness();
     await off.control.startIfEnabled();
-    expect(off.calls).toEqual([]);
+    expect(off.calls).toEqual(['launch']);
 
     const on = harness();
     await on.control.setEnabled(true);
     await on.control.setEnabled(false);
     on.calls.length = 0;
     await on.control.startIfEnabled();
-    expect(on.calls).toEqual([]);
+    expect(on.calls).toEqual(['launch']);
+  });
+
+  it('removes the leftover temporary items at boot before it listens', async () => {
+    const h = harness({
+      settings: {
+        get: () => ({
+          enabled: true,
+          transport: 'stdio',
+          auditRetentionDays: 30,
+        }),
+        save: () => undefined,
+      },
+    });
+
+    await h.control.startIfEnabled();
+
+    expect(h.calls).toEqual(['launch', 'start']);
+  });
+
+  it('never removes temporary items when switched off and on again', async () => {
+    const h = harness();
+
+    await h.control.setEnabled(true);
+    await h.control.setEnabled(false);
+    await h.control.setEnabled(true);
+
+    expect(h.calls).not.toContain('launch');
+    expect(h.calls).not.toContain('quit');
   });
 
   it('approves, updates and revokes through the client store', () => {
@@ -357,13 +399,16 @@ describe('src/main/mcp/mcp-control.ts', () => {
     await expect(asked.outcome).resolves.toBe('rejected');
   });
 
-  it('flushes usage and closes on shutdown', async () => {
-    const h = harness();
-    await h.control.setEnabled(true);
+  it('closes on shutdown, and removes what goes with DevBar even when off', async () => {
+    const on = harness();
+    await on.control.setEnabled(true);
+    on.calls.length = 0;
+    await on.control.shutdown();
+    expect(on.calls.sort()).toEqual(['quit', 'stop']);
 
-    await h.control.shutdown();
-
-    expect(h.calls.at(-1)).toBe('stop');
+    const off = harness();
+    await off.control.shutdown();
+    expect(off.calls).toContain('quit');
   });
 
   it('pages the audit through the log, with the clients and tools it knows', () => {

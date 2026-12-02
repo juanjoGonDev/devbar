@@ -28,16 +28,23 @@ import { fakeConfigPort, fakeRuntime } from './helpers/mcp-fakes.js';
 const dirs: string[] = [];
 const posix = process.platform !== 'win32';
 
-function core() {
+function core(temporaryList?: unknown[]) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dbm-'));
   dirs.push(home);
+  if (temporaryList)
+    fs.writeFileSync(
+      path.join(home, 'temporary.json'),
+      JSON.stringify(temporaryList),
+    );
+  const app = fakeRuntime();
   const timers = {
     setTimer: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer: (h: unknown) => clearTimeout(h as NodeJS.Timeout),
   };
   return {
     home,
-    changes: createConfigChanges(fakeConfigPort(fakeRuntime())),
+    app,
+    changes: createConfigChanges(fakeConfigPort(app)),
     proposeReport: () => true,
     temporaryChanged: () => undefined,
     clients: createClientStore({
@@ -120,5 +127,58 @@ describe('src/main/mcp/local-endpoint.ts', () => {
 
     await expect(closed).resolves.toBeUndefined();
     await endpoint.stop();
+  });
+
+  describe('what assistants made temporary', () => {
+    const left = () => [
+      {
+        slice: { kind: 'command', groupId: 'back', id: 'normal' },
+        session: 's1',
+        clientId: 'c1',
+        clientName: 'Claude Code',
+        until: 'devbar_closes',
+      },
+      {
+        slice: { kind: 'command', groupId: 'front', id: 'vite' },
+        session: 's1',
+        clientId: 'c1',
+        clientName: 'Claude Code',
+        until: 'after_time',
+        dueAt: Date.now() + 3_600_000,
+      },
+    ];
+    const commands = (parts: ReturnType<typeof core>) =>
+      parts.app.groups.flatMap((g) => g.commands.map((c) => c.id));
+
+    it.runIf(posix)(
+      'removes nothing when MCP is switched off and on again',
+      async () => {
+        const parts = core(left());
+        const endpoint = localEndpoint(parts, fakeRuntime(), '0.12.0');
+
+        await endpoint.start();
+        await endpoint.stop();
+        await endpoint.start();
+        await endpoint.stop();
+
+        expect(commands(parts)).toEqual(['normal', 'vite']);
+        expect(endpoint.temporary.list()).toHaveLength(2);
+      },
+    );
+
+    it('removes, at launch and MCP off, only what a previous run left behind', async () => {
+      const parts = core(left());
+      const endpoint = localEndpoint(parts, fakeRuntime(), '0.12.0');
+
+      await endpoint.temporary.launch();
+      await endpoint.temporary.quit();
+
+      expect(commands(parts)).toEqual(['vite']);
+      expect(
+        JSON.parse(
+          fs.readFileSync(path.join(parts.home, 'temporary.json'), 'utf8'),
+        ),
+      ).toEqual([expect.objectContaining({ until: 'after_time' })]);
+    });
   });
 });

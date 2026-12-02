@@ -18,7 +18,7 @@ import type {
 import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
-import type { TemporarySlice } from '../temporary-items.js';
+import type { TemporaryRequest, TemporarySlice } from '../temporary-items.js';
 import type { AssistantDraft } from '../../problem-reports.js';
 
 /**
@@ -90,8 +90,8 @@ export interface ToolContext {
   lastUndo(): McpAuditEntry | null;
   /** Its undo was used: the audit entry stops offering it. */
   retireUndo(entryId: string): void;
-  /** Created as temporary: removed when this session ends. */
-  markTemporary(slice: TemporarySlice): void;
+  /** Created as temporary: DevBar removes it when `lifetime` says. */
+  markTemporary(slice: TemporarySlice, lifetime: TemporaryRequest): void;
   /** Shows the user this client's bug report to review; false when it
    *  sent one too recently. */
   proposeReport(draft: Omit<AssistantDraft, 'client'>): boolean;

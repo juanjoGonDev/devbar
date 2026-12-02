@@ -1,23 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Workflow } from '../src/domain-types.js';
-import { createAuditLog } from '../src/main/mcp/audit-log.js';
-import { createConfigChanges } from '../src/main/mcp/config-changes.js';
-import {
-  createTemporaryItems,
-  type TemporaryItem,
-  type TemporarySlice,
-} from '../src/main/mcp/temporary-items.js';
 import { ENTITY_CONFIG_TOOLS } from '../src/main/mcp/tools/config-entity-tools.js';
 import { WORKFLOW_CONFIG_TOOLS } from '../src/main/mcp/tools/config-workflow-tools.js';
 import { makeAction, makeGroup, makePreScript } from './helpers/main-fakes.js';
 import {
-  fakeConfigPort,
   fakeRuntime,
   mcpHarness,
+  resultData,
   settle,
-  type FakeRuntime,
   type McpHarness,
 } from './helpers/mcp-fakes.js';
+import { temporaryStore as store } from './helpers/temporary-fakes.js';
 
 const open: McpHarness[] = [];
 
@@ -70,47 +63,6 @@ function workflowRunning(groupId: string, scriptId: string): Workflow {
   };
 }
 
-/** The store over a fake app, starting from what a previous run left. */
-function store(
-  runtime: FakeRuntime,
-  leftover: TemporarySlice[] = [],
-  { saveFails = false } = {},
-) {
-  const port = fakeConfigPort(runtime);
-  const audit = createAuditLog({
-    load: () => null,
-    append: () => undefined,
-    rewrite: () => undefined,
-    now: () => 1,
-    newId: () => String(Math.random()),
-    retentionDays: () => 30,
-    published: () => undefined,
-    refreshed: () => undefined,
-  });
-  const pushes: unknown[] = [];
-  const file = {
-    content: JSON.stringify(
-      leftover.map((slice): TemporaryItem => ({
-        slice,
-        session: 'old',
-        clientId: 'c1',
-        clientName: 'Claude Code',
-      })),
-    ),
-  };
-  const temporary = createTemporaryItems({
-    load: () => file.content,
-    save: (content) => {
-      if (saveFails) throw new Error('EACCES: temporary.json');
-      file.content = content;
-    },
-    changes: createConfigChanges(port),
-    audit,
-    changed: (marks) => pushes.push(marks),
-  });
-  return { temporary, port, audit, file, pushes };
-}
-
 describe('src/main/mcp/temporary-items.ts', () => {
   afterEach(async () => {
     for (const h of open.splice(0)) await h.close();
@@ -138,17 +90,35 @@ describe('src/main/mcp/temporary-items.ts', () => {
       expect.objectContaining({
         slice: { kind: 'command', groupId: 'back', id: scratch?.id },
         clientName: 'Claude Code',
+        // Unless the assistant says otherwise, it goes when DevBar closes.
+        until: 'devbar_closes',
       }),
     ]);
   });
 
-  it('removes what the session created when it closes, without asking, and audits it', async () => {
+  it('keeps an item that goes with DevBar when its session closes', async () => {
     const h = await harness();
     await created(h, 'create_command', {
       group: 'Back',
       name: 'Scratch',
       command: 'echo hi',
       temporary: true,
+    });
+
+    await h.close();
+
+    const back = h.runtime.groups.find((g) => g.id === 'back');
+    expect(back?.commands.map((c) => c.name)).toEqual(['Normal', 'Scratch']);
+  });
+
+  it('removes what the session created to end with it, without asking, and audits it', async () => {
+    const h = await harness();
+    await created(h, 'create_command', {
+      group: 'Back',
+      name: 'Scratch',
+      command: 'echo hi',
+      temporary: true,
+      temporary_until: 'session_ends',
     });
     await created(h, 'create_action', {
       group: 'Back',
@@ -169,9 +139,103 @@ describe('src/main/mcp/temporary-items.ts', () => {
       tool: 'delete_command',
       target: 'Back › Scratch',
       result: 'ok',
+      summary: 'temporal: borrado por DevBar al terminar la sesión',
       undoToken: expect.any(String) as unknown,
     });
     expect(JSON.parse(h.temporaryFile.content ?? '')).toEqual([]);
+  });
+
+  it('keeps when the assistant asked for it to go, deadlines as a time', async () => {
+    const h = await harness();
+
+    await created(h, 'create_action', {
+      group: 'Back',
+      name: 'Once',
+      command: 'make',
+      temporary: true,
+      temporary_until: 'after_run',
+      temporary_seconds: 600,
+    });
+    await created(h, 'create_workflow', {
+      name: 'Nightly',
+      temporary: true,
+      temporary_until: 'after_time',
+      temporary_seconds: 3600,
+    });
+
+    expect(JSON.parse(h.temporaryFile.content ?? '[]')).toEqual([
+      expect.objectContaining({ until: 'after_run', seconds: 600 }),
+      // The harness clock reads 1_000_000.
+      expect.objectContaining({ until: 'after_time', dueAt: 4_600_000 }),
+    ]);
+  });
+
+  it.each([
+    [
+      'create_group',
+      'un grupo no se ejecuta por sí solo',
+      { name: 'Tmp', folder: '/tmp', temporary_until: 'after_run' },
+    ],
+    [
+      'create_prescript',
+      'un pre-script no se ejecuta por sí solo',
+      {
+        group: 'Back',
+        name: 'Seed',
+        command: 'seed',
+        temporary_until: 'after_run',
+      },
+    ],
+    [
+      'create_command',
+      'necesita temporary_seconds',
+      {
+        group: 'Back',
+        name: 'Dev',
+        command: 'dev',
+        temporary_until: 'after_time',
+      },
+    ],
+    [
+      'create_command',
+      'temporary_seconds no vale con temporary_until "devbar_closes"',
+      { group: 'Back', name: 'Dev', command: 'dev', temporary_seconds: 60 },
+    ],
+    [
+      'create_workflow',
+      'temporary_seconds no vale con temporary_until "session_ends"',
+      { name: 'W', temporary_until: 'session_ends', temporary_seconds: 60 },
+    ],
+  ])('refuses %s with «%s», before asking', async (name, error, args) => {
+    const h = await harness();
+
+    const result = await h.client.callTool({
+      name,
+      arguments: { ...args, temporary: true },
+    });
+
+    expect(result.isError).toBe(true);
+    expect(String(resultData(result))).toContain(error);
+    expect(h.requests).toEqual([]);
+  });
+
+  it('refuses a lifetime for an item that is not temporary', async () => {
+    const h = await harness();
+
+    const result = await h.client.callTool({
+      name: 'create_command',
+      arguments: {
+        group: 'Back',
+        name: 'Dev',
+        command: 'dev',
+        temporary_until: 'session_ends',
+      },
+    });
+
+    expect(resultData(result)).toBe(
+      'temporary_until y temporary_seconds solo valen con temporary: true',
+    );
+    expect(h.requests).toEqual([]);
   });
 
   it('removes a temporary group with everything in it in one go', async () => {
@@ -188,15 +252,17 @@ describe('src/main/mcp/temporary-items.ts', () => {
       session: 's1',
       clientId: 'c1',
       clientName: 'Claude Code',
+      until: 'session_ends',
     });
     temporary.add({
       slice: { kind: 'action', groupId: 'tmp', id: 'a1' },
       session: 's1',
       clientId: 'c1',
       clientName: 'Claude Code',
+      until: 'session_ends',
     });
 
-    await temporary.sweep('s1');
+    await temporary.sessionClosed('s1');
 
     expect(runtime.groups).toEqual([]);
     expect(port.invocations.map((i) => i.channel)).toEqual(['groups:delete']);
@@ -210,15 +276,17 @@ describe('src/main/mcp/temporary-items.ts', () => {
       session: 's1',
       clientId: 'c1',
       clientName: 'Claude Code',
+      until: 'session_ends',
     });
     temporary.add({
       slice: { kind: 'command', groupId: 'front', id: 'vite' },
       session: 's2',
       clientId: 'c1',
       clientName: 'Claude Code',
+      until: 'session_ends',
     });
 
-    await temporary.sweep('s1');
+    await temporary.sessionClosed('s1');
 
     expect(runtime.groups.map((g) => g.commands.length)).toEqual([0, 1]);
     expect(JSON.parse(file.content)).toEqual([
@@ -229,10 +297,10 @@ describe('src/main/mcp/temporary-items.ts', () => {
   it('sweeps what a previous run left behind', async () => {
     const runtime = fakeRuntime();
     const { temporary, file } = store(runtime, [
-      { kind: 'command', groupId: 'front', id: 'vite' },
+      { slice: { kind: 'command', groupId: 'front', id: 'vite' } },
     ]);
 
-    await temporary.sweep();
+    await temporary.launch();
 
     expect(runtime.groups.find((g) => g.id === 'front')?.commands).toEqual([]);
     expect(runtime.groups.find((g) => g.id === 'back')?.commands).toHaveLength(
@@ -251,11 +319,11 @@ describe('src/main/mcp/temporary-items.ts', () => {
     ]);
     runtime.workflows = [workflowRunning('tmp', 'p1')];
     const { temporary, port, file } = store(runtime, [
-      { kind: 'prescript', groupId: 'tmp', id: 'p1' },
-      { kind: 'group', groupId: 'tmp' },
+      { slice: { kind: 'prescript', groupId: 'tmp', id: 'p1' } },
+      { slice: { kind: 'group', groupId: 'tmp' } },
     ]);
 
-    await temporary.sweep();
+    await temporary.launch();
 
     expect(runtime.groups[0]?.preScripts.map((p) => p.id)).toEqual(['p1']);
     expect(port.invocations).toEqual([]);
@@ -272,11 +340,11 @@ describe('src/main/mcp/temporary-items.ts', () => {
     ]);
     runtime.workflows = [workflowRunning('g', 'p1')];
     const { temporary } = store(runtime, [
-      { kind: 'prescript', groupId: 'g', id: 'p1' },
-      { kind: 'workflow', id: 'wf-normal' },
+      { slice: { kind: 'prescript', groupId: 'g', id: 'p1' } },
+      { slice: { kind: 'workflow', id: 'wf-normal' } },
     ]);
 
-    await temporary.sweep();
+    await temporary.launch();
 
     expect(runtime.workflows).toEqual([]);
     expect(runtime.groups[0]?.preScripts).toEqual([]);
@@ -286,32 +354,32 @@ describe('src/main/mcp/temporary-items.ts', () => {
     const runtime = fakeRuntime();
     const { temporary } = store(
       runtime,
-      [{ kind: 'command', groupId: 'front', id: 'vite' }],
+      [{ slice: { kind: 'command', groupId: 'front', id: 'vite' } }],
       { saveFails: true },
     );
 
     // A sweep that threw would keep MCP from starting or stopping.
-    await expect(temporary.sweep()).resolves.toBeUndefined();
+    await expect(temporary.launch()).resolves.toBeUndefined();
     expect(runtime.groups.find((g) => g.id === 'front')?.commands).toEqual([]);
   });
 
   it('never throws when the app cannot even be read', async () => {
     const runtime = fakeRuntime();
     const { temporary, port } = store(runtime, [
-      { kind: 'command', groupId: 'front', id: 'vite' },
+      { slice: { kind: 'command', groupId: 'front', id: 'vite' } },
     ]);
     port.snapshot = () => {
       throw new Error('config unreadable');
     };
 
-    await expect(temporary.sweep()).resolves.toBeUndefined();
+    await expect(temporary.launch()).resolves.toBeUndefined();
   });
 
   it('lists what is temporary and who made it, and says when that changes', async () => {
     const runtime = fakeRuntime();
     const { temporary, pushes } = store(runtime, [
-      { kind: 'command', groupId: 'front', id: 'vite' },
-      { kind: 'group', groupId: 'back' },
+      { slice: { kind: 'command', groupId: 'front', id: 'vite' } },
+      { slice: { kind: 'group', groupId: 'back' } },
     ]);
     expect(temporary.list()).toEqual([
       { kind: 'command', groupId: 'front', id: 'vite', client: 'Claude Code' },
@@ -322,6 +390,7 @@ describe('src/main/mcp/temporary-items.ts', () => {
       session: 's2',
       clientId: 'c2',
       clientName: 'Codex',
+      until: 'session_ends',
     });
     expect(pushes.at(-1)).toContainEqual({
       kind: 'workflow',
@@ -329,18 +398,18 @@ describe('src/main/mcp/temporary-items.ts', () => {
       id: 'wf1',
       client: 'Codex',
     });
-    await temporary.sweep('s2');
+    await temporary.sessionClosed('s2');
     expect(pushes.at(-1)).toHaveLength(2);
   });
 
   it('skips, silently, an item that was already deleted', async () => {
     const runtime = fakeRuntime();
     const { temporary, port, audit, file } = store(runtime, [
-      { kind: 'command', groupId: 'back', id: 'gone' },
-      { kind: 'workflow', id: 'gone-too' },
+      { slice: { kind: 'command', groupId: 'back', id: 'gone' } },
+      { slice: { kind: 'workflow', id: 'gone-too' } },
     ]);
 
-    await temporary.sweep();
+    await temporary.launch();
 
     expect(port.invocations).toEqual([]);
     expect(audit.list({ limit: 10 })).toEqual([]);

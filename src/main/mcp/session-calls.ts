@@ -165,12 +165,13 @@ export function createCalls(
       // The name the user approved it under, never one the draft claims.
       proposeReport: (draft) =>
         deps.proposeReport({ ...draft, client: client.name }),
-      markTemporary: (slice) => {
+      markTemporary: (slice, lifetime) => {
         deps.temporary.add({
           slice,
           session: sessionId,
           clientId: client.id,
           clientName: client.name,
+          ...lifetime,
         });
       },
     };

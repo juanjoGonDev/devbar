@@ -5,10 +5,15 @@ import { validateWorkflow } from '../../../workflows.js';
 import { validateImportedConfig } from '../../../config-io.js';
 import { diffEntity, workflowFields } from '../config-diff.js';
 import { importDiff } from '../import-diff.js';
-import { applyChange, given, handlerError } from './config-apply.js';
+import {
+  applyChange,
+  given,
+  handlerError,
+  temporaryRequest,
+} from './config-apply.js';
 import {
   reason,
-  temporary,
+  TEMPORARY_INPUT,
   WORKFLOW_INPUT,
   type GraphInput,
   type TriggerInput,
@@ -108,7 +113,7 @@ function workflowRaw(
     'reason',
     'trigger',
     'graph',
-    'temporary',
+    ...Object.keys(TEMPORARY_INPUT),
   ]);
   return {
     ...(before ?? {
@@ -149,7 +154,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
       ...WORKFLOW_INPUT,
       name: z.string().min(1).max(200),
       reason,
-      temporary,
+      ...TEMPORARY_INPUT,
     },
     annotations: WRITES,
     run: (args, ctx) => {
@@ -161,7 +166,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
         change: diffEntity(workflowFields(scriptNamer(ctx)), null, after),
         reason: args.reason,
         slice: { kind: 'workflow', id: after.id },
-        temporary: args.temporary,
+        temporary: temporaryRequest('workflow', args),
         write: saveWorkflow(ctx, after),
         data: () => ({ id: after.id }),
       });
