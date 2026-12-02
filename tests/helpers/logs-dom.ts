@@ -51,12 +51,6 @@ export interface MountLogsOptions {
    * `undefined`, which is all a pane that fires and forgets needs.
    */
   api?: Readonly<Record<string, (...args: never[]) => unknown>>;
-  /**
-   * What `window.api.platform` reads, e.g. `'darwin'`. Left out it reads as a
-   * recording member like any other, never `'darwin'`: the panes take their
-   * Windows and Linux branch.
-   */
-  platform?: string;
 }
 
 /** Rows `flashEntry` centred, in order, so a test can assert the jump landed. */
@@ -237,12 +231,8 @@ export function mountLogsDom(options: MountLogsOptions = {}): LogsDom {
     value: new Proxy(
       {},
       {
-        get: (_target, property) => {
-          if (typeof property !== 'string') return undefined;
-          if (property === 'platform' && options.platform !== undefined)
-            return options.platform;
-          return memberFor(property);
-        },
+        get: (_target, property) =>
+          typeof property === 'string' ? memberFor(property) : undefined,
         has: (_target, property) => typeof property === 'string',
       },
     ),

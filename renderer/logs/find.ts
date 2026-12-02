@@ -8,8 +8,6 @@
  * closes with Escape. By default every line stays on screen and the hits are
  * marked, the current one brighter; «Solo coincidencias» hides the rest, which
  * is what the old search box always did. The level chips live here too.
- * Alt+C, Alt+W and Alt+R (⌥⌘C, ⌥⌘W and ⌥⌘R on macOS) flip case, whole word
- * and regex from the keyboard.
  *
  * The arithmetic is in `find-model.ts`; this module binds it to the widget and
  * to the pane. It has to stay fast on a 50 000-line buffer that keeps
@@ -385,74 +383,13 @@ installFindHooks({
   },
 });
 
-/** Flip one toggle and search again: a click and its shortcut alike. */
-function flipOption(key: keyof FindOptions): void {
-  options = { ...options, [key]: !options[key] };
-  saveOptions();
-  paintToggles();
-  applyQuery();
-}
-
-for (const [button, key] of TOGGLES)
-  button.addEventListener('click', () => flipOption(key));
-
-/**
- * The toggles' shortcuts, per platform.
- *
- * Off macOS: Alt+C, Alt+W and Alt+R, read from the letter the layout types
- * (`event.key`), so they sit on C, W and R on AZERTY or Dvorak too. Ctrl+Alt
- * is how Windows reports AltGr, which types characters, so it is left alone.
- *
- * On macOS: ⌥⌘C, ⌥⌘W and ⌥⌘R. Option alone is how a layout types «ç», «∑»,
- * «®» or «ć», which the box must keep. Option also changes `event.key`, so
- * the physical key (`event.code`) is what is read.
- */
-const MAC = window.api.platform === 'darwin';
-
-const SHORTCUTS: ReadonlyArray<{
-  button: HTMLButtonElement;
-  option: keyof FindOptions;
-  letter: 'C' | 'W' | 'R';
-  name: string;
-}> = [
-  {
-    button: findCaseBtn,
-    option: 'caseSensitive',
-    letter: 'C',
-    name: 'Distinguir mayúsculas',
-  },
-  {
-    button: findWordBtn,
-    option: 'wholeWord',
-    letter: 'W',
-    name: 'Palabra completa',
-  },
-  {
-    button: findRegexBtn,
-    option: 'regex',
-    letter: 'R',
-    name: 'Expresión regular',
-  },
-];
-
-// Each tooltip names the chord this platform actually uses, in words like
-// the toolbar's «Buscar (Cmd+F)»: the renderer types no symbol glyphs.
-for (const { button, letter, name } of SHORTCUTS) {
-  button.title = `${name} (${MAC ? 'Opción+Cmd+' : 'Alt+'}${letter})`;
-  button.setAttribute(
-    'aria-keyshortcuts',
-    `${MAC ? 'Alt+Meta' : 'Alt'}+${letter}`,
-  );
-}
-
-function shortcutOption(event: KeyboardEvent): keyof FindOptions | undefined {
-  const chord = MAC
-    ? event.metaKey && event.altKey && !event.ctrlKey
-    : event.altKey && !event.metaKey && !event.ctrlKey;
-  if (!chord) return undefined;
-  return SHORTCUTS.find(({ letter }) =>
-    MAC ? event.code === `Key${letter}` : event.key.toUpperCase() === letter,
-  )?.option;
+for (const [button, key] of TOGGLES) {
+  button.addEventListener('click', () => {
+    options = { ...options, [key]: !options[key] };
+    saveOptions();
+    paintToggles();
+    applyQuery();
+  });
 }
 
 findInputEl.addEventListener('input', scheduleQuery);
@@ -463,13 +400,6 @@ findInputEl.addEventListener('keydown', (event) => {
 });
 
 findEl.addEventListener('keydown', (event) => {
-  const option = shortcutOption(event);
-  if (option) {
-    event.preventDefault();
-    // A held key repeats: one press is one flip, not a recount per repeat.
-    if (!event.repeat) flipOption(option);
-    return;
-  }
   if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation(); // Escape here closes the widget, nothing else

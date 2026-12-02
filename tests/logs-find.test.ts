@@ -1,12 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  entry,
-  mountLogsDom,
-  scrolledIntoView,
-  type MountLogsOptions,
-} from './helpers/logs-dom.js';
+import { entry, mountLogsDom, scrolledIntoView } from './helpers/logs-dom.js';
 import type { LogEntry } from '../src/domain-types.js';
 
 /**
@@ -25,18 +20,13 @@ describe('renderer/logs/find.ts', () => {
   let elements: ElementsModule;
   let view: ViewModule;
 
-  /** Mount the window afresh and import the find bar over it. */
-  async function load(options: MountLogsOptions = {}): Promise<void> {
-    mountLogsDom(options);
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    mountLogsDom();
     find = await import('../renderer/logs/find.js');
     pane = await import('../renderer/logs/pane.js');
     elements = await import('../renderer/logs/elements.js');
     view = await import('../renderer/logs/view.js');
-  }
-
-  beforeEach(async () => {
-    vi.useFakeTimers();
-    await load();
   });
 
   afterEach(() => {
@@ -413,142 +403,6 @@ describe('renderer/logs/find.ts', () => {
       await import('../renderer/logs/find.js');
       expect(pressed(again.findCaseBtn)).toBe(false);
       getItem.mockRestore();
-    });
-  });
-
-  describe('the toggles’ shortcuts', () => {
-    const toggles = (): HTMLButtonElement[] => [
-      elements.findCaseBtn,
-      elements.findWordBtn,
-      elements.findRegexBtn,
-    ];
-
-    /** Press one chord in the box: `key` is what the layout types. */
-    function chord(
-      name: string,
-      code: string,
-      modifiers: KeyboardEventInit,
-    ): KeyboardEvent {
-      return key(elements.findInputEl, name, { code, ...modifiers });
-    }
-
-    it('toggles case, whole word and regex with Alt+C, Alt+W and Alt+R off macOS, like a click', () => {
-      pane.resetBuffer([entry('API api apis')]);
-      find.openFind();
-      search('api');
-      expect(chord('c', 'KeyC', { altKey: true }).defaultPrevented).toBe(true);
-      expect(pressed(elements.findCaseBtn)).toBe(true);
-      expect(hits()).toEqual(['api', 'api']);
-      expect(chord('w', 'KeyW', { altKey: true }).defaultPrevented).toBe(true);
-      expect(pressed(elements.findWordBtn)).toBe(true);
-      expect(hits()).toEqual(['api']);
-      expect(chord('r', 'KeyR', { altKey: true }).defaultPrevented).toBe(true);
-      expect(pressed(elements.findRegexBtn)).toBe(true);
-      chord('C', 'KeyC', { altKey: true, shiftKey: true });
-      expect(pressed(elements.findCaseBtn)).toBe(false);
-      expect(
-        JSON.parse(localStorage.getItem('devbar.logs.find') ?? '{}'),
-      ).toMatchObject({ caseSensitive: false, wholeWord: true, regex: true });
-    });
-
-    it('follows the letter the layout types off macOS, not the physical key', () => {
-      find.openFind();
-      // AZERTY types «w» on the key a QWERTY board calls Z, and «z» on its W.
-      expect(chord('z', 'KeyW', { altKey: true }).defaultPrevented).toBe(false);
-      expect(pressed(elements.findWordBtn)).toBe(false);
-      expect(chord('w', 'KeyZ', { altKey: true }).defaultPrevented).toBe(true);
-      expect(pressed(elements.findWordBtn)).toBe(true);
-    });
-
-    it('leaves AltGr (Ctrl+Alt) and Alt with Cmd/Win alone off macOS', () => {
-      find.openFind();
-      for (const [name, code] of [
-        ['c', 'KeyC'],
-        ['w', 'KeyW'],
-        ['r', 'KeyR'],
-      ] as const)
-        for (const held of [{ ctrlKey: true }, { metaKey: true }]) {
-          const event = chord(name, code, { altKey: true, ...held });
-          expect(
-            event.defaultPrevented,
-            `${code} ${Object.keys(held)[0]}`,
-          ).toBe(false);
-        }
-      expect(toggles().map(pressed)).toEqual([false, false, false]);
-    });
-
-    it('flips once per press, not on every repeat of a held key', () => {
-      find.openFind();
-      chord('c', 'KeyC', { altKey: true });
-      for (let i = 0; i < 3; i += 1) {
-        const held = chord('c', 'KeyC', { altKey: true, repeat: true });
-        expect(held.defaultPrevented).toBe(true);
-      }
-      expect(pressed(elements.findCaseBtn)).toBe(true);
-    });
-
-    it('names Alt+C, Alt+W and Alt+R in the tooltips and to assistive tech off macOS', () => {
-      const named = toggles().map((button) => [
-        button.getAttribute('title'),
-        button.getAttribute('aria-keyshortcuts'),
-      ]);
-      expect(named).toEqual([
-        ['Distinguir mayúsculas (Alt+C)', 'Alt+C'],
-        ['Palabra completa (Alt+W)', 'Alt+W'],
-        ['Expresión regular (Alt+R)', 'Alt+R'],
-      ]);
-    });
-
-    describe('on macOS', () => {
-      beforeEach(async () => {
-        await load({ platform: 'darwin' });
-      });
-
-      it('toggles with ⌥⌘C, ⌥⌘W and ⌥⌘R by physical key, since Option changes the letter', () => {
-        pane.resetBuffer([entry('API api apis')]);
-        find.openFind();
-        search('api');
-        const both = { altKey: true, metaKey: true };
-        expect(chord('ç', 'KeyC', both).defaultPrevented).toBe(true);
-        expect(pressed(elements.findCaseBtn)).toBe(true);
-        expect(hits()).toEqual(['api', 'api']);
-        expect(chord('∑', 'KeyW', both).defaultPrevented).toBe(true);
-        expect(pressed(elements.findWordBtn)).toBe(true);
-        expect(chord('®', 'KeyR', both).defaultPrevented).toBe(true);
-        expect(pressed(elements.findRegexBtn)).toBe(true);
-      });
-
-      it('leaves Option alone, so it still types «ç», «∑», «®» and «ć» in the box', () => {
-        find.openFind();
-        for (const [name, code] of [
-          ['ç', 'KeyC'],
-          ['∑', 'KeyW'],
-          ['®', 'KeyR'],
-          ['ć', 'KeyC'], // Polish Pro
-        ] as const) {
-          const event = chord(name, code, { altKey: true });
-          expect(event.defaultPrevented, name).toBe(false);
-        }
-        const withCtrl = chord('ç', 'KeyC', {
-          altKey: true,
-          metaKey: true,
-          ctrlKey: true,
-        });
-        expect(withCtrl.defaultPrevented).toBe(false);
-        expect(toggles().map(pressed)).toEqual([false, false, false]);
-      });
-
-      it('names Opción+Cmd+C, W and R in the tooltips, in words and to assistive tech', () => {
-        const named = toggles().map((button) => [
-          button.getAttribute('title'),
-          button.getAttribute('aria-keyshortcuts'),
-        ]);
-        expect(named).toEqual([
-          ['Distinguir mayúsculas (Opción+Cmd+C)', 'Alt+Meta+C'],
-          ['Palabra completa (Opción+Cmd+W)', 'Alt+Meta+W'],
-          ['Expresión regular (Opción+Cmd+R)', 'Alt+Meta+R'],
-        ]);
-      });
     });
   });
 

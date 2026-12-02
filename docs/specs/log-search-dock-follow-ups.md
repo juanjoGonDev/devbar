@@ -39,8 +39,8 @@ it is, where it lives, why it was left out, and how to fix it.
   writes the whole object on every toggle flip. With two windows open, a flip
   in one overwrites the toggles the other saved, and neither window shows the
   other's change until it is reopened.
-- **Where:** `renderer/logs/find.ts` (`loadOptions`, `saveOptions`,
-  `flipOption`).
+- **Where:** `renderer/logs/find.ts` (`loadOptions`, `saveOptions`, the
+  toggles' click handler).
 - **Why left:** it predates this change, and the worst outcome is a toggle
   that comes back in its previous state.
 - **Suggested fix:** listen to the `storage` event for `devbar.logs.find`;
@@ -62,41 +62,6 @@ it is, where it lives, why it was left out, and how to fix it.
 
 A second round of independent reviewers found the items below. They were
 accepted as minor and left out of the change for the same reason.
-
-### The macOS shortcuts follow the physical key, not the labelled one
-
-- **What:** on macOS, ⌥⌘C, ⌥⌘W and ⌥⌘R match `event.code`, the physical
-  key. On AZERTY or Dvorak the keys labelled W, C or R are other physical
-  keys, so the tooltip names one key and another one flips the toggle.
-- **Where:** `renderer/logs/find.ts` (`shortcutOption`, and the tooltips built
-  from `SHORTCUTS`).
-- **Why left:** Option changes `event.key` on macOS, so the physical key is
-  the only reliable signal there, and QWERTY boards are unaffected.
-- **Suggested fix:** resolve the labelled letter through
-  `navigator.keyboard.getLayoutMap()` when it is available, and match the
-  `event.code` that layout puts the letter on.
-
-### Alt+C, Alt+W and Alt+R never fire on Cyrillic or Greek layouts
-
-- **What:** off macOS the shortcuts match `event.key`. On a Cyrillic or Greek
-  layout that is a non-Latin letter («с», «ц», «к», or «ψ», «ς», «ρ»), so
-  none of the three chords ever matches.
-- **Where:** `renderer/logs/find.ts` (`shortcutOption`).
-- **Why left:** the buttons still work, and Latin layouts, AZERTY and Dvorak
-  included, are unaffected.
-- **Suggested fix:** when `event.key` is not an ASCII letter, fall back to
-  `event.code` (`KeyC`, `KeyW`, `KeyR`).
-
-### An IME composition with Alt held could flip a toggle
-
-- **What:** the shortcut handler does not check `event.isComposing`, so a
-  keystroke that is part of an IME composition, with Alt held, can flip a
-  toggle instead of reaching the composition. The Enter handler already
-  checks it.
-- **Where:** `renderer/logs/find.ts` (the `keydown` listener on `findEl`).
-- **Why left:** it needs an IME that composes with Alt held, which is rare.
-- **Suggested fix:** return early from the shortcut branch when
-  `event.isComposing` is true.
 
 ### The last lines stay hidden when the dock grows while following an idle log
 
@@ -167,13 +132,3 @@ The third round found nothing severe. These are the minor items it left.
 - **Why left:** the behaviour is right either way; only the proof is missing.
 - **Suggested fix:** a test that checks `keepReadingPlace` leaves `scrollTop`
   alone while following, before any repaint.
-
-### Screen readers hear the shortcut twice
-
-- **What:** the tooltip module copies each toggle's `title`, which now ends in
-  the shortcut, into `aria-label`, and `aria-keyshortcuts` announces it again.
-- **Where:** `renderer/tooltip.ts`, `renderer/logs/find.ts` (the toggles'
-  titles).
-- **Why left:** it is redundant rather than wrong.
-- **Suggested fix:** set an `aria-label` without the shortcut on the three
-  toggles, so the tooltip module keeps it.
