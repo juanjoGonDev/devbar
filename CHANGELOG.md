@@ -14,7 +14,8 @@ Todas las novedades relevantes de DevBar. El formato sigue
   vez por sesión y, como mucho, verás un aviso cada 30 minutos.
 - **Los fallos detectados esperan en la bandeja.** Lo que DevBar o tu IA
   proponen reportar se queda en una franja del menú de la bandeja, con
-  «Reportar…» y «Descartar», hasta que lo envías o lo descartas.
+  «Reportar…» y «Descartar», hasta que lo envías o lo descartas (mientras
+  DevBar siga abierto).
 - **Tu IA puede proponerte reportar un fallo de DevBar.** Un asistente
   conectado por MCP que detecte un fallo de DevBar puede proponer el reporte:
   verás «<asistente> ha detectado un problema» y, al revisarlo, su texto

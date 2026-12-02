@@ -15,6 +15,17 @@ import {
  * Main keeps the list (src/main/problem-reports.ts) and pushes every change.
  */
 
+/** A click this soon after the strip moved on to another report is the
+ *  second half of a double click aimed at the one before: ignored. */
+const CLICK_GUARD_MS = 400;
+let shownId: string | undefined;
+let shownAt = 0;
+const guarded =
+  (action: () => void): (() => void) =>
+  () => {
+    if (Date.now() - shownAt >= CLICK_GUARD_MS) action();
+  };
+
 const label = (report: PendingReport): string =>
   report.origin.kind === 'error'
     ? 'DevBar ha detectado un error'
@@ -25,6 +36,10 @@ function show(pending: readonly PendingReport[]): void {
   if (!el) return;
   const newest = pending[0];
   const behind = pending.length - 1;
+  if (newest?.id !== shownId) {
+    shownId = newest?.id;
+    shownAt = Date.now();
+  }
   paintStrip(
     el,
     newest
@@ -43,15 +58,16 @@ function show(pending: readonly PendingReport[]): void {
               ]
             : []),
           stripSpan('strip-spacer'),
+          // «Revisar…» for an assistant's report, as its notice says.
           stripTextButton(
-            'Reportar…',
-            () => void window.api.openReport(newest.id),
+            newest.origin.kind === 'assistant' ? 'Revisar…' : 'Reportar…',
+            guarded(() => void window.api.openReport(newest.id)),
           ),
           stripIconButton(
             'prestep-cancel',
             'x',
-            'Descartar',
-            () => void window.api.dismissReport(newest.id),
+            'Descartar el reporte',
+            guarded(() => void window.api.dismissReport(newest.id)),
           ),
         ]
       : null,

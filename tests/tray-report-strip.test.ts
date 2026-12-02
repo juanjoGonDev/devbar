@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   loadRendererWindow,
@@ -40,6 +40,7 @@ describe('renderer/tray/report-strip.ts', () => {
   afterEach(() => {
     tray?.close();
     tray = null;
+    vi.restoreAllMocks();
   });
 
   async function openTray(): Promise<RendererWindow> {
@@ -76,12 +77,32 @@ describe('renderer/tray/report-strip.ts', () => {
   });
 
   it('opens that report, or dismisses it', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
     const win = await openTray();
     await win.settle('pendingReports', [assistant, error]);
-    button('Reportar…').click();
-    button('Descartar').click();
+    now.mockReturnValue(5_000);
+    // «Revisar…» for an assistant's report, as its notice says.
+    button('Revisar…').click();
+    button('Descartar el reporte').click();
     expect(win.argsFor('openReport')).toEqual([['a1']]);
     expect(win.argsFor('dismissReport')).toEqual([['a1']]);
+  });
+
+  it('ignores the second click of a double click, on the report it uncovers', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    const win = await openTray();
+    await win.settle('pendingReports', [assistant, error]);
+    now.mockReturnValue(5_000);
+    button('Descartar el reporte').click();
+    await win.push('onPendingReports', [error]);
+    now.mockReturnValue(5_100);
+    button('Descartar el reporte').click();
+    button('Reportar…').click();
+    expect(win.argsFor('dismissReport')).toEqual([['a1']]);
+    expect(win.argsFor('openReport')).toEqual([]);
+    now.mockReturnValue(5_600);
+    button('Descartar el reporte').click();
+    expect(win.argsFor('dismissReport')).toEqual([['a1'], ['e1']]);
   });
 
   it('follows what main pushes, over an older first read', async () => {
