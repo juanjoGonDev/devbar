@@ -1,0 +1,200 @@
+# MCP temporary items and error reports: follow-ups
+
+The self-review of the branch that adds temporary MCP items, the
+«… ha detectado …» notices and `report_devbar_problem` found the items below.
+None is severe, so they were left out on purpose. Each entry says what it is,
+where it lives, why it was left out, and how to fix it.
+
+## Report notices
+
+### A gh outcome is painted on whatever report the dialog shows
+
+- **What:** gh is publishing report A. The user opens another report B, from a
+  notice or from «Reportar un fallo». When gh answers, «Issue creado…» is shown
+  on B and B's GitHub button stays locked.
+- **Where:** `renderer/report-modal.ts` (`runAction` sets `createdFrom =
+previewBody` when the answer arrives).
+- **Why left:** it needs a second report opened during the seconds gh takes.
+  The issue that was created is the right one; only the dialog's status is wrong.
+- **Suggested fix:** capture the preview (and subject) when «Publicar» is
+  clicked, and lock or paint only a dialog that still shows that report.
+
+### A notice clicked during the review replaces the draft
+
+- **What:** while the user edits the gh review of one report, clicking another
+  notice (or «Reportar…» in the tray) reloads the dialog with the new report.
+  The user's edits are lost.
+- **Where:** `renderer/config/sidebar-nav.ts` (`report:` goto),
+  `renderer/report-modal.ts` (`openReportModal`).
+- **Why left:** it needs a click on a second notice in the middle of a review.
+- **Suggested fix:** while the review is open with edits, keep the draft and
+  say that another report is waiting, or ask before replacing it.
+
+### Environmental errors are offered as DevBar bugs
+
+- **What:** any `console.error` can raise a notice. That includes an offline
+  update check (`[updates] check-failed`) and a user's command that fails to
+  start (`autoStart failed … spawn ENOENT`).
+- **Where:** `src/main/problem-reports.ts` (`errorRecorded`), and the callers
+  in `src/main/update-phase.ts`, `src/main/startup.ts` and
+  `src/main/schedule-runner.ts`.
+- **Why left:** the request was to offer to report any error DevBar records.
+  The rate limits keep it from nagging.
+- **Suggested fix:** log the failures that are not DevBar's with
+  `console.warn`, or let `errorRecorded` skip known environmental sources.
+
+### One failed update download raises two notices
+
+- **What:** a download failure logs an error, which raises the error notice,
+  and the updater then shows its own banner.
+  - With native notifications, the user gets two for one event.
+  - With the custom banner, the second banner replaces the first one, which
+    still counts as notified.
+- **Where:** `src/main/updater.ts`, `src/main/notification-banner.ts`.
+- **Why left:** the failure is still listed in the tray, and the update banner
+  says what happened.
+- **Suggested fix:** skip the error notice for failures that raise their own
+  banner, or count the gap only once a notice was actually displayed.
+
+### Assistant reports are not deduplicated
+
+- **What:** an assistant can propose the same report every 5 minutes, for
+  example in each new conversation.
+- **Where:** `src/main/problem-reports.ts` (`assistantProposed`).
+- **Why left:** each one needs the user's review anyway, and the gap bounds it.
+- **Suggested fix:** dedupe by normalized title per client per run.
+
+### Misleading answer when no notice can be shown
+
+- **What:** while DevBar quits, or in smoke mode, `report_devbar_problem` tells
+  the assistant that it reported something recently, but nothing was shown.
+- **Where:** `src/main/problem-reports.ts`,
+  `src/main/mcp/tools/report-tools.ts`.
+- **Why left:** it only happens while DevBar is closing.
+- **Suggested fix:** return a reason (`shown`, `too_soon`, `unavailable`) and
+  answer each one with its own message.
+
+### Untrusted text in the proposed issue title
+
+- **What:** the body shows an assistant's text, or an error's, only as code.
+  The proposed title carries it as plain text, so `@user`, `#123`, `[x](url)`
+  and bidi or zero-width characters reach the title.
+- **Where:** `src/report-issue.ts` (`issueTitle`).
+- **Why left:** the user reviews and can edit the title before anything is
+  published.
+- **Suggested fix:** clean the subject text for the title the way
+  `clientLabel` does, and strip `\p{Cf}`.
+
+### A client name like `www.example.com` becomes a link
+
+- **What:** `clientLabel` keeps dots, and GitHub autolinks `www.` names inside
+  the assistant note.
+- **Where:** `src/report-issue.ts` (`clientLabel`).
+- **Why left:** the name is the one the user approved, and it is reviewed.
+- **Suggested fix:** break a leading `www.`, or drop dots from the label.
+
+### `report_devbar_problem` sits in the read scope
+
+- **What:** any approved client with read access can raise a notice that names
+  itself and queue a draft, although the tool is not read-only.
+- **Where:** `src/main/mcp/tools/report-tools.ts` (`scope: 'read'`).
+- **Why left:** it publishes nothing and is rate limited, and read is the scope
+  every approved assistant has, which is the point of the tool.
+- **Suggested fix:** a dedicated scope, or a line in Settings › MCP saying that
+  read includes proposing reports.
+
+### Windows drops the pre-filled body for long subjects
+
+- **What:** the subject's text is not shortened for the URL. On Windows (2000
+  characters), an error with a stack trace or an assistant description over
+  about 1000 characters opens GitHub with the title alone. The full report is
+  on the clipboard, and the dialog says so.
+- **Where:** `src/report-issue.ts` (`subjectSections`, `prepareIssueReport`).
+- **Why left:** the existing clipboard fallback covers it, and gh is not
+  affected.
+- **Suggested fix:** shorten the subject in the URL body only, as the log tail
+  and the problems are.
+
+### A long typed title can exceed the Windows URL limit
+
+- **What:** `reviewedIssueUrl` fits the body but not the title. On Windows,
+  gh's fallback with a 256-character title of 3-byte characters builds a URL
+  past `openExternal`'s limit.
+- **Where:** `src/report-issue.ts` (`issueUrl`, `reviewedIssueUrl`).
+- **Why left:** it needs gh to fail and an unusually long non-Latin title.
+- **Suggested fix:** shorten the encoded title to the platform's budget.
+
+## Temporary items
+
+### A failed removal is forgotten
+
+- **What:** when a delete answers `ok: false` (a service that will not stop),
+  the item is audited as an error and dropped from `temporary.json`. It stays
+  in the configuration as a permanent item.
+- **Where:** `src/main/mcp/temporary-items.ts` (end of `sweepNow`).
+- **Why left:** it needs a stop that fails, and the audit records it.
+- **Suggested fix:** have `remove` answer whether it succeeded, and keep the
+  failed items and their skipped children for the next sweep.
+
+### An item confirmed after its session closed waits for the next start
+
+- **What:** a temporary create still awaiting the user's confirmation when its
+  session closes is tracked under a session that was already swept. It is
+  removed only at the next app start or MCP restart.
+- **Where:** `src/main/mcp/session.ts` (`close`),
+  `src/main/mcp/temporary-items.ts` (`add`).
+- **Why left:** it needs the user to approve a create after the assistant
+  disconnected.
+- **Suggested fix:** cancel the session's pending asks on close, or sweep an
+  item added for a session that already ended.
+
+### Sweeps are not serialized
+
+- **What:** two sweeps that run at the same time can delete the same item
+  twice. This happens when MCP is switched off and on during a sweep, or when
+  two sessions close together. The deletes are no-ops, but the audit and undo
+  entries are doubled.
+- **Where:** `src/main/mcp/temporary-items.ts`.
+- **Why left:** no data is lost.
+- **Suggested fix:** chain the sweeps through one promise.
+
+### Resumed after a crash, then removed
+
+- **What:** after a crash, a running temporary service is resumed at startup
+  and then swept a moment later, when MCP starts.
+- **Where:** `src/main.ts` (resume in `whenReady`, MCP start in
+  `scheduleBootWork`).
+- **Why left:** it needs a crash with a temporary service running, and the
+  result is a short extra run.
+- **Suggested fix:** skip ids listed in `temporary.json` when resuming, or
+  sweep first.
+
+### `temporary.json` is not written atomically
+
+- **What:** a crash in the middle of a write leaves a truncated file. It parses
+  as empty, so the leftovers are never removed.
+- **Where:** `src/main/mcp/local-endpoint.ts` (`save`).
+- **Why left:** it needs a crash during a write of a small file.
+- **Suggested fix:** write to a temp file and rename it, as
+  `src/error-journal.ts` does.
+
+### Another session's temporary workflow keeps a pre-script
+
+- **What:** a temporary pre-script used only by another session's temporary
+  workflow counts as used, so it is kept and stops being tracked.
+- **Where:** `src/main/mcp/temporary-items.ts` (`staying`).
+- **Why left:** it needs two sessions sharing temporary items.
+- **Suggested fix:** leave every listed temporary workflow out of `staying`,
+  whatever its session.
+
+### `undo_last_change` can undo DevBar's cleanup
+
+- **What:** a sweep's deletions are audited under the creating client, with an
+  undo token. That client's next `undo_last_change` can restore a swept item
+  as permanent instead of undoing its own last change.
+- **Where:** `src/main/mcp/temporary-items.ts` (`remove`),
+  `src/main/mcp/audit-log.ts` (`latestUndoable`).
+- **Why left:** it needs an undo right after a sweep, and the user can see and
+  revert it in the audit.
+- **Suggested fix:** keep sweep entries out of `latestUndoable`, for example
+  with a flag.
