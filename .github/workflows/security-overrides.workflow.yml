@@ -31,9 +31,11 @@ jobs:
     timeout-minutes: 5
     permissions: {}
     outputs:
-      url: ${{ steps.open.outputs.url }}
+      number: ${{ steps.open.outputs.number }}
+      head: ${{ steps.open.outputs.head }}
+      regenerate: ${{ steps.open.outputs.regenerate }}
     steps:
-      - name: Skip while a proposal is open
+      - name: Skip or regenerate an open proposal
         id: open
         env:
           GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
@@ -43,26 +45,48 @@ jobs:
             echo "::error title=Missing token::Configure REPOSITORY_AUTOMATION_TOKEN or PAT_FINE with Contents and Pull requests read/write."
             exit 1
           fi
-          # ponytail: one proposal at a time. Its branch may carry commits
-          # adapting the code, so it is never force-pushed; advisories that
-          # appear meanwhile are proposed once it is merged or closed.
+          # ponytail: one proposal at a time; advisories that appear while it
+          # is open are added when it is regenerated, merged or closed.
           # A fork can open a pull request from a branch with the same name,
           # so only this repository's own branch counts.
-          proposal=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --state open \
-            --json url,mergeable,isCrossRepository \
-            --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.url) \(.mergeable)"')
-          url=${proposal%% *}
-          if [[ "${proposal##* }" == CONFLICTING ]]; then
-            echo "::warning title=Proposal conflicts with ${BASE_BRANCH}::Close $url so the next run proposes it again, or rebase it."
-          elif [[ -n "$proposal" ]]; then
+          # A plain assignment, so a failed lookup stops the run instead of
+          # reading as "no proposal" and overwriting the open one's branch.
+          proposal=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --state open \
+            --json number,mergeable,commits,headRefOid,url,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0] // empty
+              | "\(.number) \(.mergeable) \(.commits | length) \(.headRefOid) \(.url)"')
+          read -r number mergeable commits head url <<<"$proposal"
+
+          # GitHub computes mergeability lazily after main moves.
+          if [[ "$mergeable" == UNKNOWN ]]; then
+            sleep 15
+            mergeable=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergeable --jq .mergeable)
+          fi
+
+          regenerate=false
+          if [[ -z "$number" ]]; then
+            echo "No open proposal."
+          elif [[ "$mergeable" == CONFLICTING && "$commits" == 1 ]]; then
+            # Only this workflow's own commit: it is rebuilt on top of main,
+            # the way Dependabot recreates its own pull requests.
+            regenerate=true
+            echo "::notice title=Regenerating proposal::$url conflicts with ${BASE_BRANCH}."
+          elif [[ "$mergeable" == CONFLICTING ]]; then
+            echo "::warning title=Proposal conflicts with ${BASE_BRANCH}::$url has commits of its own, so it is left as is. Rebase it, or close it so the next run proposes it again."
+          else
             echo "::notice title=Proposal already open::$url"
           fi
-          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "number=$number"
+            echo "head=$head"
+            echo "regenerate=$regenerate"
+          } >> "$GITHUB_OUTPUT"
 
   overrides:
     name: Propose overrides for advisories Dependabot cannot fix
     needs: proposal
-    if: needs.proposal.outputs.url == ''
+    if: needs.proposal.outputs.number == '' || needs.proposal.outputs.regenerate == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions: {}
@@ -82,6 +106,7 @@ jobs:
           node-version: 22
 
       - name: Fix advisories
+        id: fix
         run: |
           set -euo pipefail
           # In-range fixes first, so an override is only added where the
@@ -96,57 +121,87 @@ jobs:
             echo "$output"
             if grep -q ERR_PNPM_NO_MATURE_MATCHING_VERSION <<<"$output"; then
               echo "::notice title=Fix still in its release-age cooldown::Proposed once it is older than minimumReleaseAge."
-              git checkout -- .
+              echo "cooldown=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             exit 1
           fi
 
-      - name: Open pull request
+      - name: Open or regenerate the pull request
+        if: steps.fix.outputs.cooldown != 'true'
         # The token stays out of the pnpm step above.
         env:
           GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
+          PROPOSAL: ${{ needs.proposal.outputs.number }}
+          PROPOSAL_HEAD: ${{ needs.proposal.outputs.head }}
         run: |
           set -euo pipefail
           # A lockfile-only change stays inside the declared ranges, which
           # Dependabot's own security updates already cover.
           if git diff --quiet -- pnpm-workspace.yaml; then
+            if [[ -n "$PROPOSAL" ]]; then
+              gh pr close "$PROPOSAL" --repo "$GITHUB_REPOSITORY" \
+                --comment "${BASE_BRANCH} no longer needs these overrides."
+            fi
             echo "Nothing Dependabot cannot fix."
             exit 0
           fi
+
+          # Package names of the added overrides, e.g. `tar@<8.0.2: 8.0.2`.
+          mapfile -t packages < <(git diff -U0 pnpm-workspace.yaml \
+            | sed -n "s/^+  '\{0,1\}\(@\{0,1\}[^@]*\)@.*/\1/p" | sort -u)
+
+          # Dependabot's security pull request for the same package changes
+          # the same lockfile lines; whichever merged second would conflict.
+          # Its fix lands first and the next run builds on top of it.
+          dependabot=$(gh pr list --repo "$GITHUB_REPOSITORY" --author app/dependabot \
+            --state open --limit 100 --json url,title --jq '.[] | "\(.url) \(.title)"')
+          for package in "${packages[@]}"; do
+            if waiting=$(grep -F " bump ${package} from " <<<"$dependabot"); then
+              echo "::notice title=Waiting for Dependabot::${waiting%% *} updates ${package}; proposed after it merges."
+              exit 0
+            fi
+          done
+
+          printf -v joined '%s, ' "${packages[@]}"
+          joined=${joined%, }
+          title="fix(deps): patch the ${joined:-dependency} security advisories"
 
           # Hooks the install above may have written never run with the token.
           git config core.hooksPath /dev/null
           actor=$(gh api user --jq .login)
           git config user.name "$actor"
           git config user.email "${actor}@users.noreply.github.com"
-
-          # Package names of the added overrides, e.g. `tar@<8.0.2: 8.0.2`.
-          packages=$(git diff -U0 pnpm-workspace.yaml \
-            | sed -n "s/^+  '\{0,1\}\(@\{0,1\}[^@]*\)@.*/\1/p" \
-            | sort -u | paste -sd, - | sed 's/,/, /g')
-          title="fix(deps): patch the ${packages:-dependency} security advisories"
-
           git switch -c "$FIX_BRANCH"
           git commit -am "$title"
 
+          # Regenerating replaces only the commit that was read above, so a
+          # commit pushed since then makes the push fail instead of being lost.
+          # Without a proposal, it overwrites a branch left by a closed one.
+          lease=--force
+          if [[ -n "$PROPOSAL_HEAD" ]]; then
+            lease="--force-with-lease=refs/heads/${FIX_BRANCH}:${PROPOSAL_HEAD}"
+          fi
           authorization=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
           echo "::add-mask::$authorization"
-          # Overwrites only a branch left behind by a closed proposal.
           git -c http.extraheader="Authorization: Basic $authorization" \
-            push --force origin "HEAD:refs/heads/${FIX_BRANCH}"
+            push "$lease" origin "HEAD:refs/heads/${FIX_BRANCH}"
 
           body=$(cat <<EOF
-          Automated by the scheduled **Security overrides** workflow. These advisories have no Dependabot pull request because their fix is outside the range a parent package declares.
+          Automated by the scheduled **🛡️ Security overrides** workflow. These advisories have no Dependabot pull request because their fix is outside the range a parent package declares.
 
           \`\`\`diff
           $(git diff HEAD~1 -- pnpm-workspace.yaml)
           \`\`\`
 
-          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; the workflow never overwrites an open proposal. Closing it is not enough to decline an advisory, since the next run proposes it again: add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
+          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; once it has commits of its own, the workflow no longer regenerates it. Closing it is not enough to decline an advisory, since the next run proposes it again: add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
           EOF
           )
 
+          if [[ -n "$PROPOSAL" ]]; then
+            gh pr edit "$PROPOSAL" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            exit 0
+          fi
           gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base "$BASE_BRANCH" \
