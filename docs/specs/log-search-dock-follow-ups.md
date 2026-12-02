@@ -79,21 +79,6 @@ accepted as minor and left out of the change for the same reason.
 
 The third round found nothing severe. These are the minor items it left.
 
-### Folded stack rows confuse the top-line search
-
-- **What:** `topEntryInView` binary-searches the drawn rows by
-  `offsetTop + offsetHeight`. Rows inside a folded stack are hidden
-  (`display: none`) and read 0 for both, which breaks the ordering the search
-  relies on. With a folded block at a probe point it can return a row far
-  below the screen. The reading place then drifts by however much the rows in
-  between rewrapped, and the first hit is counted from that row too.
-- **Where:** `renderer/logs/reading-place.ts` (`topEntryInView`).
-- **Why left:** it needs a folded stack at a probe point while the bar opens
-  or closes, and the result is a small scroll drift. The search itself
-  predates this change.
-- **Suggested fix:** skip `.folded` rows (or rows with `offsetParent === null`)
-  while probing.
-
 ### Closing near the tail resumes live following
 
 - **What:** paused by scrolling to within the dock's height (2 to 5 lines) of

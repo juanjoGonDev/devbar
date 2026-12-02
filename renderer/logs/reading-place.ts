@@ -18,19 +18,23 @@ export interface ReadingPlace {
   offset: number;
 }
 
-/** The first drawn line the reader can actually see. */
+/**
+ * The first drawn line the reader can actually see. Rows inside a folded
+ * stack are drawn but hidden (`.folded`, `display: none`): they have no box
+ * and read 0 for their top and height, so they are skipped.
+ *
+ * ponytail: a linear scan, because those zeros break the ordering a binary
+ * search needs. The drawn window caps at 900 rows (`WINDOW_ROWS +
+ * EDGE_CHUNK` in `log-view/pane.ts`); binary-search the laid-out rows if
+ * that cap ever grows by an order of magnitude.
+ */
 export function topEntryInView(): number {
-  const rows = linesEl.children;
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const row = rows[mid] as HTMLElement;
-    if (row.offsetTop + row.offsetHeight <= mainEl.scrollTop) lo = mid + 1;
-    else hi = mid;
+  for (const row of linesEl.children as HTMLCollectionOf<HTMLElement>) {
+    if (row.classList.contains('folded')) continue;
+    if (row.offsetTop + row.offsetHeight > mainEl.scrollTop)
+      return Number(row.dataset.eidx);
   }
-  const row = rows[lo] as HTMLElement | undefined;
-  return row ? Number(row.dataset.eidx) : (buffer.visible[0] ?? 0);
+  return buffer.visible[0] ?? 0;
 }
 
 function drawnRow(entryIndex: number): HTMLElement | null {
