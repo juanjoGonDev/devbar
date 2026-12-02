@@ -163,6 +163,8 @@ const api: DevBarApi = {
   onRemotePairRequest: (cb) => subscribe('remote:pairRequest', cb),
   onRemotePairRequestClosed: (cb) => subscribe('remote:pairRequestClosed', cb),
   getMcpState: () => ipcRenderer.invoke('mcp:getState'),
+  getMcpTemporary: () => ipcRenderer.invoke('mcp:temporary'),
+  onMcpTemporary: (cb) => subscribe('mcp:temporary', cb),
   setMcpEnabled: (enabled) => ipcRenderer.invoke('mcp:setEnabled', { enabled }),
   approveMcpClient: (id, scopes) =>
     ipcRenderer.invoke('mcp:approveClient', { id, scopes }),

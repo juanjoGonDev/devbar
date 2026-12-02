@@ -49,7 +49,10 @@ function sameToken(expected: string, given: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export function createSocketEndpoint(deps: SocketEndpointDeps): McpEndpoint {
+/** The socket alone: local-endpoint.ts adds what is temporary. */
+export function createSocketEndpoint(
+  deps: SocketEndpointDeps,
+): Omit<McpEndpoint, 'temporary'> {
   const socketPath = mcpSocketPath(deps.home, deps.platform);
   const tokenPath = mcpTokenPath(deps.home, deps.platform);
   const sockets = new Set<Duplex>();

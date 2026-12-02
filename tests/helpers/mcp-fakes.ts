@@ -277,6 +277,7 @@ export async function mcpHarness(
       },
       changes,
       audit,
+      changed: () => undefined,
     }),
     proposeReport: (draft) => {
       proposals.push(draft);

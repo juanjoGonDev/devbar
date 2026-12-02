@@ -39,6 +39,7 @@ function core() {
     home,
     changes: createConfigChanges(fakeConfigPort(fakeRuntime())),
     proposeReport: () => true,
+    temporaryChanged: () => undefined,
     clients: createClientStore({
       read: () => undefined,
       write: () => undefined,

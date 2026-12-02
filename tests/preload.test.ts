@@ -273,6 +273,7 @@ const FORWARDS: readonly Forward[] = [
   ],
   ['openReport', (api) => api.openReport('a1'), 'window:openReport', ['a1']],
   ['pendingReports', (api) => api.pendingReports(), 'reports:list', []],
+  ['getMcpTemporary', (api) => api.getMcpTemporary(), 'mcp:temporary', []],
   ['dismissReport', (api) => api.dismissReport('a'), 'reports:dismiss', ['a']],
   ['hideTray', (api) => api.hideTray(), 'window:hideTray', []],
   [
@@ -657,6 +658,7 @@ const SUBSCRIPTIONS: readonly SubscriptionCase[] = [
   ['onUpdateStatus', (api, cb) => api.onUpdateStatus(cb), 'updates:status'],
   ['onUpdatePhase', (api, cb) => api.onUpdatePhase(cb), 'updates:phase'],
   ['onPendingReports', (api, cb) => api.onPendingReports(cb), 'reports:list'],
+  ['onMcpTemporary', (api, cb) => api.onMcpTemporary(cb), 'mcp:temporary'],
   [
     'onWorkflowsUpdate',
     (api, cb) => api.onWorkflowsUpdate(cb),

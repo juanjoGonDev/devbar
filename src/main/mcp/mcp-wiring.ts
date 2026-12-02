@@ -234,6 +234,8 @@ export function mcpFor(app: McpAppWiring): McpApp {
             ...core,
             changes,
             proposeReport: app.problemReports.assistantProposed,
+            temporaryChanged: (marks) =>
+              sendToRenderers(app.registry, 'mcp:temporary', marks),
           },
           runtime,
           app.host.appVersion(),

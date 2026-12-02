@@ -87,6 +87,7 @@ function store(
     published: () => undefined,
     refreshed: () => undefined,
   });
+  const pushes: unknown[] = [];
   const file = {
     content: JSON.stringify(
       leftover.map((slice): TemporaryItem => ({
@@ -105,8 +106,9 @@ function store(
     },
     changes: createConfigChanges(port),
     audit,
+    changed: (marks) => pushes.push(marks),
   });
-  return { temporary, port, audit, file };
+  return { temporary, port, audit, file, pushes };
 }
 
 describe('src/main/mcp/temporary-items.ts', () => {
@@ -303,6 +305,32 @@ describe('src/main/mcp/temporary-items.ts', () => {
     };
 
     await expect(temporary.sweep()).resolves.toBeUndefined();
+  });
+
+  it('lists what is temporary and who made it, and says when that changes', async () => {
+    const runtime = fakeRuntime();
+    const { temporary, pushes } = store(runtime, [
+      { kind: 'command', groupId: 'front', id: 'vite' },
+      { kind: 'group', groupId: 'back' },
+    ]);
+    expect(temporary.list()).toEqual([
+      { kind: 'command', groupId: 'front', id: 'vite', client: 'Claude Code' },
+      { kind: 'group', groupId: 'back', id: 'back', client: 'Claude Code' },
+    ]);
+    temporary.add({
+      slice: { kind: 'workflow', id: 'wf1' },
+      session: 's2',
+      clientId: 'c2',
+      clientName: 'Codex',
+    });
+    expect(pushes.at(-1)).toContainEqual({
+      kind: 'workflow',
+      groupId: null,
+      id: 'wf1',
+      client: 'Codex',
+    });
+    await temporary.sweep('s2');
+    expect(pushes.at(-1)).toHaveLength(2);
   });
 
   it('skips, silently, an item that was already deleted', async () => {

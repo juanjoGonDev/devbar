@@ -15,6 +15,7 @@ import type {
   McpScopeKey,
   McpScopes,
   McpState,
+  TemporaryMark,
 } from '../../ipc-contract/mcp-api.js';
 import type { SimpleResult } from '../../ipc-contract/simple-result.js';
 import { errorMessage } from '../ipc-validators.js';
@@ -36,6 +37,8 @@ export interface McpEndpoint {
   start(): Promise<void>;
   stop(): Promise<void>;
   listening(): boolean;
+  /** What assistants created as temporary. */
+  temporary(): TemporaryMark[];
 }
 
 export interface McpControlDeps {
@@ -58,6 +61,8 @@ export interface McpControlDeps {
 
 export interface McpControl {
   state(): McpState;
+  /** What assistants created as temporary, for the windows to mark. */
+  temporary(): TemporaryMark[];
   setEnabled(enabled: boolean): Promise<McpState>;
   /** Boot: brings the endpoint up when the switch is on. */
   startIfEnabled(): Promise<void>;
@@ -150,6 +155,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
 
   return {
     state,
+    temporary: () => deps.endpoint.temporary(),
     setEnabled: async (enabled) => {
       deps.settings.save({ ...deps.settings.get(), enabled });
       if (enabled) await start();

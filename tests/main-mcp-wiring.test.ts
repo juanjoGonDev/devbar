@@ -53,6 +53,7 @@ function harness() {
         start: () => Promise.resolve(),
         stop: () => Promise.resolve(),
         listening: () => false,
+        temporary: () => [],
       }),
       restore: () => Promise.resolve({ ok: true }),
     },

@@ -6,6 +6,7 @@ import type { ConfigChanges } from './config-changes.js';
 import type { McpEndpoint } from './mcp-control.js';
 import type { McpCore } from './mcp-wiring.js';
 import type { AssistantDraft } from '../problem-reports.js';
+import type { TemporaryMark } from '../../ipc-contract/mcp-api.js';
 import type { McpRuntime } from './runtime.js';
 import { createSession, type Session } from './session.js';
 import { createSocketEndpoint } from './socket-endpoint.js';
@@ -33,6 +34,8 @@ export function localEndpoint(
   core: McpCore & {
     changes: ConfigChanges;
     proposeReport(draft: AssistantDraft): boolean;
+    /** What is temporary changed: the windows mark it. */
+    temporaryChanged(marks: TemporaryMark[]): void;
   },
   runtime: McpRuntime,
   version: string,
@@ -52,6 +55,7 @@ export function localEndpoint(
       fs.writeFileSync(temporaryPath, content, { mode: OWNER_ONLY_FILE }),
     changes: core.changes,
     audit: core.audit,
+    changed: (marks) => core.temporaryChanged(marks),
   });
   const endpoint = createSocketEndpoint({
     home: core.home,
@@ -93,6 +97,7 @@ export function localEndpoint(
   });
   return {
     ...endpoint,
+    temporary: () => temporary.list(),
     start: async () => {
       // No session is open yet: whatever is still listed outlived its own.
       await temporary.sweep();

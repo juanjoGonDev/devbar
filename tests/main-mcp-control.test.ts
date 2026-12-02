@@ -86,6 +86,9 @@ function harness(
         return Promise.resolve();
       },
       listening: () => listening,
+      temporary: () => [
+        { kind: 'workflow', groupId: null, id: 'wf1', client: 'Codex' },
+      ],
     },
     connectCommand: () => COMMANDS,
     restore: () => {
@@ -173,6 +176,7 @@ describe('src/main/mcp/mcp-control.ts', () => {
           return Promise.resolve();
         },
         listening: () => listening,
+        temporary: () => [],
       },
     });
 
@@ -211,6 +215,12 @@ describe('src/main/mcp/mcp-control.ts', () => {
       settings: { enabled: true },
       listening: true,
     });
+  });
+
+  it('says what assistants created as temporary', () => {
+    expect(harness().control.temporary()).toEqual([
+      { kind: 'workflow', groupId: null, id: 'wf1', client: 'Codex' },
+    ]);
   });
 
   it('reports why the endpoint could not start, in Spanish', async () => {

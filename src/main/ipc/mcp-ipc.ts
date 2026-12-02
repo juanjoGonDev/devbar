@@ -41,6 +41,7 @@ export interface McpIpcDeps {
     | 'setAuditRetention'
     | 'answerConfirm'
     | 'listConfirms'
+    | 'temporary'
   >;
 }
 
@@ -52,6 +53,7 @@ export function registerMcpIpc(ipc: IpcRegistrar, deps: McpIpcDeps): void {
   const { mcp } = deps;
 
   ipc.handle('mcp:getState', () => mcp.state());
+  ipc.handle('mcp:temporary', () => mcp.temporary());
   ipc.handle('mcp:setEnabled', (_e: IpcMainInvokeEvent, payload: unknown) =>
     mcp.setEnabled(ipcBooleanField(payload, 'enabled')),
   );

@@ -1,4 +1,5 @@
 import type { Workflow } from '../../domain-types.js';
+import type { TemporaryMark } from '../../ipc-contract/mcp-api.js';
 import { errorMessage } from '../ipc-validators.js';
 import type { AuditLog } from './audit-log.js';
 import type {
@@ -39,13 +40,40 @@ export interface TemporaryItemsDeps {
   save(content: string): void;
   changes: ConfigChanges;
   audit: AuditLog;
+  /** The list changed: the windows mark what is temporary. */
+  changed(marks: TemporaryMark[]): void;
 }
 
 export interface TemporaryItems {
   add(item: TemporaryItem): void;
+  /** What is temporary now, and who created it. */
+  list(): TemporaryMark[];
   /** Removes what `session` created, or everything left over (startup).
    *  Never throws: a session closing or MCP starting must not fail on it. */
   sweep(session?: string): Promise<void>;
+}
+
+function markOf({ slice, clientName }: TemporaryItem): TemporaryMark {
+  if (slice.kind === 'workflow')
+    return {
+      kind: 'workflow',
+      groupId: null,
+      id: slice.id,
+      client: clientName,
+    };
+  if (slice.kind === 'group')
+    return {
+      kind: 'group',
+      groupId: slice.groupId,
+      id: slice.groupId,
+      client: clientName,
+    };
+  return {
+    kind: slice.kind,
+    groupId: slice.groupId,
+    id: slice.id,
+    client: clientName,
+  };
 }
 
 /** The handler delete_* calls for it, and its payload. */
@@ -107,7 +135,9 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   let items = parse(deps.load());
   // A list that cannot be written costs the leftovers' cleanup after a
   // crash, never the session or the MCP switch: neither may throw.
+  const list = (): TemporaryMark[] => items.map(markOf);
   const persist = (): void => {
+    deps.changed(list());
     try {
       deps.save(JSON.stringify(items));
     } catch (failure) {
@@ -188,6 +218,7 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   };
 
   return {
+    list,
     add: (item) => {
       items.push(item);
       persist();

@@ -290,8 +290,25 @@ export type McpMutationResult =
   { ok: true; state: McpState } | { ok: false; error: string };
 
 /** The MCP calls of the window API (part of `DevBarApi`). */
+/**
+ * Something an assistant created as temporary: DevBar removes it when that
+ * assistant's MCP session ends, and the windows mark it as such.
+ */
+export interface TemporaryMark {
+  kind: 'group' | 'command' | 'action' | 'prescript' | 'workflow';
+  /** The group it belongs to, or is; null for a workflow. */
+  groupId: string | null;
+  /** Its own id (a group's is its group id). */
+  id: string;
+  /** The assistant that created it, by the name the user approved. */
+  client: string;
+}
+
 export interface McpApi {
   getMcpState(): Promise<McpState>;
+  /** What assistants created as temporary, and its changes. */
+  getMcpTemporary(): Promise<TemporaryMark[]>;
+  onMcpTemporary(callback: (marks: TemporaryMark[]) => void): () => void;
   /** Persists the switch and starts/stops the local endpoint. */
   setMcpEnabled(enabled: boolean): Promise<McpState>;
   /** Lets a pending (or revoked) client in, with these scopes on the defaults. */
