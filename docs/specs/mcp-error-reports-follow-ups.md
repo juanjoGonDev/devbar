@@ -124,6 +124,30 @@ previewBody` when the answer arrives).
 - **Why left:** it needs gh to fail and an unusually long non-Latin title.
 - **Suggested fix:** shorten the encoded title to the platform's budget.
 
+### A report forgotten between its preview and its send goes out plain
+
+- **What:** if the report a dialog shows is pushed out of main's bound while
+  the dialog is open, «Copiar» and the browser flow send a plain report
+  instead. gh is not affected: it publishes the reviewed text.
+- **Where:** `src/main/ipc/app-ipc.ts` (`subject(...)` looked up again at send
+  time), `src/main/problem-reports.ts` (`offer`).
+- **Why left:** it needs 20 more reports of the same kind while the dialog is
+  open, and reports the user already dealt with go first.
+- **Suggested fix:** answer an error for a report id main no longer knows,
+  instead of falling back to a plain report.
+
+### The tray strip hides which error it would dismiss
+
+- **What:** the strip says «DevBar ha detectado un error» for every error, and
+  the error's line is only a tooltip. Keyboard and screen-reader users cannot
+  tell which one «Descartar el reporte» drops. After a dismiss, the focus goes
+  back to the document.
+- **Where:** `renderer/tray/report-strip.ts`.
+- **Why left:** «Reportar…» shows the whole report before anything is sent.
+- **Suggested fix:** show the error's line in the strip, as the update strip
+  shows a failure's reason, and keep the focus on the strip's buttons when it
+  repaints.
+
 ## Temporary items
 
 ### A failed removal is forgotten
