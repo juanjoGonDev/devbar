@@ -16,19 +16,56 @@ concurrency:
   group: security-overrides
   cancel-in-progress: false
 
+# Every push and gh call authenticates with the automation token, so
+# GITHUB_TOKEN needs no permissions. A pull request opened with GITHUB_TOKEN
+# would not trigger CI either.
+env:
+  BASE_BRANCH: main
+  FIX_BRANCH: fix/security-overrides
+
 jobs:
-  overrides:
-    name: Propose overrides for advisories Dependabot cannot fix
+  proposal:
+    name: Find an open proposal
     if: github.repository == 'juanjoGonDev/devbar'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Every push and gh call authenticates with the automation token, so
-    # GITHUB_TOKEN needs no permissions. A pull request opened with
-    # GITHUB_TOKEN would not trigger CI either.
+    timeout-minutes: 5
     permissions: {}
-    env:
-      BASE_BRANCH: main
-      FIX_BRANCH: fix/security-overrides
+    outputs:
+      url: ${{ steps.open.outputs.url }}
+    steps:
+      - name: Skip while a proposal is open
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error title=Missing token::Configure REPOSITORY_AUTOMATION_TOKEN or PAT_FINE with Contents and Pull requests read/write."
+            exit 1
+          fi
+          # ponytail: one proposal at a time. Its branch may carry commits
+          # adapting the code, so it is never force-pushed; advisories that
+          # appear meanwhile are proposed once it is merged or closed.
+          # A fork can open a pull request from a branch with the same name,
+          # so only this repository's own branch counts.
+          proposal=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --state open \
+            --json url,mergeable,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0] // empty | "\(.url) \(.mergeable)"')
+          url=${proposal%% *}
+          if [[ "${proposal##* }" == CONFLICTING ]]; then
+            echo "::warning title=Proposal conflicts with ${BASE_BRANCH}::Close $url so the next run proposes it again, or rebase it."
+          elif [[ -n "$proposal" ]]; then
+            echo "::notice title=Proposal already open::$url"
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+  overrides:
+    name: Propose overrides for advisories Dependabot cannot fix
+    needs: proposal
+    if: needs.proposal.outputs.url == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
     steps:
       - name: Checkout default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,50 +81,42 @@ jobs:
         with:
           node-version: 22
 
-      - name: Skip while a proposal is open
-        id: open
-        env:
-          GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
-        run: |
-          set -euo pipefail
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::error title=Missing token::Configure REPOSITORY_AUTOMATION_TOKEN or PAT_FINE with Contents and Pull requests read/write."
-            exit 1
-          fi
-          # ponytail: one proposal at a time. Its branch may carry commits
-          # adapting the code, so it is never force-pushed; advisories that
-          # appear meanwhile are proposed once it is merged or closed.
-          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --state open --json url --jq '.[0].url // ""')
-          if [[ -n "$open" ]]; then
-            echo "::notice title=Proposal already open::$open"
-          fi
-          echo "url=$open" >> "$GITHUB_OUTPUT"
-
       - name: Fix advisories
-        if: steps.open.outputs.url == ''
         run: |
           set -euo pipefail
           # In-range fixes first, so an override is only added where the
-          # parent's range has none. Both keep minimumReleaseAge: a fix newer
-          # than the cooldown fails the install and is retried the next day.
-          # This exits non-zero while advisories remain; the override pass
-          # below is the one that has to succeed.
+          # parent's range has none. This exits non-zero while advisories
+          # remain; the override pass below is the one that has to succeed.
           pnpm audit --fix update --no-add-release-age-exclusions || true
           pnpm audit --fix override --no-add-release-age-exclusions
-          pnpm install --lockfile-only
+          # Both passes keep minimumReleaseAge. A fix younger than it cannot
+          # be installed yet, so this run proposes nothing and a later one
+          # does once the fix has aged.
+          if ! output=$(pnpm install --lockfile-only 2>&1); then
+            echo "$output"
+            if grep -q ERR_PNPM_NO_MATURE_MATCHING_VERSION <<<"$output"; then
+              echo "::notice title=Fix still in its release-age cooldown::Proposed once it is older than minimumReleaseAge."
+              git checkout -- .
+              exit 0
+            fi
+            exit 1
+          fi
 
       - name: Open pull request
-        if: steps.open.outputs.url == ''
         # The token stays out of the pnpm step above.
         env:
           GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
         run: |
           set -euo pipefail
-          if git diff --quiet; then
-            echo "Nothing to fix."
+          # A lockfile-only change stays inside the declared ranges, which
+          # Dependabot's own security updates already cover.
+          if git diff --quiet -- pnpm-workspace.yaml; then
+            echo "Nothing Dependabot cannot fix."
             exit 0
           fi
 
+          # Hooks the install above may have written never run with the token.
+          git config core.hooksPath /dev/null
           actor=$(gh api user --jq .login)
           git config user.name "$actor"
           git config user.email "${actor}@users.noreply.github.com"
@@ -114,7 +143,7 @@ jobs:
           $(git diff HEAD~1 -- pnpm-workspace.yaml)
           \`\`\`
 
-          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; the workflow never overwrites an open proposal. To decline an advisory instead, add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
+          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; the workflow never overwrites an open proposal. Closing it is not enough to decline an advisory, since the next run proposes it again: add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
           EOF
           )
 
