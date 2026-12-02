@@ -117,6 +117,11 @@ export interface ImportPreview {
   preScriptsCount: number;
   hasGlobalSettings: boolean;
 }
+/** Where the report a notice opened came from: an error DevBar recorded,
+ *  or an assistant, by the name the user approved it under. */
+export type ReportOrigin =
+  { kind: 'error' } | { kind: 'assistant'; client: string };
+
 export interface PrescriptConfirmContext {
   name: string;
   command: string;
@@ -390,9 +395,15 @@ export interface DevBarApi
   /** Copies the bug report to the clipboard and opens GitHub's new-issue
    *  form; bodyIncluded says whether the body rides in the URL or the
    *  user has to paste it. */
-  /** With gh, `body` is the text the user reviewed; main redacts it again
-   *  and fits it to GitHub's limit before publishing. */
-  reportIssue(options?: { viaGh?: boolean; body?: string }): Promise<{
+  /** With gh, `body` and `title` are what the user reviewed; main redacts
+   *  them again and fits them to GitHub's limits before publishing.
+   *  `subject` is the id of the report a notice opened. */
+  reportIssue(options?: {
+    viaGh?: boolean;
+    body?: string;
+    title?: string;
+    subject?: string;
+  }): Promise<{
     ok: boolean;
     bodyIncluded?: boolean;
     /** `viaGh` worked: the issue exists (its page may have failed to
@@ -414,16 +425,19 @@ export interface DevBarApi
   reportGhAvailable(): Promise<boolean>;
   /** Same report to the clipboard, but nothing opens: for the user who
    *  prefers pasting it wherever they like. */
-  copyReport(): Promise<{ ok: boolean; error?: string }>;
+  copyReport(subject?: string): Promise<{ ok: boolean; error?: string }>;
   /** The report text as it would be copied, plus how many recent errors
    *  and warnings it lists — for the dialog, before any action. */
-  reportPreview(): Promise<{
+  reportPreview(subject?: string): Promise<{
     ok: boolean;
     text?: string;
     errors?: number;
     warnings?: number;
     /** What gh would publish, for the review before it does. */
     ghBody?: string;
+    title?: string;
+    /** Set when a notice opened it: who detected the problem. */
+    origin?: ReportOrigin;
     error?: string;
   }>;
   /**

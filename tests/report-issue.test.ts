@@ -728,6 +728,131 @@ describe('src/report-issue.ts', () => {
     });
   });
 
+  describe('report subjects', () => {
+    const problem = {
+      ts: '2026-12-02T10:00:00.000Z',
+      version: '0.9.3',
+      level: 'error' as const,
+      source: 'renderer:config',
+      message: 'TypeError: x is undefined\n    at render (config.js:10)',
+      count: 3,
+      session: '2026-12-02T09:00:00.000Z',
+    };
+    const assistant = {
+      kind: 'assistant' as const,
+      client: 'Claude Code',
+      title: 'start falla con un grupo vacío',
+      description:
+        'Al llamar a start sobre un grupo sin comandos, DevBar responde un error interno.',
+      steps: '1. Crea un grupo vacío\n2. Llama a start',
+    };
+
+    it('titles a detected error after the first line of its message', () => {
+      expect(issueTitle({ ...ctx, subject: { kind: 'error', problem } })).toBe(
+        'Error en DevBar 0.9.3 (linux-arm64): TypeError: x is undefined',
+      );
+    });
+
+    it("titles an assistant's report after its own title, on one line", () => {
+      expect(
+        issueTitle({
+          ...ctx,
+          subject: { ...assistant, title: '  falla\n\tstart\u0000  ' },
+        }),
+      ).toBe('falla start — DevBar 0.9.3 (linux-arm64)');
+    });
+
+    it('caps a long subject title', () => {
+      const title = issueTitle({
+        ...ctx,
+        subject: { ...assistant, title: 'x'.repeat(500) },
+      });
+      expect(title.length).toBeLessThanOrEqual(160);
+      expect(title).toContain('…');
+    });
+
+    it('prefers the title the user reviewed', () => {
+      expect(
+        issueTitle({
+          ...ctx,
+          subject: { kind: 'error', problem },
+          title: 'Mi título',
+        }),
+      ).toBe('Mi título');
+    });
+
+    it('asks a person for what happened and how to reproduce it', () => {
+      const body = buildIssueBody(ctx);
+      expect(body).toContain('### ¿Qué ha pasado?\n\n(describe el problema)');
+      expect(body).toContain('### Pasos para reproducirlo');
+    });
+
+    it('puts a detected error first, fenced', () => {
+      const body = buildIssueBody({
+        ...ctx,
+        subject: { kind: 'error', problem: { ...problem, message: 'a ``` b' } },
+      });
+      const what = body.split('### Pasos para reproducirlo')[0] ?? '';
+      expect(what).toContain('DevBar ha detectado este error');
+      expect(what).toContain('[error] [renderer:config]');
+      expect(what).toContain('````text');
+      expect(what).toContain('a ``` b');
+    });
+
+    it("labels an assistant's text as unverified AI output and fences it", () => {
+      const body = buildIssueBody({
+        ...ctx,
+        subject: {
+          ...assistant,
+          client: '@juanjo [x](http://evil) `Bot`',
+          description: 'ping @juanjo ![](http://evil/p.png) ```',
+        },
+      });
+      const what = body.split('### Pasos para reproducirlo')[0] ?? '';
+      expect(what).toContain('> [!WARNING]');
+      expect(what).toContain('generado por un asistente de IA');
+      // The client name cannot mention, link or break the quote.
+      expect(what).toContain('«juanjo xhttpevil Bot»');
+      // The text itself only ever renders as code.
+      expect(what).toContain(
+        '````text\nping @juanjo ![](http://evil/p.png) ```\n````',
+      );
+      expect(body).toContain(
+        '### Pasos para reproducirlo\n\n```text\n1. Crea un grupo vacío\n2. Llama a start\n```',
+      );
+    });
+
+    it('says when the assistant gave no steps', () => {
+      const body = buildIssueBody({
+        ...ctx,
+        subject: { ...assistant, steps: undefined },
+      });
+      expect(body).toContain(
+        '### Pasos para reproducirlo\n\n(el asistente no los ha indicado)',
+      );
+    });
+
+    it("redacts the subject's text before it reaches any sink", () => {
+      const report = prepareIssueReport(
+        {
+          ...ctx,
+          subject: {
+            ...assistant,
+            title: 'fallo en /home/ana/app',
+            description: 'token=ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+          },
+        },
+        '',
+        { homeDir: '/home/ana' },
+      );
+      expect(report.title).toContain('fallo en ~/app');
+      expect(report.clipboardText).not.toContain('ghp_abcdefghijklmnop');
+      expect(report.clipboardText).not.toContain('/home/ana');
+      expect(urlBody(report)).not.toContain('ghp_abcdefghijklmnop');
+      expect(decodeURIComponent(report.url)).toContain('fallo en ~/app');
+    });
+  });
+
   describe('prepareIssueReport', () => {
     it('pre-fills the GitHub form and copies a fuller report', () => {
       const report = prepareIssueReport(ctx, 'warn line\nerror line');
@@ -781,6 +906,11 @@ describe('reviewedIssueUrl', () => {
     const report = reviewedIssueUrl(ctx, 'Texto revisado');
     expect(report.bodyIncluded).toBe(true);
     expect(urlBody(report)).toBe('Texto revisado');
+  });
+
+  it('carries the reviewed title', () => {
+    const report = reviewedIssueUrl({ ...ctx, title: 'Mi título' }, 'Texto');
+    expect(report.url).toContain(`title=${encodeURIComponent('Mi título')}&`);
   });
 
   it('keeps the head of a reviewed text the URL cannot hold', () => {

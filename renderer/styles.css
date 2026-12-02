@@ -1817,6 +1817,20 @@ dialog h2 {
   gap: 8px;
   margin-top: 6px;
 }
+/* The review's title: one line, as wide as the text under it. */
+.report-gh-review .report-title {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 6px;
+}
+/* Who detected what a notice's report is about: said before anything else,
+   and set apart when an assistant wrote it. */
+.report-origin {
+  margin-top: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--bg-card-strong);
+}
 /* «¿Salir de DevBar?» (renderer/tray/quit-confirm.ts): the shared modal,
    sized for the tray popover instead of a settings window. */
 .modal.tray-quit-modal {

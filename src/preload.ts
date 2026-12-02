@@ -236,8 +236,8 @@ const api: DevBarApi = {
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   reportIssue: (options) => ipcRenderer.invoke('app:reportIssue', options),
   reportGhAvailable: () => ipcRenderer.invoke('app:reportGhAvailable'),
-  copyReport: () => ipcRenderer.invoke('app:copyReport'),
-  reportPreview: () => ipcRenderer.invoke('app:reportPreview'),
+  copyReport: (subject) => ipcRenderer.invoke('app:copyReport', subject),
+  reportPreview: (subject) => ipcRenderer.invoke('app:reportPreview', subject),
   openNotificationSettings: () =>
     ipcRenderer.invoke('app:openNotificationSettings'),
   confirmDirty: (context) =>

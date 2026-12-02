@@ -281,8 +281,15 @@ describe('src/main/notification-banner.ts', () => {
       h.notifications.runNotificationAction('install-update');
       h.notifications.runNotificationAction('open-remote');
       h.notifications.runNotificationAction('open-mcp');
+      h.notifications.runNotificationAction('report:a1');
       h.notifications.runNotificationAction('nonsense');
-      expect(h.opened).toEqual(['about', 'about-changelog', 'remote', 'mcp']);
+      expect(h.opened).toEqual([
+        'about',
+        'about-changelog',
+        'remote',
+        'mcp',
+        'report:a1',
+      ]);
       expect(h.applied).toEqual(['update']);
     });
   });

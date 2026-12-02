@@ -545,8 +545,13 @@ const FORWARDS: readonly Forward[] = [
     'app:reportGhAvailable',
     [],
   ],
-  ['copyReport', (api) => api.copyReport(), 'app:copyReport', []],
-  ['reportPreview', (api) => api.reportPreview(), 'app:reportPreview', []],
+  ['copyReport', (api) => api.copyReport('s1'), 'app:copyReport', ['s1']],
+  [
+    'reportPreview',
+    (api) => api.reportPreview('s1'),
+    'app:reportPreview',
+    ['s1'],
+  ],
   [
     'openNotificationSettings',
     (api) => api.openNotificationSettings(),

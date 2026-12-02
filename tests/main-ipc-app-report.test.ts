@@ -31,6 +31,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         errors: 2,
         warnings: 1,
         ghBody: 'REPORT',
+        title: 'T',
       });
       expect(h.calls).not.toContain('copyReport');
     });
@@ -121,6 +122,86 @@ describe('src/main/ipc/app-ipc.ts', () => {
         }),
       ).toEqual({ ok: false, error: 'El texto supera el límite de GitHub' });
       expect(bodies).toEqual(['Edited']);
+    });
+
+    it("hands over what a notice's id offers to report, and nothing else", async () => {
+      const subject = {
+        kind: 'assistant' as const,
+        client: 'Codex',
+        title: 't',
+        description: 'd',
+      };
+      const seen: unknown[] = [];
+      const h = harness({
+        problemReports: {
+          subject: (id) => (id === 'a1-b2' ? subject : undefined),
+        },
+        reportIssue: (viaGh, body, about) => {
+          seen.push(['issue', viaGh, body, about]);
+          return Promise.resolve({
+            url: 'https://github.test/x',
+            bodyIncluded: true,
+          });
+        },
+        copyReport: (subject) => {
+          seen.push(['copy', subject]);
+          return Promise.resolve({ ok: true });
+        },
+        reportPreview: (subject) => {
+          seen.push(['preview', subject]);
+          return { text: '', errors: 0, warnings: 0, ghBody: '', title: 'T' };
+        },
+      });
+      await h.ipc.invoke('app:reportIssue', { subject: 'a1-b2' });
+      await h.ipc.invoke('app:copyReport', 'a1-b2');
+      await h.ipc.invoke('app:reportPreview', 'a1-b2');
+      await h.ipc.invoke('app:reportIssue', { subject: '../x' });
+      await h.ipc.invoke('app:copyReport', 42);
+      await h.ipc.invoke('app:reportPreview', 'x'.repeat(65));
+      await h.ipc.invoke('app:reportPreview', 'gone');
+      expect(seen).toEqual([
+        ['issue', false, undefined, { subject }],
+        ['copy', subject],
+        ['preview', subject],
+        ['issue', false, undefined, {}],
+        ['copy', undefined],
+        ['preview', undefined],
+        ['preview', undefined],
+      ]);
+    });
+
+    it('publishes with gh the title the user reviewed, if GitHub takes it', async () => {
+      const abouts: unknown[] = [];
+      const h = harness({
+        reportIssue: (_viaGh, _body, about) => {
+          abouts.push(about);
+          return Promise.resolve({
+            url: 'https://github.test/issues/7',
+            bodyIncluded: true,
+            createdWithGh: true,
+          });
+        },
+      });
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+        title: 'Mi título',
+        subject: 's1',
+      });
+      expect(abouts).toEqual([{ title: 'Mi título' }]);
+      for (const [title, error] of [
+        ['  ', 'El título está vacío'],
+        [42, 'El título está vacío'],
+        ['x'.repeat(257), 'El título supera el límite de GitHub'],
+      ] as const)
+        expect(
+          await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+            viaGh: true,
+            body: 'B',
+            title,
+          }),
+        ).toEqual({ ok: false, error });
+      expect(abouts).toHaveLength(1);
     });
 
     it('still says gh created the issue when its page fails to open', async () => {

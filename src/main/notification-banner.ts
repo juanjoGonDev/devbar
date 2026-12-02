@@ -164,6 +164,8 @@ export function createNotifications(deps: NotificationDeps): Notifications {
     else if (action === 'install-update') deps.applyUpdate();
     else if (action === 'open-remote') deps.openConfig('remote');
     else if (action === 'open-mcp') deps.openConfig('mcp');
+    // «… ha detectado un error/problema»: the report it offers.
+    else if (/^report:[\w-]{1,64}$/.test(action)) deps.openConfig(action);
   }
 
   /** Prefer the real macOS notification, fall back to our own banner. */

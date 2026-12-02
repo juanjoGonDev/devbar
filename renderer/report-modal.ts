@@ -4,8 +4,11 @@ import {
   GH_BODY_EMPTY,
   GH_BODY_MAX,
   GH_BODY_TOO_LONG,
+  GH_TITLE_MAX,
   ghBodyError,
+  ghTitleError,
 } from '../src/gh-body.js';
+import type { ReportOrigin } from '../src/ipc-contract.js';
 
 /**
  * The «Reportar fallo» dialog: explains what is about to happen (the
@@ -21,6 +24,8 @@ import {
  */
 
 let dialog: HTMLDialogElement | null = null;
+/** The report a notice opened (its id, main keeps the text), or none. */
+let subject: string | undefined;
 
 const GITHUB_LABEL = 'Reportar bug en GitHub';
 const GH_LABEL = 'Crear issue con gh';
@@ -54,6 +59,7 @@ function build(): HTMLDialogElement {
       <button type="button" class="modal-close" data-close aria-label="Cerrar"><span class="icon" data-icon="x"></span></button>
     </header>
     <div class="modal-body">
+      <p class="report-origin" data-origin role="note" hidden></p>
       <p>
         Al continuar se copia al portapapeles la plantilla del informe
         (versión, sistema, errores y avisos recientes y últimas líneas de
@@ -77,6 +83,7 @@ function build(): HTMLDialogElement {
           quitar credenciales y rutas personales: revisa que no quede ningún
           otro dato privado.
         </p>
+        <input type="text" class="report-title" data-gh-title maxlength="${String(GH_TITLE_MAX)}" spellcheck="false" aria-label="Título del issue">
         <textarea class="report-preview" data-gh-body rows="12" maxlength="${String(GH_BODY_MAX)}" spellcheck="false" aria-label="Texto del issue"></textarea>
         <div class="report-gh-actions">
           <button type="button" class="small-btn" data-gh-cancel>Cancelar</button>
@@ -133,6 +140,13 @@ function summaryText(errors: number, warnings: number): string {
   return `Se incluirán ${plural(errors, 'error', 'errores')} y ${plural(warnings, 'aviso', 'avisos')} recientes`;
 }
 
+/** Who detected what the report is about: said before anything else. */
+function originText(origin: ReportOrigin): string {
+  return origin.kind === 'error'
+    ? 'DevBar ha detectado un error y te propone reportarlo. Si sabes qué estabas haciendo, añádelo antes de publicar.'
+    : `«${origin.client}» ha detectado un problema y te propone reportarlo. Su descripción lo ha escrito una IA y no está verificado: revísalo antes de publicar.`;
+}
+
 /** Each open asks again; only the newest answer may paint the dialog. */
 let previewGeneration = 0;
 /** This open's preview answered: until then the review has nothing to show. */
@@ -159,6 +173,10 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   // there, and keeps the user's edits until the dialog is opened again.
   const ghBody = dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
   if (ghBody) ghBody.value = '';
+  const ghTitle = dlg.querySelector<HTMLInputElement>('[data-gh-title]');
+  if (ghTitle) ghTitle.value = '';
+  const origin = dlg.querySelector<HTMLElement>('[data-origin]');
+  if (origin) origin.hidden = true;
   previewAnswered = false;
   const summary = dlg.querySelector<HTMLElement>('[data-summary]');
   const details = dlg.querySelector<HTMLElement>('[data-preview]');
@@ -166,8 +184,13 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   if (summary) summary.textContent = '';
   if (details) details.hidden = true;
   try {
-    const res = await window.api.reportPreview();
+    const res = await window.api.reportPreview(subject);
     if (generation !== previewGeneration || !res.ok) return;
+    if (origin && res.origin) {
+      origin.textContent = originText(res.origin);
+      origin.hidden = false;
+    }
+    if (ghTitle) ghTitle.value = res.title ?? '';
     if (summary)
       summary.textContent = summaryText(res.errors ?? 0, res.warnings ?? 0);
     if (pre) pre.textContent = res.text ?? '';
@@ -355,7 +378,11 @@ function focusGithub(dlg: HTMLDialogElement): void {
   else dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
 }
 
-export function openReportModal(): void {
+/** `about`: the id of the report a notice opened; none for a plain one. */
+export function openReportModal(about?: string): void {
+  subject = about;
+  /** This open's report, for every request it makes. */
+  const aboutIt = subject === undefined ? {} : { subject };
   // A fresh jsdom document (tests, or a re-created window) invalidates the
   // cached element: rebuild rather than resurrect a node from a dead tree.
   if (dialog && !dialog.isConnected) dialog = null;
@@ -389,7 +416,7 @@ export function openReportModal(): void {
       }
       void runAction(
         dlg,
-        () => window.api.reportIssue({ viaGh }),
+        () => window.api.reportIssue({ viaGh, ...aboutIt }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
       );
@@ -406,7 +433,9 @@ export function openReportModal(): void {
       if (issueCreated || publishing) return;
       const body =
         dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value ?? '';
-      const invalid = ghBodyError(body);
+      const title =
+        dlg.querySelector<HTMLInputElement>('[data-gh-title]')?.value ?? '';
+      const invalid = ghTitleError(title) ?? ghBodyError(body);
       if (invalid) {
         setStatus(dlg, { ok: false, message: invalid });
         return;
@@ -419,9 +448,11 @@ export function openReportModal(): void {
       void runAction(
         dlg,
         () =>
-          window.api.reportIssue({ viaGh: true, body }).finally(() => {
-            publishing = false;
-          }),
+          window.api
+            .reportIssue({ viaGh: true, body, title, ...aboutIt })
+            .finally(() => {
+              publishing = false;
+            }),
         (res) => githubOutcomeMessage(res),
         'No se pudo preparar',
       );
@@ -431,7 +462,7 @@ export function openReportModal(): void {
     copy.onclick = () => {
       void runAction(
         dlg,
-        () => window.api.copyReport(),
+        () => window.api.copyReport(subject),
         (res) =>
           res.ok
             ? { ok: true, message: 'Informe copiado al portapapeles' }

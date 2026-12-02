@@ -29,6 +29,7 @@ async function publishWithGh(
     errors: 0,
     warnings: 0,
     ghBody: 'REPORT',
+    title: 'T',
   });
   dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
   dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
@@ -43,6 +44,121 @@ describe('renderer/report-modal.ts', () => {
   afterEach(() => {
     win?.close();
     win = null;
+  });
+
+  describe('the report a notice opens', () => {
+    async function openFromNotice(): Promise<{
+      win: RendererWindow;
+      dlg: HTMLDialogElement;
+    }> {
+      const opened = await openConfigWindow();
+      await opened.push('onConfigGoto', 'report:s1');
+      const dlg = document.querySelector(
+        'dialog.modal-report',
+      ) as HTMLDialogElement;
+      return { win: opened, dlg };
+    }
+    const origin = (dlg: HTMLDialogElement): HTMLElement | null =>
+      dlg.querySelector<HTMLElement>('[data-origin]');
+
+    it('asks main for that report and says an assistant wrote it', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      expect(opened.dlg.open).toBe(true);
+      expect(win.argsFor('reportPreview')).toEqual([['s1']]);
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        ghBody: 'R',
+        title: 'T',
+        origin: { kind: 'assistant', client: 'Claude Code' },
+      });
+      expect(origin(opened.dlg)?.hidden).toBe(false);
+      const text = origin(opened.dlg)?.textContent?.replace(/\s+/g, ' ');
+      expect(text).toContain('«Claude Code» ha detectado un problema');
+      expect(text).toContain('lo ha escrito una IA y no está verificado');
+    });
+
+    it('says DevBar detected the error it reports', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        ghBody: 'R',
+        title: 'T',
+        origin: { kind: 'error' },
+      });
+      expect(origin(opened.dlg)?.textContent).toContain(
+        'DevBar ha detectado un error',
+      );
+    });
+
+    it('publishes the title the user reviewed, with that report', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportGhAvailable', true);
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        ghBody: 'R',
+        title: 'Propuesto',
+        origin: { kind: 'error' },
+      });
+      opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+      const title =
+        opened.dlg.querySelector<HTMLInputElement>('[data-gh-title]');
+      expect(title?.value).toBe('Propuesto');
+      if (title) title.value = 'Corregido';
+      opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+      expect(win.argsFor('reportIssue')).toEqual([
+        [{ viaGh: true, body: 'R', title: 'Corregido', subject: 's1' }],
+      ]);
+    });
+
+    it('publishes nothing without a title', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportGhAvailable', true);
+      await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+      opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+      opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+      expect(win.callCount('reportIssue')).toBe(0);
+      expect(
+        opened.dlg.querySelector('[data-status]')?.textContent ?? '',
+      ).toContain('El título está vacío');
+    });
+
+    it('copies it, and opens GitHub on it without gh', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportGhAvailable', false);
+      await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+      opened.dlg.querySelector<HTMLButtonElement>('[data-copy]')?.click();
+      await win.settle('copyReport', { ok: true });
+      opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+      expect(win.argsFor('copyReport')).toEqual([['s1']]);
+      expect(win.argsFor('reportIssue')).toEqual([
+        [{ viaGh: false, subject: 's1' }],
+      ]);
+    });
+
+    it('goes back to a plain report when opened from «Reportar un fallo»', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        title: 'T',
+        origin: { kind: 'error' },
+      });
+      opened.dlg.close();
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(win.argsFor('reportPreview').at(-1)).toEqual([undefined]);
+      expect(origin(opened.dlg)?.hidden).toBe(true);
+    });
   });
 
   it('says how many recent errors and warnings the report carries', async () => {
@@ -130,7 +246,12 @@ describe('renderer/report-modal.ts', () => {
     expect(github?.textContent).toContain('Crear issue con gh');
     // …and, for gh, until this open's text to review is in.
     expect(github?.disabled).toBe(true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     expect(github?.disabled).toBe(false);
   });
 
@@ -185,7 +306,7 @@ describe('renderer/report-modal.ts', () => {
     expect(note?.textContent).toContain('revisar');
     await publishWithGh(win, opened.dlg);
     expect(win.argsFor('reportIssue')).toEqual([
-      [{ viaGh: true, body: 'REPORT' }],
+      [{ viaGh: true, body: 'REPORT', title: 'T' }],
     ]);
     await win.settle('reportIssue', {
       ok: true,
@@ -207,6 +328,7 @@ describe('renderer/report-modal.ts', () => {
       errors: 0,
       warnings: 0,
       ghBody: 'FITTED REPORT',
+      title: 'T',
     });
     const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
     expect(review?.hidden).toBe(true);
@@ -231,7 +353,13 @@ describe('renderer/report-modal.ts', () => {
     if (body) body.value = 'FITTED REPORT, sin la línea privada';
     opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
     expect(win.argsFor('reportIssue')).toEqual([
-      [{ viaGh: true, body: 'FITTED REPORT, sin la línea privada' }],
+      [
+        {
+          viaGh: true,
+          body: 'FITTED REPORT, sin la línea privada',
+          title: 'T',
+        },
+      ],
     ]);
     expect(review?.hidden).toBe(true);
   });
@@ -240,7 +368,12 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
@@ -256,7 +389,12 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
     expect(body?.maxLength).toBe(65_024);
@@ -294,7 +432,12 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
     opened.dlg.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     opened.dlg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -305,7 +448,12 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
@@ -331,7 +479,12 @@ describe('renderer/report-modal.ts', () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');

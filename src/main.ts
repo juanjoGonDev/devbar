@@ -37,6 +37,7 @@ import { createElectronHost, settleDisplay } from './main/electron-host.js';
 import { setupMenubar, wireProcessEvents } from './main/lifecycle.js';
 import { createLogWindows } from './main/log-windows.js';
 import { createNotifications } from './main/notification-banner.js';
+import { problemReportsFor } from './main/problem-reports-wiring.js';
 import {
   anyAppWindowOpen,
   applyDockVisibility,
@@ -121,8 +122,7 @@ const workflowRunner = createWorkflowRunner({
   onBlockComplete: (event) => startup.onWorkflowBlockComplete(event),
   ...workflowFeedback({
     toast: (kind, message) => toast(kind, message),
-    notify: (title, body) =>
-      notifications.showCompletionNotification(title, body),
+    notify: (...args) => notifications.showCompletionNotification(...args),
     confirm: (script) => confirms.confirmInteractive(script, null),
     bootReportsStartupFailure: () => !startup.shouldShowGenericFailureToast(),
     totalScripts: (id) => workflowRunner.runState(id)?.totalScripts ?? 0,
@@ -292,6 +292,7 @@ const wiring = {
   repaintWindows,
   registry,
   syncRepoWatchers,
+  problemReports: problemReportsFor(notifications, () => shutdown.phase()),
   ...settingsPushes(registry),
 };
 
@@ -328,9 +329,8 @@ const devHooks = {
   setSimulatedUpdate: updater.setSimulatedUpdate,
   setSimulatedTrayColor: tray.setSimulatedColor,
   setSimulatedTrayCount: tray.setSimulatedCount,
-  applyTrayTitleCount: (count: number | null) => {
-    if (isMac && menuBar?.tray) menuBar.tray.setTitle(count ? ` ${count}` : '');
-  },
+  applyTrayTitleCount: (count: number | null) =>
+    isMac && menuBar?.tray?.setTitle(count ? ` ${count}` : ''),
   refreshTrayIcon: tray.refreshIcon,
   broadcastUpdateStatus: updater.broadcastStatus,
   showBanner: notifications.showBannerNotification,

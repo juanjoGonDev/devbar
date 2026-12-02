@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { app, clipboard } from 'electron';
+import { GH_TITLE_MAX } from '../gh-body.js';
 import {
   createGhIssue,
   execFileRunner,
@@ -11,6 +12,7 @@ import {
   GhIssueUncertain,
   ghReady,
 } from '../gh-issue.js';
+import type { ReportOrigin } from '../ipc-contract.js';
 import {
   currentSession,
   previousLogPath,
@@ -20,8 +22,9 @@ import {
 } from '../logger.js';
 import { enhancedEnv } from '../path-helper.js';
 import {
-  issueTitle,
+  oneLine,
   prepareIssueReport,
+  type ReportSubject,
   reviewedIssueUrl,
 } from '../report-issue.js';
 import { countProblems } from '../report-problems.js';
@@ -30,11 +33,13 @@ import { redactSecrets } from '../report-redaction.js';
 /**
  * The «Reportar un fallo» side of the host: it reads the logs, touches the
  * clipboard and runs gh, so the pure logic in src/report-issue.ts stays
- * testable.
+ * testable. `subject` is what a «… ha detectado …» notice offered to
+ * report (src/main/problem-reports.ts); without one the report is plain.
  */
 export function createReportHost(logFilePath: () => string) {
-  /** Assembles the report body the report actions share. */
-  const buildReport = () => {
+  /** Assembles the report body the report actions share: a plain one, or
+   *  the one a notice opened. */
+  const buildReport = (subject?: ReportSubject) => {
     // Bounded reads from the end: the report only ever uses the last
     // few thousand chars, and one oversized entry must not make the
     // click slurp the whole file.
@@ -48,16 +53,26 @@ export function createReportHost(logFilePath: () => string) {
       node: process.versions.node ?? '',
       osRelease: os.release(),
     };
-    const report = prepareIssueReport(ctx, readTail(file, REPORT_TAIL_BYTES), {
-      problems,
-      session: currentSession(),
-      previousLog: readTail(previousLogPath(file), REPORT_TAIL_BYTES),
-      homeDir: os.homedir(),
-    });
+    const report = prepareIssueReport(
+      { ...ctx, subject },
+      readTail(file, REPORT_TAIL_BYTES),
+      {
+        problems,
+        session: currentSession(),
+        previousLog: readTail(previousLogPath(file), REPORT_TAIL_BYTES),
+        homeDir: os.homedir(),
+      },
+    );
     return {
       ...report,
-      ctx,
-      title: issueTitle(ctx),
+      // The redacted title, never the subject's raw text.
+      ctx: { ...ctx, title: report.title },
+      origin:
+        subject?.kind === 'assistant'
+          ? { kind: 'assistant' as const, client: subject.client }
+          : subject
+            ? { kind: 'error' as const }
+            : undefined,
       ...countProblems(problems),
     };
   };
@@ -82,6 +97,7 @@ export function createReportHost(logFilePath: () => string) {
     reportIssue: async (
       viaGh = false,
       body?: string,
+      about: { title?: string; subject?: ReportSubject } = {},
     ): Promise<{
       url: string;
       bodyIncluded: boolean;
@@ -91,10 +107,13 @@ export function createReportHost(logFilePath: () => string) {
       quitting?: boolean;
     }> => {
       refuseWhileQuitting();
-      const report = buildReport();
+      const report = buildReport(about.subject);
       // The review is editable: what was typed there is redacted again.
       const reviewed =
         body === undefined ? undefined : redactSecrets(body, os.homedir());
+      const title =
+        oneLine(redactSecrets(about.title ?? '', os.homedir()), GH_TITLE_MAX) ||
+        report.title;
       // Awaited: the caller promises the report is on the clipboard before
       // the browser opens, and a refused write must fail the report. A text
       // the user reviewed is the one copied, and pre-filled if gh fails.
@@ -103,7 +122,7 @@ export function createReportHost(logFilePath: () => string) {
       const prefilled =
         reviewed === undefined
           ? { url: report.url, bodyIncluded: report.bodyIncluded }
-          : reviewedIssueUrl(report.ctx, reviewed);
+          : reviewedIssueUrl({ ...report.ctx, title }, reviewed);
       // Only when the dialog announced it: gh publishes with no review.
       if (!viaGh) return prefilled;
       reportRun = new AbortController();
@@ -120,7 +139,7 @@ export function createReportHost(logFilePath: () => string) {
             removeDir: (dir) =>
               fs.rmSync(dir, { recursive: true, force: true }),
           },
-          { title: report.title, body: reviewed ?? report.clipboardText },
+          { title, body: reviewed ?? report.clipboardText },
           reportRun.signal,
         );
         return { url, bodyIncluded: true, createdWithGh: true };
@@ -150,9 +169,11 @@ export function createReportHost(logFilePath: () => string) {
     reportGhAvailable: (): Promise<boolean> => ghReady(runFile),
     /** Copy-only variant: same report, no browser launch — the user pastes
      *  it wherever they prefer. */
-    copyReport: async (): Promise<{ ok: boolean; error?: string }> => {
+    copyReport: async (
+      subject?: ReportSubject,
+    ): Promise<{ ok: boolean; error?: string }> => {
       try {
-        await clipboard.writeText(buildReport().clipboardText);
+        await clipboard.writeText(buildReport(subject).clipboardText);
         return { ok: true };
       } catch (error: unknown) {
         return {
@@ -163,19 +184,26 @@ export function createReportHost(logFilePath: () => string) {
     },
     /** What the report would carry, for the dialog to show before any
      *  action: the full clipboard text and how many problems it lists. */
-    reportPreview: (): {
+    reportPreview: (
+      subject?: ReportSubject,
+    ): {
       text: string;
       errors: number;
       warnings: number;
       ghBody: string;
+      title: string;
+      origin?: ReportOrigin;
     } => {
-      const { clipboardText, errors, warnings } = buildReport();
+      const { clipboardText, errors, warnings, title, origin } =
+        buildReport(subject);
       return {
         text: clipboardText,
         errors,
         warnings,
         // What gh would publish: shown for review before anything is sent.
         ghBody: fitIssueBody(clipboardText),
+        title,
+        ...(origin ? { origin } : {}),
       };
     },
   };

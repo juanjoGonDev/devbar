@@ -13,10 +13,15 @@ import type {
   GlobalSettings,
   ReleaseSummary,
 } from '../../domain-types.js';
-import type { ImportPreview, UpdateStatus } from '../../ipc-contract.js';
+import type {
+  ImportPreview,
+  ReportOrigin,
+  UpdateStatus,
+} from '../../ipc-contract.js';
 import type { ApplyUpdateResult } from '../assisted-update.js';
 import { applyConfigImport } from '../config-import.js';
-import { ghBodyError } from '../../gh-body.js';
+import { ghBodyError, ghTitleError } from '../../gh-body.js';
+import type { ReportSubject } from '../../report-issue.js';
 
 /**
  * App-level entry points: updates, configuration export/import, the icon
@@ -111,11 +116,13 @@ export interface AppIpcDeps {
   openExternalAsync: (url: string) => Promise<unknown>;
   /** Builds the GitHub issue report, copies it to the clipboard and
    *  answers the URL to open (host-provided; see src/report-issue.ts). */
-  /** `body`, with gh: the text the user reviewed, redacted again and
-   *  fitted to GitHub's limit before it is published. */
+  /** `body` and `about.title`, with gh: what the user reviewed, redacted
+   *  again and fitted to GitHub's limits before it is published.
+   *  `about.subject`: what a notice offered to report. */
   reportIssue: (
     viaGh: boolean,
     body?: string,
+    about?: { title?: string; subject?: ReportSubject },
   ) => Promise<{
     url: string;
     bodyIncluded: boolean;
@@ -127,15 +134,21 @@ export interface AppIpcDeps {
     quitting?: boolean;
   }>;
   reportGhAvailable: () => Promise<boolean>;
+  /** What a «… ha detectado …» notice's id offers to report. */
+  problemReports: { subject: (id: string) => ReportSubject | undefined };
   /** gh publishes only from the window whose dialog shows the review. */
   isConfigWindowSender: (sender: unknown) => boolean;
-  copyReport: () => Promise<{ ok: boolean; error?: string }>;
-  reportPreview: () => {
+  copyReport: (
+    subject?: ReportSubject,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  reportPreview: (subject?: ReportSubject) => {
     text: string;
     errors: number;
     warnings: number;
     /** What gh would publish: the report fitted to GitHub's limit. */
     ghBody: string;
+    title: string;
+    origin?: ReportOrigin;
   };
   setTimer?: (fn: () => void, ms: number) => unknown;
   newImportToken?: () => string;
@@ -344,20 +357,40 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       options !== null &&
       (options as { viaGh?: unknown }).viaGh === true &&
       deps.isConfigWindowSender(event.sender);
-    if (!viaGh) return sendReport(false);
-    // gh publishes only the body the user reviewed in the dialog.
-    const body = (options as { body?: unknown }).body;
-    const invalid = ghBodyError(body);
+    const { subject, title, body } =
+      typeof options === 'object' && options !== null
+        ? (options as { subject?: unknown; title?: unknown; body?: unknown })
+        : {};
+    const about = reportAbout(subject);
+    if (!viaGh) return sendReport(false, undefined, about);
+    // gh publishes only the body (and title) the user reviewed in the dialog.
+    const invalid =
+      (title === undefined ? null : ghTitleError(title)) ?? ghBodyError(body);
     if (invalid !== null) return { ok: false, error: invalid };
-    ghReport ??= sendReport(true, String(body)).finally(() => {
+    ghReport ??= sendReport(true, String(body), {
+      ...(title === undefined ? {} : { title: String(title) }),
+      ...about,
+    }).finally(() => {
       ghReport = null;
     });
     return ghReport;
   });
-  async function sendReport(viaGh: boolean, body?: string) {
+  /** The report a notice's id stands for; anything else is a plain one. */
+  function reportAbout(raw: unknown): { subject?: ReportSubject } {
+    const subject =
+      typeof raw === 'string' && /^[\w-]{1,64}$/.test(raw)
+        ? deps.problemReports.subject(raw)
+        : undefined;
+    return subject ? { subject } : {};
+  }
+  async function sendReport(
+    viaGh: boolean,
+    body: string | undefined,
+    about: { title?: string; subject?: ReportSubject },
+  ) {
     let report: Awaited<ReturnType<AppIpcDeps['reportIssue']>>;
     try {
-      report = await deps.reportIssue(viaGh, body);
+      report = await deps.reportIssue(viaGh, body, about);
     } catch (err) {
       return { ok: false, error: errorMessage(err) };
     }
@@ -400,11 +433,16 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
     }
   });
   // Copy-only report: the same clipboard content, nothing opens.
-  ipc.handle('app:copyReport', () => deps.copyReport());
+  ipc.handle('app:copyReport', (_event, subject: unknown) =>
+    deps.copyReport(reportAbout(subject).subject),
+  );
   // What the report would carry, shown in the dialog before any action.
-  ipc.handle('app:reportPreview', () => {
+  ipc.handle('app:reportPreview', (_event, subject: unknown) => {
     try {
-      return { ok: true, ...deps.reportPreview() };
+      return {
+        ok: true,
+        ...deps.reportPreview(reportAbout(subject).subject),
+      };
     } catch (err) {
       return { ok: false, error: errorMessage(err) };
     }

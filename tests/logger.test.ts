@@ -10,6 +10,7 @@ import {
   currentSession,
   flushProblems,
   init,
+  onErrorRecorded,
   previousLogPath,
   readTail,
   recentProblems,
@@ -498,6 +499,46 @@ describe('src/logger.ts', () => {
       expect(recentProblems().map((p) => p.message)).toEqual([
         'before the crash',
       ]);
+    });
+
+    it('hands every recorded error, not warnings, to its listener', () => {
+      const file = path.join(tempDir(), 'app.log');
+      init({ filePath: file, version: '1.2.3' });
+      attachMainConsole();
+      const seen: string[] = [];
+      onErrorRecorded((entry) =>
+        seen.push(`${entry.source}: ${entry.message}`),
+      );
+      try {
+        console.warn('careful');
+        console.error('broken');
+        expect(seen).toEqual(['main: broken']);
+      } finally {
+        onErrorRecorded(null);
+      }
+    });
+
+    it('keeps logging when the listener throws, and never re-enters it', async () => {
+      const file = path.join(tempDir(), 'app.log');
+      init({ filePath: file, version: '1.2.3' });
+      attachMainConsole();
+      let calls = 0;
+      onErrorRecorded(() => {
+        calls += 1;
+        console.error('the listener itself failed');
+        throw new Error('listener bug');
+      });
+      try {
+        expect(() => console.error('first')).not.toThrow();
+        console.info('marker-after');
+        await readLogUntil(file, 'marker-after');
+        expect(calls).toBe(1);
+        expect(recentProblems().map((p) => p.message)).toContain(
+          'the listener itself failed',
+        );
+      } finally {
+        onErrorRecorded(null);
+      }
     });
 
     it('answers nothing before the logger is initialised', async () => {

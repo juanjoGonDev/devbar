@@ -51,7 +51,12 @@ interface JournalOptions {
 }
 
 export interface ErrorJournal {
-  record: (level: ProblemLevel, source: string, message: string) => void;
+  /** Answers a copy of the entry it stored (or grouped into). */
+  record: (
+    level: ProblemLevel,
+    source: string,
+    message: string,
+  ) => ProblemEntry;
   /** Oldest first, previous sessions included. */
   entries: () => ProblemEntry[];
   /** Writes now if anything changed; for crash paths that cannot wait. */
@@ -118,22 +123,22 @@ export function createErrorJournal(options: JournalOptions): ErrorJournal {
     level: ProblemLevel,
     source: string,
     message: string,
-  ): void => {
+  ): ProblemEntry => {
     const text =
       message.length > maxChars ? `${message.slice(0, maxChars)}…` : message;
     const ts = now().toISOString();
-    const last = entries[entries.length - 1];
+    let entry = entries[entries.length - 1];
     if (
-      last &&
-      last.session === session &&
-      last.level === level &&
-      last.source === source &&
-      last.message === text
+      entry &&
+      entry.session === session &&
+      entry.level === level &&
+      entry.source === source &&
+      entry.message === text
     ) {
-      last.count += 1;
-      last.ts = ts;
+      entry.count += 1;
+      entry.ts = ts;
     } else {
-      entries.push({
+      entry = {
         ts,
         version: appVersion,
         level,
@@ -141,7 +146,8 @@ export function createErrorJournal(options: JournalOptions): ErrorJournal {
         message: text,
         count: 1,
         session,
-      });
+      };
+      entries.push(entry);
       if (entries.length > capacity)
         entries.splice(0, entries.length - capacity);
     }
@@ -153,6 +159,7 @@ export function createErrorJournal(options: JournalOptions): ErrorJournal {
         pending = null;
         flush();
       }, debounceMs);
+    return { ...entry };
   };
 
   return { record, entries: () => entries.map((e) => ({ ...e })), flush };
