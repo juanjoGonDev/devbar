@@ -3,6 +3,22 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.19.0] - 2026-12-02
+
+### Añadido
+
+- **Atajos en «Buscar en el log».** Alt+C distingue mayúsculas, Alt+W busca
+  la palabra completa y Alt+R activa la expresión regular, igual que pulsar
+  «Aa», «ab» y «.*».
+
+### Cambiado
+
+- **La barra de búsqueda ya no tapa el log.** Ocupa su propia fila bajo la
+  barra de herramientas en lugar de flotar sobre las líneas. En una ventana
+  estrecha pasa a dos filas y conserva los filtros de nivel, «Solo
+  coincidencias» y las flechas. Las marcas de cada coincidencia tienen su
+  propia franja a la derecha.
+
 ## [0.18.0] - 2026-12-01
 
 ### Añadido

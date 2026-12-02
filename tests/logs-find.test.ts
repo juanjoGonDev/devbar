@@ -85,6 +85,19 @@ describe('renderer/logs/find.ts', () => {
     entry('listo'),
   ];
 
+  describe('where it sits', () => {
+    it('docks as its own row under the toolbar, outside the log, so it covers no line', () => {
+      const dock = elements.findEl.parentElement;
+      expect(dock?.classList.contains('find-dock')).toBe(true);
+      expect(dock?.previousElementSibling?.matches('header.toolbar')).toBe(
+        true,
+      );
+      expect(
+        document.querySelector('.log-container')?.contains(elements.findEl),
+      ).toBe(false);
+    });
+  });
+
   describe('opening and closing', () => {
     it('opens on Cmd/Ctrl+F with the cursor in the box, its text selected', () => {
       const select = vi.spyOn(elements.findInputEl, 'select');
@@ -195,6 +208,69 @@ describe('renderer/logs/find.ts', () => {
       elements.findRegexBtn.click();
       search('^a.i');
       expect(hits()).toEqual(['API']);
+    });
+
+    it('toggles case, whole word and regex with Alt+C, Alt+W and Alt+R, like a click', () => {
+      pane.resetBuffer([entry('API api apis')]);
+      find.openFind();
+      search('api');
+      // macOS types «ç», «∑» and «®» there: the physical key is what counts.
+      const altC = key(elements.findInputEl, 'ç', {
+        altKey: true,
+        code: 'KeyC',
+      });
+      expect(altC.defaultPrevented).toBe(true);
+      expect(pressed(elements.findCaseBtn)).toBe(true);
+      expect(hits()).toEqual(['api', 'api']);
+      const altW = key(elements.findInputEl, '∑', {
+        altKey: true,
+        code: 'KeyW',
+      });
+      expect(altW.defaultPrevented).toBe(true);
+      expect(pressed(elements.findWordBtn)).toBe(true);
+      expect(hits()).toEqual(['api']);
+      const altR = key(elements.findInputEl, '®', {
+        altKey: true,
+        code: 'KeyR',
+      });
+      expect(altR.defaultPrevented).toBe(true);
+      expect(pressed(elements.findRegexBtn)).toBe(true);
+      key(elements.findInputEl, 'ç', { altKey: true, code: 'KeyC' });
+      expect(pressed(elements.findCaseBtn)).toBe(false);
+      expect(
+        JSON.parse(localStorage.getItem('devbar.logs.find') ?? '{}'),
+      ).toMatchObject({ caseSensitive: false, wholeWord: true, regex: true });
+    });
+
+    it('leaves Alt+C, Alt+W and Alt+R alone while Cmd or Ctrl is held', () => {
+      find.openFind();
+      for (const code of ['KeyC', 'KeyW', 'KeyR'])
+        for (const accel of [{ metaKey: true }, { ctrlKey: true }]) {
+          const event = key(elements.findInputEl, code.slice(3).toLowerCase(), {
+            altKey: true,
+            code,
+            ...accel,
+          });
+          expect(
+            event.defaultPrevented,
+            `${code} ${Object.keys(accel)[0]}`,
+          ).toBe(false);
+        }
+      expect(pressed(elements.findCaseBtn)).toBe(false);
+      expect(pressed(elements.findWordBtn)).toBe(false);
+      expect(pressed(elements.findRegexBtn)).toBe(false);
+    });
+
+    it('names each toggle shortcut in its tooltip and to assistive tech', () => {
+      const named = [
+        [elements.findCaseBtn, 'Distinguir mayúsculas (Alt+C)', 'Alt+C'],
+        [elements.findWordBtn, 'Palabra completa (Alt+W)', 'Alt+W'],
+        [elements.findRegexBtn, 'Expresión regular (Alt+R)', 'Alt+R'],
+      ] as const;
+      for (const [button, title, shortcut] of named) {
+        expect(button.getAttribute('title')).toBe(title);
+        expect(button.getAttribute('aria-keyshortcuts')).toBe(shortcut);
+      }
     });
 
     it('rings an invalid regex in red, says why, and matches nothing', () => {
@@ -446,6 +522,17 @@ describe('renderer/logs/find.ts', () => {
         ?.click();
       expect(currentRow()).toBe('GET /api 500 api down');
       expect(elements.findCountEl.textContent).toBe('2 de 3');
+    });
+
+    it('keeps its lane while open with no hits, so the lines do not rewrap as you type', () => {
+      pane.resetBuffer(sample());
+      find.openFind();
+      search('zzz');
+      vi.advanceTimersByTime(find.TICKS_DELAY_MS);
+      expect(elements.findTicksEl.hidden).toBe(false);
+      expect(elements.findTicksEl.querySelectorAll('.find-tick')).toHaveLength(
+        0,
+      );
     });
 
     it('hides the ticks once closed', () => {

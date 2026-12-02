@@ -735,7 +735,7 @@ header.toolbar .run-btn.on .icon {
 /* ================================================================
    Logs: header — identity on the left, icon-only actions on the right.
    Everything the lean toolbar changes lives in this block; search and its
-   level chips float over the log instead («Logs: find»).
+   level chips get a docked row of their own under it («Logs: find»).
    ================================================================ */
 header.toolbar {
   container: logs-toolbar / inline-size;
@@ -1593,43 +1593,60 @@ footer {
 
 /* ================================================================
    Logs: find
-   «Buscar en el log» (find.ts): the widget floating over the top-right of
-   the log, the marks it leaves in the rows, and the ticks on the right edge.
-   Dark in every theme, like the rest of the window.
+   «Buscar en el log» (find.ts): the bar docked as its own row under the
+   toolbar, the marks it leaves in the rows, and the ticks in a lane of their
+   own at the log's right edge. Dark in every theme, like the rest of the
+   window.
    ================================================================ */
 main:focus {
   outline: none;
 }
+/*
+ * The size container the bar's layout follows: the pane's width, whatever
+ * the sidebar leaves. Never `.pane` or another ancestor of the menus and
+ * popovers: a container is the containing block of its fixed descendants.
+ */
+.find-dock {
+  container: find-dock / inline-size;
+  flex-shrink: 0;
+}
+/* One row that pushes the log down; it never covers a line. */
 .find {
-  position: absolute;
-  top: 8px;
-  right: 16px;
-  z-index: 6;
-  width: 520px;
-  max-width: calc(100% - 24px);
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
-  padding: 6px;
-  border: 1px solid #3a3a3c;
-  border-radius: 10px;
-  background: #252528;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  padding: 7px 12px;
+  border-bottom: 1px solid #262629;
+  background: #141416;
   font-family: var(--font-ui);
   font-size: 12px;
 }
 .find[hidden] {
   display: none;
 }
-/* Row 1: the field, with the three match toggles inside it. */
+/* Its children are the bar's own items, so a narrow pane can reorder them. */
+.find-bar {
+  display: contents;
+}
+/*
+ * The field, with the three match toggles inside it. It wraps at its 200px
+ * floor and grows to 400px before `.find-grow` takes what is left: a 400px
+ * basis would push the count and the arrows onto a ragged second row long
+ * before the narrow layout takes over.
+ */
 .find-field {
+  flex: 1 1 200px;
+  min-width: 200px;
+  max-width: 400px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 30px;
-  padding: 0 4px 0 10px;
+  gap: 2px;
+  height: 28px;
+  padding: 0 3px 0 9px;
   border-radius: 7px;
   background: #1c1c1e;
+  box-shadow: inset 0 0 0 1px #3a3a3c;
 }
 .find-field:focus-within {
   box-shadow: inset 0 0 0 1.5px #0a84ff;
@@ -1646,6 +1663,7 @@ main:focus {
 .find-input {
   flex: 1;
   min-width: 0;
+  height: 100%;
   padding: 0 6px;
   border: 0;
   outline: 0;
@@ -1677,40 +1695,43 @@ main:focus {
   color: #e5e5ea;
 }
 .find-tog[aria-pressed='true'] {
-  background: rgba(10, 132, 255, 0.25);
+  background: rgba(10, 132, 255, 0.2);
   color: #64d2ff;
   box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.6);
 }
-/* Row 2: levels, «Solo coincidencias», then where you are and how to move. */
-.find-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
+.find-word {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
+/* The levels sit in a small well of their own, apart from the field. */
 .level-chips {
   display: flex;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
+  padding: 2px;
+  border-radius: 8px;
+  background: #1c1c1e;
 }
 .level-chip {
-  height: 22px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 8px;
+  gap: 6px;
+  padding: 0 9px;
   border: 0;
   border-radius: 6px;
   background: none;
   color: #a1a1a6;
   font-family: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .level-chip:hover {
   background: rgba(255, 255, 255, 0.06);
+  color: #fff;
 }
 .level-chip[aria-pressed='true'] {
   background: #3a3a3c;
@@ -1727,32 +1748,42 @@ main:focus {
 .level-chip.err .level-chip-dot {
   background: #ff453a;
 }
+/* «Solo coincidencias» on reads as a match option, not as a level. */
+.find-only {
+  flex-shrink: 0;
+}
 .find-only .icon {
   font-size: 12px;
+}
+.find-only[aria-pressed='true'] {
+  background: rgba(10, 132, 255, 0.2);
+  color: #64d2ff;
+  box-shadow: inset 0 0 0 1px rgba(10, 132, 255, 0.5);
 }
 .find-sep {
   flex-shrink: 0;
   width: 1px;
-  height: 14px;
-  margin: 0 4px;
+  height: 16px;
+  margin: 0 2px;
   background: #3a3a3c;
 }
 .find-grow {
-  flex: 1;
-  min-width: 4px;
+  margin-left: auto;
 }
 .find-count {
   flex-shrink: 0;
+  min-width: 76px;
   padding: 0 4px;
+  text-align: right;
   color: #a1a1a6;
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .find-nav {
   flex-shrink: 0;
-  width: 24px;
-  height: 22px;
+  width: 26px;
+  height: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1776,32 +1807,38 @@ main:focus {
   outline: 2px solid var(--sil-accent);
   outline-offset: 1px;
 }
-/* A narrow window: one row across the panel — the field, Aa, .*, the count
-   and close. Both rows dissolve into the widget's own; the rest steps out. */
-@media (max-width: 759px) {
-  .find {
-    left: 12px;
-    right: 12px;
-    width: auto;
-    max-width: none;
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
+/*
+ * A narrow pane: two rows instead of fewer controls. The field, the count and
+ * ↑ ↓ × on the first; the levels and «Solo coincidencias» on the second. The
+ * `::after` is the line break between them. One row needs about 710px, and
+ * up to 770px once both level counts reach five digits (50 000 lines), so
+ * this takes over just above that.
+ */
+@container find-dock (max-width: 780px) {
+  .find::after {
+    content: '';
+    order: 2;
+    flex-basis: 100%;
+    height: 0;
   }
   .find-field {
-    flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+  .find-count,
+  .find-nav {
+    order: 1;
+  }
+  .find-count {
     min-width: 0;
   }
-  .find-bar {
-    display: contents;
-  }
-  .find-word,
-  .find-bar > .level-chips,
+  .level-chips,
   .find-sep,
-  .find-only,
-  .find-grow,
-  #find-prev,
-  #find-next {
+  .find-only {
+    order: 3;
+  }
+  .find-grow {
     display: none;
   }
 }
@@ -1820,14 +1857,30 @@ main:focus {
   background: rgba(255, 214, 10, 0.06);
 }
 
-/* Where the hits sit in the whole log, on the right edge of the panel. */
+/*
+ * Where the hits sit in the whole log: a lane of their own at the log's right
+ * edge, there for as long as the bar is open. The log gives up the lane's
+ * width, so it never covers the text or the scrollbar, and what floats over
+ * the log's right edge steps aside with it.
+ */
+html[data-find-open='true'] main {
+  margin-right: 12px;
+}
+html[data-find-open='true'] .scroll-bottom-btn {
+  right: 28px;
+}
+html[data-find-open='true'] .silence-popover {
+  right: 26px;
+}
 .find-ticks {
   position: absolute;
-  top: 8px;
-  right: 3px;
-  bottom: 8px;
+  top: 0;
+  right: 0;
+  bottom: 0;
   z-index: 4;
-  width: 6px;
+  width: 12px;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+  background: #1f1f21;
   pointer-events: none;
 }
 .find-ticks[hidden] {
@@ -1835,7 +1888,7 @@ main:focus {
 }
 .find-tick {
   position: absolute;
-  left: 0;
+  left: 3px;
   width: 6px;
   height: 2px;
   margin-top: -1px;

@@ -1,10 +1,14 @@
 /**
- * «Buscar en el log»: the find widget floating over the log pane.
+ * «Buscar en el log»: the find bar docked as its own row under the toolbar.
+ * It pushes the log down rather than floating over it, so it never covers a
+ * line, and while it is open the hit ticks get a lane of their own at the
+ * log's right edge.
  *
  * Opens with Cmd/Ctrl+F (or the header's button, through `devbar:find`),
  * closes with Escape. By default every line stays on screen and the hits are
  * marked, the current one brighter; «Solo coincidencias» hides the rest, which
  * is what the old search box always did. The level chips live here too.
+ * Alt+C, Alt+W and Alt+R flip case, whole word and regex from the keyboard.
  *
  * The arithmetic is in `find-model.ts`; this module binds it to the widget and
  * to the pane. It has to stay fast on a 50 000-line buffer that keeps
@@ -142,13 +146,18 @@ function paintError(): void {
   delete findFieldEl.dataset.tip;
 }
 
+/**
+ * The lane shows whenever the bar is open, hits or not: `main` gives up its
+ * width for as long as the bar is open, so hiding the lane on zero hits would
+ * gain nothing and rewrapping every line as you type would cost plenty.
+ */
 function paintTicks(): void {
   ticksTimer = null;
-  const show = isOpen && matches.total > 0;
-  findTicksEl.hidden = !show;
-  ticks = show
-    ? tickMarks(matches, buffer.visible, view.findCurrent, TICK_SLOTS)
-    : [];
+  findTicksEl.hidden = !isOpen;
+  ticks =
+    isOpen && matches.total > 0
+      ? tickMarks(matches, buffer.visible, view.findCurrent, TICK_SLOTS)
+      : [];
   const fragment = document.createDocumentFragment();
   ticks.forEach((tick, index) => {
     const mark = document.createElement('span');
@@ -376,13 +385,30 @@ installFindHooks({
   },
 });
 
-for (const [button, key] of TOGGLES) {
-  button.addEventListener('click', () => {
-    options = { ...options, [key]: !options[key] };
-    saveOptions();
-    paintToggles();
-    applyQuery();
-  });
+/** Flip one toggle and search again: a click and its shortcut alike. */
+function flipOption(key: keyof FindOptions): void {
+  options = { ...options, [key]: !options[key] };
+  saveOptions();
+  paintToggles();
+  applyQuery();
+}
+
+for (const [button, key] of TOGGLES)
+  button.addEventListener('click', () => flipOption(key));
+
+/**
+ * Alt+C, Alt+W and Alt+R, by physical key: on macOS Option turns them into
+ * «ç», «∑» and «®», so `event.key` would never match.
+ */
+const SHORTCUTS: ReadonlyMap<string, keyof FindOptions> = new Map([
+  ['KeyC', 'caseSensitive'],
+  ['KeyW', 'wholeWord'],
+  ['KeyR', 'regex'],
+]);
+
+function shortcutOption(event: KeyboardEvent): keyof FindOptions | undefined {
+  if (!event.altKey || event.metaKey || event.ctrlKey) return undefined;
+  return SHORTCUTS.get(event.code);
 }
 
 findInputEl.addEventListener('input', scheduleQuery);
@@ -393,6 +419,12 @@ findInputEl.addEventListener('keydown', (event) => {
 });
 
 findEl.addEventListener('keydown', (event) => {
+  const option = shortcutOption(event);
+  if (option) {
+    event.preventDefault();
+    flipOption(option);
+    return;
+  }
   if (event.key !== 'Escape') return;
   event.preventDefault();
   event.stopPropagation(); // Escape here closes the widget, nothing else

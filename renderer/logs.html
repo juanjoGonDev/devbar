@@ -152,29 +152,18 @@
           </span>
         </header>
         <!--
-          Activity strip: one bar per slice of time for the lines on screen.
-          Hidden until the scope spans at least two slices, or when switched
-          off from the «⋯» menu. Bars are buttons that jump to their lines.
+          «Buscar en el log» (Cmd/Ctrl+F): docked as its own row under the
+          toolbar, it pushes the log down instead of floating over it, so it
+          never covers a line. The level chips live here too: text and level
+          both narrow the same lines. «Solo coincidencias» hides what does not
+          match; without it every line stays and the hits are marked. On a
+          narrow pane it wraps to two rows and keeps every control.
+          `.find-dock` is the size container that layout follows, because the
+          sidebar's width varies. It stays off `.pane` on purpose: a container
+          there would become the containing block of the fixed-position menus
+          and popovers inside it.
         -->
-        <div id="activity" class="activity" role="group" hidden>
-          <div id="activity-bars" class="activity-bars"></div>
-          <span
-            id="activity-span"
-            class="activity-span"
-            aria-hidden="true"
-          ></span>
-        </div>
-        <div class="log-container">
-          <main tabindex="-1">
-            <div id="lines"></div>
-          </main>
-          <!--
-            «Buscar en el log» (Cmd/Ctrl+F): floats over the top-right of the
-            log, so the hits and the lines around them stay in view. The
-            level chips live here too: text and level both narrow the same
-            lines. «Solo coincidencias» hides what does not match; without it
-            every line stays and the hits are marked.
-          -->
+        <div class="find-dock">
           <div
             id="find"
             class="find"
@@ -198,7 +187,8 @@
                 class="find-tog"
                 type="button"
                 aria-pressed="false"
-                title="Distinguir mayúsculas"
+                aria-keyshortcuts="Alt+C"
+                title="Distinguir mayúsculas (Alt+C)"
               >
                 Aa
               </button>
@@ -207,7 +197,8 @@
                 class="find-tog find-word"
                 type="button"
                 aria-pressed="false"
-                title="Palabra completa"
+                aria-keyshortcuts="Alt+W"
+                title="Palabra completa (Alt+W)"
               >
                 ab
               </button>
@@ -216,7 +207,8 @@
                 class="find-tog"
                 type="button"
                 aria-pressed="false"
-                title="Expresión regular"
+                aria-keyshortcuts="Alt+R"
+                title="Expresión regular (Alt+R)"
               >
                 .*
               </button>
@@ -298,6 +290,24 @@
               </button>
             </div>
           </div>
+        </div>
+        <!--
+          Activity strip: one bar per slice of time for the lines on screen.
+          Hidden until the scope spans at least two slices, or when switched
+          off from the «⋯» menu. Bars are buttons that jump to their lines.
+        -->
+        <div id="activity" class="activity" role="group" hidden>
+          <div id="activity-bars" class="activity-bars"></div>
+          <span
+            id="activity-span"
+            class="activity-span"
+            aria-hidden="true"
+          ></span>
+        </div>
+        <div class="log-container">
+          <main tabindex="-1">
+            <div id="lines"></div>
+          </main>
           <!-- Where the hits are in the whole log; a tick jumps to its line. -->
           <div id="find-ticks" class="find-ticks" hidden></div>
           <button
