@@ -4,7 +4,8 @@ import type { TemporaryMark } from '../src/ipc-contract/mcp-api.js';
 /**
  * What assistants created as temporary (MCP) is marked wherever it is drawn:
  * a dotted outline, a description for screen readers and, unless the
- * element has its own, a tooltip. Rows are rebuilt all the time (the tray's
+ * element has its own, a tooltip — both saying who created it and when
+ * DevBar removes it. Rows are rebuilt all the time (the tray's
  * several times a second), so the marks are painted again after every
  * change under the watched root.
  */
@@ -24,8 +25,40 @@ function selectorsFor(mark: TemporaryMark): string {
   return `.group-wrapper[data-group-id="${group}"] [data-kind="${mark.kind}"][data-id="${id}"], .sub-item-list[data-kind="${mark.kind}"][data-group-id="${group}"] [data-id="${id}"]`;
 }
 
+const DATE = new Intl.DateTimeFormat('es-ES', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
+const UNITS: readonly [number, string, string][] = [
+  [86_400, 'día', 'días'],
+  [3600, 'h', 'h'],
+  [60, 'min', 'min'],
+];
+
+/** The largest unit that counts it exactly: «3 días», «2 h», «10 min». */
+function span(seconds: number): string {
+  for (const [size, one, many] of UNITS) {
+    if (seconds % size !== 0) continue;
+    const count = seconds / size;
+    return `${count} ${count === 1 ? one : many}`;
+  }
+  return `${seconds} s`;
+}
+
+/** When it goes, in the user's words: a pending deadline as a date. */
+function when(mark: TemporaryMark): string {
+  if (mark.dueAt !== undefined) return `el ${DATE.format(mark.dueAt)}`;
+  if (mark.until === 'devbar_closes') return 'al cerrar DevBar';
+  if (mark.until === 'session_ends') return 'al terminar su sesión';
+  if (mark.until === 'after_time') return 'al vencer su plazo';
+  return mark.seconds
+    ? `${span(mark.seconds)} después de ejecutarse`
+    : 'después de ejecutarse';
+}
+
 const description = (mark: TemporaryMark): string =>
-  `Temporal: lo creó «${mark.client}» y se borrará al terminar su sesión`;
+  `Temporal: lo creó «${mark.client}» y se borrará ${when(mark)}`;
 
 function unmark(el: HTMLElement): void {
   el.classList.remove(MARKED);

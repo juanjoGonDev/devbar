@@ -57,25 +57,46 @@ export interface DevPanelDeps {
 }
 
 const SAMPLE_CLIENT = 'Claude Code (simulado)';
+const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
 
 /** The first group as a whole, the second group's first command, action
- *  and pre-script, and the first workflow: one mark of each kind. */
+ *  and pre-script, and the first workflow: one mark of each kind, each
+ *  going at another moment so every tooltip wording shows. */
 function sampleMarks(deps: DevPanelDeps): TemporaryMark[] {
   const [first, second] = deps.configStore.listGroups();
   const marks: TemporaryMark[] = [];
   const client = SAMPLE_CLIENT;
   if (first)
-    marks.push({ kind: 'group', groupId: first.id, id: first.id, client });
-  for (const [kind, item] of [
-    ['command', second?.commands?.[0]],
-    ['action', second?.actions?.[0]],
-    ['prescript', second?.preScripts?.[0]],
+    marks.push({
+      kind: 'group',
+      groupId: first.id,
+      id: first.id,
+      client,
+      until: 'devbar_closes',
+    });
+  for (const [kind, item, lifetime] of [
+    ['command', second?.commands?.[0], { until: 'after_run', seconds: 600 }],
+    ['action', second?.actions?.[0], { until: 'after_run' }],
+    ['prescript', second?.preScripts?.[0], { until: 'session_ends' }],
   ] as const)
     if (second && item)
-      marks.push({ kind, groupId: second.id, id: item.id, client });
+      marks.push({
+        kind,
+        groupId: second.id,
+        id: item.id,
+        client,
+        ...lifetime,
+      });
   const workflow = deps.configStore.listWorkflows()[0];
   if (workflow)
-    marks.push({ kind: 'workflow', groupId: null, id: workflow.id, client });
+    marks.push({
+      kind: 'workflow',
+      groupId: null,
+      id: workflow.id,
+      client,
+      until: 'after_time',
+      dueAt: Date.now() + TWO_DAYS_MS,
+    });
   return marks;
 }
 

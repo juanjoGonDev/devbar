@@ -494,8 +494,20 @@ describe('renderer/tray/group-row.ts', () => {
       click(q(mount(state), '.caret-btn'));
       const el = mount(state);
       paintTemporary(el, [
-        { kind: 'command', groupId: 'g1', id: 'c1', client: 'Codex' },
-        { kind: 'action', groupId: 'g1', id: 'a1', client: 'Codex' },
+        {
+          kind: 'command',
+          groupId: 'g1',
+          id: 'c1',
+          client: 'Codex',
+          until: 'devbar_closes',
+        },
+        {
+          kind: 'action',
+          groupId: 'g1',
+          id: 'a1',
+          client: 'Codex',
+          until: 'devbar_closes',
+        },
       ]);
       expect(q(el, '.cmd-sub-row').classList).toContain('is-temporary');
       expect(q(el, '.action-chip').classList).toContain('is-temporary');

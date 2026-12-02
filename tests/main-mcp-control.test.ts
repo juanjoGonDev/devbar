@@ -88,7 +88,13 @@ function harness(
       listening: () => listening,
       temporary: {
         list: () => [
-          { kind: 'workflow', groupId: null, id: 'wf1', client: 'Codex' },
+          {
+            kind: 'workflow',
+            groupId: null,
+            id: 'wf1',
+            client: 'Codex',
+            until: 'devbar_closes',
+          },
         ],
         launch: () => {
           calls.push('launch');
@@ -233,7 +239,13 @@ describe('src/main/mcp/mcp-control.ts', () => {
 
   it('says what assistants created as temporary', () => {
     expect(harness().control.temporary()).toEqual([
-      { kind: 'workflow', groupId: null, id: 'wf1', client: 'Codex' },
+      {
+        kind: 'workflow',
+        groupId: null,
+        id: 'wf1',
+        client: 'Codex',
+        until: 'devbar_closes',
+      },
     ]);
   });
 

@@ -8,6 +8,7 @@ const mark = (overrides: Partial<TemporaryMark>): TemporaryMark => ({
   groupId: 'g1',
   id: 'c1',
   client: 'Claude Code',
+  until: 'session_ends',
   ...overrides,
 });
 
@@ -76,6 +77,58 @@ describe('renderer/temporary-marks.ts', () => {
     expect(chip?.getAttribute('aria-description')).toBe(text);
     expect(chip?.title).toBe('Build');
     expect(chip?.dataset.tip).toBeUndefined();
+  });
+
+  it.each<[string, Partial<TemporaryMark>, string]>([
+    ['DevBar closes', { until: 'devbar_closes' }, 'al cerrar DevBar'],
+    ['its session ends', { until: 'session_ends' }, 'al terminar su sesión'],
+    ['it runs', { until: 'after_run' }, 'después de ejecutarse'],
+    [
+      'minutes after a run',
+      { until: 'after_run', seconds: 600 },
+      '10 min después de ejecutarse',
+    ],
+    [
+      'hours after a run',
+      { until: 'after_run', seconds: 7200 },
+      '2 h después de ejecutarse',
+    ],
+    [
+      'a day after a run',
+      { until: 'after_run', seconds: 86_400 },
+      '1 día después de ejecutarse',
+    ],
+    [
+      'days after a run',
+      { until: 'after_run', seconds: 3 * 86_400 },
+      '3 días después de ejecutarse',
+    ],
+    [
+      'seconds after a run',
+      { until: 'after_run', seconds: 90 },
+      '90 s después de ejecutarse',
+    ],
+    [
+      'its deadline',
+      { until: 'after_time', dueAt: new Date(2026, 11, 3, 14, 5).getTime() },
+      'el 3 dic 2026, 14:05',
+    ],
+    [
+      'the countdown after its last run',
+      {
+        until: 'after_run',
+        seconds: 600,
+        dueAt: new Date(2026, 0, 9, 8, 30).getTime(),
+      },
+      'el 9 ene 2026, 8:30',
+    ],
+  ])('says when it goes (%s)', (_when, lifetime, words) => {
+    const root = surfaces();
+    paintTemporary(root, [mark(lifetime)]);
+    const row = root.querySelector<HTMLElement>('.cmd-sub-row[data-id="c1"]');
+    expect(row?.getAttribute('aria-description')).toBe(
+      `Temporal: lo creó «Claude Code» y se borrará ${words}`,
+    );
   });
 
   it('takes the mark away once it is no longer temporary', () => {

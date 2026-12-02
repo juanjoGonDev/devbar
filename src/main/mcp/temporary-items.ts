@@ -111,26 +111,28 @@ const REMOVED: Record<TemporaryLifetime, string> = {
   after_time: 'al vencer su plazo',
 };
 
-function markOf({ slice, clientName }: TemporaryItem): TemporaryMark {
+function markOf(item: TemporaryItem): TemporaryMark {
+  const { slice, clientName, until, seconds, dueAt } = item;
+  const lifetime = {
+    client: clientName,
+    until,
+    ...(seconds === undefined ? {} : { seconds }),
+    ...(dueAt === undefined ? {} : { dueAt }),
+  };
   if (slice.kind === 'workflow')
-    return {
-      kind: 'workflow',
-      groupId: null,
-      id: slice.id,
-      client: clientName,
-    };
+    return { kind: 'workflow', groupId: null, id: slice.id, ...lifetime };
   if (slice.kind === 'group')
     return {
       kind: 'group',
       groupId: slice.groupId,
       id: slice.groupId,
-      client: clientName,
+      ...lifetime,
     };
   return {
     kind: slice.kind,
     groupId: slice.groupId,
     id: slice.id,
-    client: clientName,
+    ...lifetime,
   };
 }
 

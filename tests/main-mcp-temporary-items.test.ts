@@ -385,12 +385,32 @@ describe('src/main/mcp/temporary-items.ts', () => {
   it('lists what is temporary and who made it, and says when that changes', async () => {
     const runtime = fakeRuntime();
     const { temporary, pushes } = store(runtime, [
-      { slice: { kind: 'command', groupId: 'front', id: 'vite' } },
+      {
+        slice: { kind: 'command', groupId: 'front', id: 'vite' },
+        until: 'after_run',
+        seconds: 600,
+        dueAt: 2_000_000,
+      },
       { slice: { kind: 'group', groupId: 'back' } },
     ]);
+    // When each goes, for the windows to say.
     expect(temporary.list()).toEqual([
-      { kind: 'command', groupId: 'front', id: 'vite', client: 'Claude Code' },
-      { kind: 'group', groupId: 'back', id: 'back', client: 'Claude Code' },
+      {
+        kind: 'command',
+        groupId: 'front',
+        id: 'vite',
+        client: 'Claude Code',
+        until: 'after_run',
+        seconds: 600,
+        dueAt: 2_000_000,
+      },
+      {
+        kind: 'group',
+        groupId: 'back',
+        id: 'back',
+        client: 'Claude Code',
+        until: 'session_ends',
+      },
     ]);
     temporary.add({
       slice: { kind: 'workflow', id: 'wf1' },
@@ -404,6 +424,7 @@ describe('src/main/mcp/temporary-items.ts', () => {
       groupId: null,
       id: 'wf1',
       client: 'Codex',
+      until: 'session_ends',
     });
     await temporary.sessionClosed('s2');
     expect(pushes.at(-1)).toHaveLength(2);

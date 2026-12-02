@@ -181,7 +181,7 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
     {
       tab: 'reports',
       title: 'Elementos temporales',
-      note: 'Lo que una IA crea con temporary: true se borra al terminar su sesión MCP, y DevBar lo marca con un borde punteado en la bandeja y en Ajustes, con un aviso al pasar el ratón. Esto solo pinta esas marcas: el primer grupo entero y, del segundo, su primer comando, acción y pre-script, y el primer workflow. No crea ni borra nada; «Quitar marcas» deja las reales.',
+      note: 'Lo que una IA crea con temporary: true se borra cuando ella elige (al cerrar DevBar, al terminar su sesión MCP, tras ejecutarse o en un plazo), y DevBar lo marca con un borde punteado en la bandeja y en Ajustes, con un aviso al pasar el ratón que dice cuándo se borrará. Esto solo pinta esas marcas, cada una con un momento distinto: el primer grupo entero (al cerrar DevBar) y, del segundo, su primer comando (10 min después de ejecutarse), acción (después de ejecutarse) y pre-script (al terminar su sesión), y el primer workflow (en dos días). No crea ni borra nada; «Quitar marcas» deja las reales.',
       actions: [
         {
           label: 'Marcar como temporales',

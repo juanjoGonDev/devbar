@@ -319,6 +319,13 @@ export interface TemporaryMark {
   id: string;
   /** The assistant that created it, by the name the user approved. */
   client: string;
+  /** When DevBar removes it. */
+  until: TemporaryLifetime;
+  /** `after_run`: how long after a run ends it goes (none: right away). */
+  seconds?: number;
+  /** When it goes, epoch ms, once that is set: `after_time`'s deadline, or
+   *  the countdown since an `after_run` item's last run ended. */
+  dueAt?: number;
 }
 
 export interface McpApi {

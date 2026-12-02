@@ -102,7 +102,13 @@ describe('src/main/dev-panel.ts', () => {
           void sent.push([channel, payload]),
       });
       const real = [
-        { kind: 'workflow' as const, groupId: null, id: 'w9', client: 'Codex' },
+        {
+          kind: 'workflow' as const,
+          groupId: null,
+          id: 'w9',
+          client: 'Codex',
+          until: 'devbar_closes' as const,
+        },
       ];
       const d = deps({
         registry,
@@ -126,15 +132,48 @@ describe('src/main/dev-panel.ts', () => {
       hooks.previewTemporary(true);
       hooks.previewTemporary(false);
       const client = 'Claude Code (simulado)';
+      // Each with another lifetime, so every wording of the tooltip shows.
       expect(sent).toEqual([
         [
           'mcp:temporary',
           [
-            { kind: 'group', groupId: 'g1', id: 'g1', client },
-            { kind: 'command', groupId: 'g2', id: 'c1', client },
-            { kind: 'action', groupId: 'g2', id: 'a1', client },
-            { kind: 'prescript', groupId: 'g2', id: 'p1', client },
-            { kind: 'workflow', groupId: null, id: 'w1', client },
+            {
+              kind: 'group',
+              groupId: 'g1',
+              id: 'g1',
+              client,
+              until: 'devbar_closes',
+            },
+            {
+              kind: 'command',
+              groupId: 'g2',
+              id: 'c1',
+              client,
+              until: 'after_run',
+              seconds: 600,
+            },
+            {
+              kind: 'action',
+              groupId: 'g2',
+              id: 'a1',
+              client,
+              until: 'after_run',
+            },
+            {
+              kind: 'prescript',
+              groupId: 'g2',
+              id: 'p1',
+              client,
+              until: 'session_ends',
+            },
+            {
+              kind: 'workflow',
+              groupId: null,
+              id: 'w1',
+              client,
+              until: 'after_time',
+              dueAt: expect.any(Number) as unknown,
+            },
           ],
         ],
         ['mcp:temporary', real],
