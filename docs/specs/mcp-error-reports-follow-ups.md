@@ -418,6 +418,30 @@ found these besides the severe ones fixed with it.
 - **Suggested fix:** cancel the session's pending asks on close, or sweep an
   item added for a session that already ended.
 
+### A pre-script can go while a workflow whose removal failed still uses it
+
+- **What:** a sweep decides whether a pre-script is still used from the
+  workflows that are not being removed in it. If a workflow's removal fails in
+  that sweep, the workflow stays but the pre-script it runs is removed anyway.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `used`).
+- **Why left:** it needs the workflow's removal to fail while the pre-script's
+  succeeds in the same sweep; both go through the same backup and config write,
+  so they fail together, and the removal is backed up and can be undone.
+- **Suggested fix:** after the workflow removals, check the pre-scripts against
+  a fresh snapshot instead of the workflows planned to stay.
+
+### The history query only searches the newest 500 removals
+
+- **What:** `list_removed_temporary_items` filters by `query` after taking the
+  client's 500 newest removals, so an older match within the retention is not
+  found.
+- **Where:** `src/main/mcp/session-calls.ts` (`removedTemporaries`),
+  `src/main/mcp/tools/temporary-tools.ts`.
+- **Why left:** it needs more than 500 removals by one client within the
+  retention.
+- **Suggested fix:** pass the query to the audit lookup, or page until the
+  limit is reached.
+
 ### Wording
 
 - **What:**
