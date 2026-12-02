@@ -23,7 +23,8 @@ import { redactSecrets } from '../report-redaction.js';
 export const ERROR_NOTICE_GAP_MS = 30 * 60_000;
 /** At most one report per assistant per this long. */
 export const ASSISTANT_NOTICE_GAP_MS = 5 * 60_000;
-/** Reports a notice can still open; older ones fall back to a plain one. */
+/** Reports a notice can still open, per kind (errors never push out an
+ *  assistant's draft); older ones fall back to a plain one. */
 const MAX_SUBJECTS = 20;
 const NOTICE_LINE_CHARS = 120;
 const CLIENT_NAME_CHARS = 60;
@@ -88,24 +89,36 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
   /** Oldest first, like `subjects`; a subset of them. */
   const pending = new Map<string, PendingReport>();
   /** Errors already offered this run, numbers aside (pids, ports, counts),
-   *  and whether their notice was shown. */
+   *  and whether their notice was shown; bounded with their reports. */
   const offered = new Map<string, { id: string; notified: boolean }>();
+  const offeredKey = new Map<string, string>();
   let lastErrorNotice = Number.NEGATIVE_INFINITY;
   const lastByClient = new Map<string, number>();
 
   const list = (): PendingReport[] => [...pending.values()].reverse();
 
-  /** Keeps the report a new notice offers, pending, and answers its id. */
+  const forget = (id: string): void => {
+    subjects.delete(id);
+    pending.delete(id);
+    const key = offeredKey.get(id);
+    if (key === undefined) return;
+    offered.delete(key);
+    offeredKey.delete(id);
+  };
+
+  /** Keeps the report a new notice offers, pending, and answers its id.
+   *  Over the bound, the oldest of its kind the user already dealt with
+   *  goes first, else the oldest of its kind. */
   const offer = (subject: ReportSubject, detail: string): string => {
     const id = deps.newId();
     subjects.set(id, subject);
     pending.set(id, { id, origin: originOf(subject), detail });
-    // A Map iterates in insertion order: the first key is the oldest.
-    for (const old of subjects.keys()) {
-      if (subjects.size <= MAX_SUBJECTS) break;
-      subjects.delete(old);
-      pending.delete(old);
-    }
+    // A Map iterates in insertion order: oldest first.
+    const kind = [...subjects]
+      .filter(([, kept]) => kept.kind === subject.kind)
+      .map(([kept]) => kept);
+    if (kind.length > MAX_SUBJECTS)
+      forget(kind.find((kept) => !pending.has(kept)) ?? kind[0] ?? id);
     deps.changed(list());
     return id;
   };
@@ -125,6 +138,7 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
           notified: false,
         };
         offered.set(key, seen);
+        offeredKey.set(seen.id, key);
       }
       if (
         seen.notified ||
@@ -154,13 +168,17 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
       )
         return false;
       lastByClient.set(draft.client, deps.now());
-      // Only the name the user approved it under: the assistant's own text
-      // waits in the report, where it is labelled and reviewed.
+      // Only the name the user approved it under, and no format characters
+      // (a right-to-left override could make it read as DevBar's own): the
+      // assistant's own text waits in the report, labelled and reviewed.
+      const client =
+        oneLine(draft.client.replace(/\p{Cf}/gu, ''), CLIENT_NAME_CHARS) ||
+        'Un asistente';
       deps.notify({
-        title: `«${oneLine(draft.client, CLIENT_NAME_CHARS)}» ha detectado un problema`,
+        title: `«${client}» ha detectado un problema`,
         body: 'Propone reportar un fallo de DevBar. Revisa su informe antes de publicarlo.',
         cta: 'Revisar…',
-        action: `report:${offer({ kind: 'assistant', ...draft }, '')}`,
+        action: `report:${offer({ kind: 'assistant', ...draft, client }, '')}`,
       });
       return true;
     },

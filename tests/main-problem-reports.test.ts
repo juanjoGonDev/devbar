@@ -236,6 +236,55 @@ describe('src/main/problem-reports.ts', () => {
     });
   });
 
+  describe('bounds', () => {
+    it("keeps an assistant's report however many errors arrive", () => {
+      const { reports } = harness();
+      reports.assistantProposed(draft);
+      for (let i = 0; i < 30; i += 1)
+        reports.errorRecorded(error(`error ${'x'.repeat(i)}`));
+      expect(reports.subject('id1')).toMatchObject({ kind: 'assistant' });
+      expect(reports.pending().map((p) => p.id)).toContain('id1');
+    });
+
+    it('lets go of what was dealt with before what is still pending', () => {
+      const { reports } = harness();
+      reports.errorRecorded(error('pending'));
+      reports.errorRecorded(error('dismissed'));
+      reports.settle('id2');
+      for (let i = 0; i < 19; i += 1)
+        reports.errorRecorded(error(`more ${'x'.repeat(i)}`));
+      // The oldest is still pending: the dismissed one goes instead.
+      expect(reports.subject('id1')).toBeDefined();
+      expect(reports.subject('id2')).toBeUndefined();
+    });
+
+    it('can offer again an error it had to forget', () => {
+      const { reports } = harness();
+      for (let i = 0; i < 21; i += 1)
+        reports.errorRecorded(error(`error ${'x'.repeat(i)}`));
+      expect(reports.subject('id1')).toBeUndefined();
+      reports.errorRecorded(error('error '));
+      expect(reports.pending()[0]).toMatchObject({
+        id: 'id22',
+        detail: 'error',
+      });
+    });
+  });
+
+  it('names an assistant without format characters or an endless name', () => {
+    const { reports, notices } = harness();
+    reports.assistantProposed({
+      ...draft,
+      client: `\u202Eevil\u200B ${'n'.repeat(100)}`,
+    });
+    const title = notices[0]?.title ?? '';
+    expect(title).not.toMatch(/\p{Cf}/u);
+    expect(title.startsWith('«evil n')).toBe(true);
+    const client = (reports.pending()[0]?.origin as { client: string }).client;
+    expect(client).toBe(title.slice(1, title.indexOf('»')));
+    expect(client.length).toBeLessThanOrEqual(60);
+  });
+
   it('tells a report id from anything else', () => {
     expect(isReportId('a1-B2_c')).toBe(true);
     for (const value of ['', '../x', 'a b', 'x'.repeat(65), 42, null])
