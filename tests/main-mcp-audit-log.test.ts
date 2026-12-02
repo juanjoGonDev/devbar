@@ -157,6 +157,21 @@ describe('src/main/mcp/audit-log.ts', () => {
     expect(h.log.latestUndoable('nobody')).toBeNull();
   });
 
+  it("never answers DevBar's own removal of a temporary item as the client's change", () => {
+    const h = harness();
+    const own = h.log.record(draft({ undoToken: 'own', diff: DIFF }));
+    h.advance(1000);
+    h.log.record(
+      draft({
+        tool: 'delete_command',
+        undoToken: 'removal',
+        temporary: { kind: 'command', until: 'after_time', backup: 'removal' },
+      }),
+    );
+
+    expect(h.log.latestUndoable('c1')?.id).toBe(own.id);
+  });
+
   it('forgets entries older than 30 days when it loads', () => {
     const old = { id: 'old', at: START - AUDIT_RETENTION_MS - 1, tool: 'x' };
     const recent = { id: 'new', at: START - DAY, tool: 'y' };

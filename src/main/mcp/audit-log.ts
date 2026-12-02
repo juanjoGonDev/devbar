@@ -65,7 +65,8 @@ export interface AuditLog {
   query(query: McpAuditPageQuery, known: AuditKnown): McpAuditPage;
   /** The entry an undo token belongs to, while it still can be undone. */
   byUndoToken(token: string): McpAuditEntry | null;
-  /** This client's newest change that can still be undone. */
+  /** This client's newest change that can still be undone; DevBar's own
+   *  removals of its temporary items are not its changes. */
   latestUndoable(clientId: string): McpAuditEntry | null;
   /** How many entries a selection holds (and where, in a page query). */
   selectionInfo(
@@ -173,6 +174,7 @@ export function createAuditLog(deps: AuditLogDeps): AuditLog {
         if (
           entry.clientId === clientId &&
           entry.undoToken !== undefined &&
+          entry.temporary === undefined &&
           (!latest || entry.at >= latest.at)
         )
           latest = entry;
