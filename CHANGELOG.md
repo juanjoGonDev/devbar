@@ -3,17 +3,9 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
-## [0.19.0] - 2026-12-02
+## [0.18.1] - 2026-12-02
 
-### Añadido
-
-- **Atajos en «Buscar en el log».** En Windows y Linux, Alt+C distingue
-  mayúsculas, Alt+W busca la palabra completa y Alt+R activa la expresión
-  regular, igual que pulsar «Aa», «ab» y «.*». En macOS son Opción+Cmd+C,
-  Opción+Cmd+W y Opción+Cmd+R, así que Opción sigue escribiendo «ç», «∑» o
-  «®» en la búsqueda.
-
-### Cambiado
+### Corregido
 
 - **La barra de búsqueda ya no tapa el log.** Ocupa su propia fila bajo la
   barra de herramientas en lugar de flotar sobre las líneas. En una ventana
