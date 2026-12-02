@@ -148,8 +148,11 @@ function recordProblem(level: string, origin: string, values: unknown[]): void {
   inErrorListener = true;
   try {
     errorListener(entry);
-  } catch {
-    // The listener's own failure is not worth losing the log line for.
+  } catch (error: unknown) {
+    // Traced, never rethrown: a warning, which the listener never hears.
+    write('warn', 'main', [
+      `[logger] error listener failed: ${error instanceof Error ? error.message : String(error)}`,
+    ]);
   } finally {
     inErrorListener = false;
   }

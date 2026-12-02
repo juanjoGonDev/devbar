@@ -536,6 +536,11 @@ describe('src/logger.ts', () => {
         expect(recentProblems().map((p) => p.message)).toContain(
           'the listener itself failed',
         );
+        // Its failure leaves a trace, as a warning it never hears about.
+        expect(recentProblems().at(-1)).toMatchObject({
+          level: 'warn',
+          message: '[logger] error listener failed: listener bug',
+        });
       } finally {
         onErrorRecorded(null);
       }
