@@ -57,3 +57,70 @@ it is, where it lives, why it was left out, and how to fix it.
   draws the same rows with no find marks.
 - **Suggested fix:** clear both timers in `closeFind`, as `applyQuery`
   already does for the query timer.
+
+## Second review round
+
+A second round of independent reviewers found the items below. They were
+accepted as minor and left out of the change for the same reason.
+
+### The macOS shortcuts follow the physical key, not the labelled one
+
+- **What:** on macOS, ⌥⌘C, ⌥⌘W and ⌥⌘R match `event.code`, the physical
+  key. On AZERTY or Dvorak the keys labelled W, C or R are other physical
+  keys, so the tooltip names one key and another one flips the toggle.
+- **Where:** `renderer/logs/find.ts` (`shortcutOption`, and the tooltips built
+  from `SHORTCUTS`).
+- **Why left:** Option changes `event.key` on macOS, so the physical key is
+  the only reliable signal there, and QWERTY boards are unaffected.
+- **Suggested fix:** resolve the labelled letter through
+  `navigator.keyboard.getLayoutMap()` when it is available, and match the
+  `event.code` that layout puts the letter on.
+
+### Alt+C, Alt+W and Alt+R never fire on Cyrillic or Greek layouts
+
+- **What:** off macOS the shortcuts match `event.key`. On a Cyrillic or Greek
+  layout that is a non-Latin letter («с», «ц», «к», or «ψ», «ς», «ρ»), so
+  none of the three chords ever matches.
+- **Where:** `renderer/logs/find.ts` (`shortcutOption`).
+- **Why left:** the buttons still work, and Latin layouts, AZERTY and Dvorak
+  included, are unaffected.
+- **Suggested fix:** when `event.key` is not an ASCII letter, fall back to
+  `event.code` (`KeyC`, `KeyW`, `KeyR`).
+
+### An IME composition with Alt held could flip a toggle
+
+- **What:** the shortcut handler does not check `event.isComposing`, so a
+  keystroke that is part of an IME composition, with Alt held, can flip a
+  toggle instead of reaching the composition. The Enter handler already
+  checks it.
+- **Where:** `renderer/logs/find.ts` (the `keydown` listener on `findEl`).
+- **Why left:** it needs an IME that composes with Alt held, which is rare.
+- **Suggested fix:** return early from the shortcut branch when
+  `event.isComposing` is true.
+
+### The last lines stay hidden when the dock grows while following an idle log
+
+- **What:** while following the tail of a log that is not printing, the
+  dock's height can change while the bar is open, for example when the count
+  grows wide enough to wrap `.find-moves` onto another row. `main` gets
+  shorter without a scroll event, so the last lines sit below the fold until
+  the next line arrives or the reader scrolls.
+- **Where:** `renderer/log-view/pane.ts` (following the tail), and
+  `renderer/logs.css` (`.find-moves` wrapping in the narrow
+  `@container find-dock` layout).
+- **Why left:** it only happens while the log is idle, and the next line or
+  any scroll puts the tail back.
+- **Suggested fix:** a `ResizeObserver` on `main` that pins the tail again
+  (`scrollTop = scrollHeight`) while following.
+
+### A filter applied after a scroll pause resumes live following (context only)
+
+- **What:** when `applyFilter` has no line to stand on, it falls back to
+  `renderAtBottom`, which reaches the tail and resumes live following even if
+  the reader had paused it by scrolling.
+- **Where:** `renderer/log-view/pane.ts` (`applyFilter`, `renderAtBottom`,
+  `updateScrollButton`).
+- **Why left:** `main` behaves the same way, so this change does not alter
+  it. It is noted only for context.
+- **Suggested fix:** none planned. If it is ever wanted, keep the pause when
+  the fallback lands at the tail after a pause by scrolling.
