@@ -137,6 +137,7 @@ describe('src/main/ipc/window-ipc.ts', () => {
     it('claims every window channel', () => {
       expect(harness().ipc.channels()).toEqual([
         'window:openConfig',
+        'window:openReport',
         'window:openConfigChangelog',
         'window:hideTray',
         'tray:setHeight',
@@ -182,6 +183,13 @@ describe('src/main/ipc/window-ipc.ts', () => {
       ).toThrow(/section/);
       expect(() => h.ipc.invoke('window:openConfig', 42)).toThrow(/section/);
       expect(h.calls).toEqual([]);
+    });
+
+    it("opens config on a notice's report, and nothing for another id", () => {
+      const h = harness();
+      expect(h.ipc.invoke('window:openReport', 'a1')).toEqual({ ok: true });
+      h.ipc.invoke('window:openReport', '../x');
+      expect(h.calls).toEqual(['config:report:a1', 'hideIfVisible']);
     });
 
     it('deep-links the version chip straight to the changelog', () => {

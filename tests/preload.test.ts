@@ -268,6 +268,9 @@ const FORWARDS: readonly Forward[] = [
     'window:openConfigChangelog',
     [],
   ],
+  ['openReport', (api) => api.openReport('a1'), 'window:openReport', ['a1']],
+  ['pendingReports', (api) => api.pendingReports(), 'reports:list', []],
+  ['dismissReport', (api) => api.dismissReport('a'), 'reports:dismiss', ['a']],
   ['hideTray', (api) => api.hideTray(), 'window:hideTray', []],
   [
     'openLogs',
@@ -546,12 +549,7 @@ const FORWARDS: readonly Forward[] = [
     [],
   ],
   ['copyReport', (api) => api.copyReport('s1'), 'app:copyReport', ['s1']],
-  [
-    'reportPreview',
-    (api) => api.reportPreview('s1'),
-    'app:reportPreview',
-    ['s1'],
-  ],
+  ['reportPreview', (api) => api.reportPreview(), 'app:reportPreview', []],
   [
     'openNotificationSettings',
     (api) => api.openNotificationSettings(),
@@ -655,6 +653,7 @@ const SUBSCRIPTIONS: readonly SubscriptionCase[] = [
   ['onConfigGoto', (api, cb) => api.onConfigGoto(cb), 'config:goto'],
   ['onUpdateStatus', (api, cb) => api.onUpdateStatus(cb), 'updates:status'],
   ['onUpdatePhase', (api, cb) => api.onUpdatePhase(cb), 'updates:phase'],
+  ['onPendingReports', (api, cb) => api.onPendingReports(cb), 'reports:list'],
   [
     'onWorkflowsUpdate',
     (api, cb) => api.onWorkflowsUpdate(cb),

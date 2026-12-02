@@ -29,6 +29,7 @@ import {
 } from '../report-issue.js';
 import { countProblems } from '../report-problems.js';
 import { redactSecrets } from '../report-redaction.js';
+import { originOf } from './problem-reports.js';
 
 /**
  * The «Reportar un fallo» side of the host: it reads the logs, touches the
@@ -67,12 +68,7 @@ export function createReportHost(logFilePath: () => string) {
       ...report,
       // The redacted title, never the subject's raw text.
       ctx: { ...ctx, title: report.title },
-      origin:
-        subject?.kind === 'assistant'
-          ? { kind: 'assistant' as const, client: subject.client }
-          : subject
-            ? { kind: 'error' as const }
-            : undefined,
+      origin: subject ? originOf(subject) : undefined,
       ...countProblems(problems),
     };
   };
@@ -97,7 +93,7 @@ export function createReportHost(logFilePath: () => string) {
     reportIssue: async (
       viaGh = false,
       body?: string,
-      about: { title?: string; subject?: ReportSubject } = {},
+      about: { title?: string; subject?: ReportSubject | undefined } = {},
     ): Promise<{
       url: string;
       bodyIncluded: boolean;

@@ -122,6 +122,15 @@ export interface ImportPreview {
 export type ReportOrigin =
   { kind: 'error' } | { kind: 'assistant'; client: string };
 
+/** A report a «… ha detectado …» notice offered that the user has neither
+ *  sent nor dismissed yet: the tray lists them until then. */
+export interface PendingReport {
+  id: string;
+  origin: ReportOrigin;
+  /** The error's first line, redacted; empty for an assistant's report. */
+  detail: string;
+}
+
 export interface PrescriptConfirmContext {
   name: string;
   command: string;
@@ -310,6 +319,13 @@ export interface DevBarApi
   /** Opens the settings window, on `section` when one is given. */
   openConfig(section?: ConfigSection): Promise<SimpleResult>;
   openConfigChangelog(): Promise<SimpleResult>;
+  /** Opens the settings window on the report a notice offered. */
+  openReport(id: string): Promise<SimpleResult>;
+  /** Reports the notices offered, still to send or dismiss; newest first. */
+  pendingReports(): Promise<PendingReport[]>;
+  onPendingReports(callback: (pending: PendingReport[]) => void): () => void;
+  /** The user does not want to report it: it stops being pending. */
+  dismissReport(id: string): Promise<SimpleResult>;
   hideTray(): Promise<SimpleResult>;
   onConfigGoto(callback: (target: string) => void): () => void;
   openLogs(

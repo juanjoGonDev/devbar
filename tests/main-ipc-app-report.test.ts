@@ -124,6 +124,58 @@ describe('src/main/ipc/app-ipc.ts', () => {
       expect(bodies).toEqual(['Edited']);
     });
 
+    it('lists the pending reports and dismisses one', () => {
+      const pending = [{ id: 'a1', origin: { kind: 'error' }, detail: 'x' }];
+      const h = harness({
+        problemReports: {
+          subject: () => undefined,
+          pending: () => pending as never,
+          settle: (id) => h.calls.push(`settle:${id}`),
+        },
+      });
+      expect(h.ipc.invoke('reports:list')).toEqual(pending);
+      expect(h.ipc.invoke('reports:dismiss', 'a1')).toEqual({ ok: true });
+      expect(h.calls.filter((c) => c.startsWith('settle:'))).toEqual([
+        'settle:a1',
+      ]);
+    });
+
+    it("stops listing a notice's report once it is on its way", async () => {
+      const subject = { kind: 'error' as const, problem: {} as never };
+      const settled = (h: ReturnType<typeof harness>): string[] =>
+        h.calls.filter((c) => c.startsWith('settle:'));
+      const known = {
+        subject: (id: unknown) => (id === 's1' ? subject : undefined),
+        pending: () => [],
+      };
+      const h = harness({
+        problemReports: {
+          ...known,
+          settle: (id) => h.calls.push(`settle:${id}`),
+        },
+      });
+      await h.ipc.invoke('app:reportIssue', { subject: 's1' });
+      await h.ipc.invoke('app:copyReport', 's1');
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        viaGh: true,
+        body: 'B',
+        subject: 's1',
+      });
+      expect(settled(h)).toEqual(['settle:s1', 'settle:s1', 'settle:s1']);
+      // Nothing sent, nothing settled: a refused copy, an unknown id.
+      const failing = harness({
+        problemReports: {
+          ...known,
+          settle: (id) => failing.calls.push(`settle:${id}`),
+        },
+        copyReport: () => Promise.resolve({ ok: false, error: 'busy' }),
+        reportIssue: () => Promise.reject(new Error('clipboard busy')),
+      });
+      await failing.ipc.invoke('app:copyReport', 's1');
+      await failing.ipc.invoke('app:reportIssue', { subject: 's1' });
+      expect(settled(failing)).toEqual([]);
+    });
+
     it("hands over what a notice's id offers to report, and nothing else", async () => {
       const subject = {
         kind: 'assistant' as const,
@@ -135,6 +187,8 @@ describe('src/main/ipc/app-ipc.ts', () => {
       const h = harness({
         problemReports: {
           subject: (id) => (id === 'a1-b2' ? subject : undefined),
+          pending: () => [],
+          settle: () => undefined,
         },
         reportIssue: (viaGh, body, about) => {
           seen.push(['issue', viaGh, body, about]);

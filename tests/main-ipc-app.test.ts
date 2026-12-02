@@ -28,6 +28,8 @@ describe('src/main/ipc/app-ipc.ts', () => {
         'app:reportGhAvailable',
         'app:copyReport',
         'app:reportPreview',
+        'reports:list',
+        'reports:dismiss',
         'app:openExternal',
       ]);
     });

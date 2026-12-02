@@ -22,6 +22,7 @@ import type { ApplyUpdateResult } from '../assisted-update.js';
 import { applyConfigImport } from '../config-import.js';
 import { ghBodyError, ghTitleError } from '../../gh-body.js';
 import type { ReportSubject } from '../../report-issue.js';
+import type { ProblemReports } from '../problem-reports.js';
 
 /**
  * App-level entry points: updates, configuration export/import, the icon
@@ -122,7 +123,7 @@ export interface AppIpcDeps {
   reportIssue: (
     viaGh: boolean,
     body?: string,
-    about?: { title?: string; subject?: ReportSubject },
+    about?: { title?: string; subject?: ReportSubject | undefined },
   ) => Promise<{
     url: string;
     bodyIncluded: boolean;
@@ -134,8 +135,8 @@ export interface AppIpcDeps {
     quitting?: boolean;
   }>;
   reportGhAvailable: () => Promise<boolean>;
-  /** What a «… ha detectado …» notice's id offers to report. */
-  problemReports: { subject: (id: string) => ReportSubject | undefined };
+  /** What the «… ha detectado …» notices offer to report. */
+  problemReports: Pick<ProblemReports, 'subject' | 'pending' | 'settle'>;
   /** gh publishes only from the window whose dialog shows the review. */
   isConfigWindowSender: (sender: unknown) => boolean;
   copyReport: (
@@ -361,8 +362,9 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
       typeof options === 'object' && options !== null
         ? (options as { subject?: unknown; title?: unknown; body?: unknown })
         : {};
-    const about = reportAbout(subject);
-    if (!viaGh) return sendReport(false, undefined, about);
+    const about = { subject: deps.problemReports.subject(subject) };
+    if (!viaGh)
+      return sendReport(false, undefined, about).then(settled(subject));
     // gh publishes only the body (and title) the user reviewed in the dialog.
     const invalid =
       (title === undefined ? null : ghTitleError(title)) ?? ghBodyError(body);
@@ -370,23 +372,27 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
     ghReport ??= sendReport(true, String(body), {
       ...(title === undefined ? {} : { title: String(title) }),
       ...about,
-    }).finally(() => {
-      ghReport = null;
-    });
+    })
+      .then(settled(subject))
+      .finally(() => {
+        ghReport = null;
+      });
     return ghReport;
   });
-  /** The report a notice's id stands for; anything else is a plain one. */
-  function reportAbout(raw: unknown): { subject?: ReportSubject } {
-    const subject =
-      typeof raw === 'string' && /^[\w-]{1,64}$/.test(raw)
-        ? deps.problemReports.subject(raw)
-        : undefined;
-    return subject ? { subject } : {};
+  /** A notice's report that went out (an issue, the form, the clipboard)
+   *  is no longer pending; one that failed stays. */
+  function settled<T extends { ok: boolean; createdWithGh?: boolean }>(
+    id: unknown,
+  ): (res: T) => T {
+    return (res) => {
+      if (res.ok || res.createdWithGh) deps.problemReports.settle(id);
+      return res;
+    };
   }
   async function sendReport(
     viaGh: boolean,
     body: string | undefined,
-    about: { title?: string; subject?: ReportSubject },
+    about: { title?: string; subject?: ReportSubject | undefined },
   ) {
     let report: Awaited<ReturnType<AppIpcDeps['reportIssue']>>;
     try {
@@ -434,18 +440,27 @@ export function registerAppIpc(ipc: IpcRegistrar, deps: AppIpcDeps): void {
   });
   // Copy-only report: the same clipboard content, nothing opens.
   ipc.handle('app:copyReport', (_event, subject: unknown) =>
-    deps.copyReport(reportAbout(subject).subject),
+    deps
+      .copyReport(deps.problemReports.subject(subject))
+      .then(settled(subject)),
   );
   // What the report would carry, shown in the dialog before any action.
   ipc.handle('app:reportPreview', (_event, subject: unknown) => {
     try {
       return {
         ok: true,
-        ...deps.reportPreview(reportAbout(subject).subject),
+        ...deps.reportPreview(deps.problemReports.subject(subject)),
       };
     } catch (err) {
       return { ok: false, error: errorMessage(err) };
     }
+  });
+
+  // The reports the notices offered, for the tray; and dismissing one.
+  ipc.handle('reports:list', () => deps.problemReports.pending());
+  ipc.handle('reports:dismiss', (_event, id: unknown) => {
+    deps.problemReports.settle(id);
+    return { ok: true };
   });
 
   // Open an external https URL in the default browser. https-only guard so a

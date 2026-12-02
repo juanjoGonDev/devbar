@@ -292,7 +292,7 @@ const wiring = {
   repaintWindows,
   registry,
   syncRepoWatchers,
-  problemReports: problemReportsFor(notifications, () => shutdown.phase()),
+  problemReports: problemReportsFor(notifications, registry),
   ...settingsPushes(registry),
 };
 

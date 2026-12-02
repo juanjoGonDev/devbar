@@ -4,12 +4,15 @@ import {
   ASSISTANT_NOTICE_GAP_MS,
   createProblemReports,
   ERROR_NOTICE_GAP_MS,
+  isReportId,
 } from '../src/main/problem-reports.js';
+import type { PendingReport } from '../src/ipc-contract.js';
 
 function harness() {
   let clock = 1_000_000;
   let ids = 0;
   const open = { value: true };
+  const pushes: PendingReport[][] = [];
   const notices: {
     title: string;
     body: string;
@@ -21,12 +24,14 @@ function harness() {
     newId: () => `id${String(++ids)}`,
     homeDir: '/home/ana',
     canNotify: () => open.value,
+    changed: (pending) => pushes.push(pending),
     notify: (notice) => notices.push(notice),
   });
   return {
     reports,
     notices,
     open,
+    pushes,
     tick: (ms: number) => {
       clock += ms;
     },
@@ -162,6 +167,68 @@ describe('src/main/problem-reports.ts', () => {
     reports.errorRecorded(error('boom'));
     expect(reports.assistantProposed(draft)).toBe(true);
     expect(notices).toHaveLength(2);
+  });
+
+  describe('pending reports', () => {
+    it('lists what the notices offered, newest first, until it is settled', () => {
+      const { reports, pushes } = harness();
+      reports.errorRecorded(error('tray rebuild failed: boom'));
+      reports.assistantProposed(draft);
+      const pending = [
+        {
+          id: 'id2',
+          origin: { kind: 'assistant', client: 'Claude Code' },
+          detail: '',
+        },
+        {
+          id: 'id1',
+          origin: { kind: 'error' },
+          detail: 'tray rebuild failed: boom',
+        },
+      ];
+      expect(reports.pending()).toEqual(pending);
+      expect(pushes.at(-1)).toEqual(pending);
+      reports.settle('id2');
+      expect(reports.pending().map((p) => p.id)).toEqual(['id1']);
+      expect(pushes.at(-1)?.map((p) => p.id)).toEqual(['id1']);
+      // The report itself stays: a dialog may still be open on it.
+      expect(reports.subject('id2')).toBeDefined();
+    });
+
+    it('keeps listing errors whose notice had to wait', () => {
+      const { reports, notices } = harness();
+      reports.errorRecorded(error('first'));
+      reports.errorRecorded(error('second'));
+      expect(notices).toHaveLength(1);
+      expect(reports.pending().map((p) => p.detail)).toEqual([
+        'second',
+        'first',
+      ]);
+    });
+
+    it('pushes nothing for an id that was not pending, or no id at all', () => {
+      const { reports, pushes } = harness();
+      reports.settle('nope');
+      reports.settle({ id: 'x' });
+      expect(pushes).toEqual([]);
+      expect(reports.subject(42)).toBeUndefined();
+    });
+
+    it('drops a pending report once it is forgotten', () => {
+      const { reports, tick } = harness();
+      for (let i = 0; i < 25; i += 1) {
+        reports.assistantProposed({ ...draft, client: `c${String(i)}` });
+        tick(1);
+      }
+      expect(reports.pending()).toHaveLength(20);
+      expect(reports.pending().at(-1)?.id).toBe('id6');
+    });
+  });
+
+  it('tells a report id from anything else', () => {
+    expect(isReportId('a1-B2_c')).toBe(true);
+    for (const value of ['', '../x', 'a b', 'x'.repeat(65), 42, null])
+      expect(isReportId(value)).toBe(false);
   });
 
   it('forgets the oldest reports beyond its bound', () => {

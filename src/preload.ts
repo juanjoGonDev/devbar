@@ -97,6 +97,10 @@ const api: DevBarApi = {
   openConfig: (...section) =>
     ipcRenderer.invoke('window:openConfig', ...section),
   openConfigChangelog: () => ipcRenderer.invoke('window:openConfigChangelog'),
+  openReport: (id) => ipcRenderer.invoke('window:openReport', id),
+  pendingReports: () => ipcRenderer.invoke('reports:list'),
+  onPendingReports: (cb) => subscribe('reports:list', cb),
+  dismissReport: (id) => ipcRenderer.invoke('reports:dismiss', id),
   onConfigGoto: (cb) => subscribe('config:goto', cb),
   hideTray: () => ipcRenderer.invoke('window:hideTray'),
   openLogs: (arg) => ipcRenderer.invoke('window:openLogs', arg),
@@ -236,8 +240,9 @@ const api: DevBarApi = {
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   reportIssue: (options) => ipcRenderer.invoke('app:reportIssue', options),
   reportGhAvailable: () => ipcRenderer.invoke('app:reportGhAvailable'),
-  copyReport: (subject) => ipcRenderer.invoke('app:copyReport', subject),
-  reportPreview: (subject) => ipcRenderer.invoke('app:reportPreview', subject),
+  copyReport: (...subject) => ipcRenderer.invoke('app:copyReport', ...subject),
+  reportPreview: (...subject) =>
+    ipcRenderer.invoke('app:reportPreview', ...subject),
   openNotificationSettings: () =>
     ipcRenderer.invoke('app:openNotificationSettings'),
   confirmDirty: (context) =>

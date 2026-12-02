@@ -9,6 +9,7 @@ import { clearBranchCache } from './tray/branches.js';
 import { renderGroupRow } from './tray/group-row.js';
 import { setTrayHost, showToast } from './tray/host.js';
 import { wireUpdateChip } from './tray/update-chip.js';
+import { wireReportStrip } from './tray/report-strip.js';
 import { wireQuitConfirm } from './tray/quit-confirm.js';
 import {
   renderWorkflowsSection,
@@ -422,6 +423,7 @@ if (window.api.getAppVersion) {
 }
 
 wireUpdateChip();
+wireReportStrip();
 
 installTooltips();
 watchCustomIcons();

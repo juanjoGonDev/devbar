@@ -149,7 +149,11 @@ export function harness(
       title: 'T',
     }),
     reportGhAvailable: () => Promise.resolve(true),
-    problemReports: { subject: () => undefined },
+    problemReports: {
+      subject: () => undefined,
+      pending: () => [],
+      settle: (id) => calls.push(`settle:${id}`),
+    },
     isConfigWindowSender: (sender) => sender === CONFIG,
     setTimer: (fn) => timers.push(fn),
     newImportToken: () => 'tok',
