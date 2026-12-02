@@ -71,7 +71,11 @@ function workflowRunning(groupId: string, scriptId: string): Workflow {
 }
 
 /** The store over a fake app, starting from what a previous run left. */
-function store(runtime: FakeRuntime, leftover: TemporarySlice[] = []) {
+function store(
+  runtime: FakeRuntime,
+  leftover: TemporarySlice[] = [],
+  { saveFails = false } = {},
+) {
   const port = fakeConfigPort(runtime);
   const audit = createAuditLog({
     load: () => null,
@@ -96,6 +100,7 @@ function store(runtime: FakeRuntime, leftover: TemporarySlice[] = []) {
   const temporary = createTemporaryItems({
     load: () => file.content,
     save: (content) => {
+      if (saveFails) throw new Error('EACCES: temporary.json');
       file.content = content;
     },
     changes: createConfigChanges(port),
@@ -273,6 +278,31 @@ describe('src/main/mcp/temporary-items.ts', () => {
 
     expect(runtime.workflows).toEqual([]);
     expect(runtime.groups[0]?.preScripts).toEqual([]);
+  });
+
+  it('still removes what it can when its list cannot be written', async () => {
+    const runtime = fakeRuntime();
+    const { temporary } = store(
+      runtime,
+      [{ kind: 'command', groupId: 'front', id: 'vite' }],
+      { saveFails: true },
+    );
+
+    // A sweep that threw would keep MCP from starting or stopping.
+    await expect(temporary.sweep()).resolves.toBeUndefined();
+    expect(runtime.groups.find((g) => g.id === 'front')?.commands).toEqual([]);
+  });
+
+  it('never throws when the app cannot even be read', async () => {
+    const runtime = fakeRuntime();
+    const { temporary, port } = store(runtime, [
+      { kind: 'command', groupId: 'front', id: 'vite' },
+    ]);
+    port.snapshot = () => {
+      throw new Error('config unreadable');
+    };
+
+    await expect(temporary.sweep()).resolves.toBeUndefined();
   });
 
   it('skips, silently, an item that was already deleted', async () => {

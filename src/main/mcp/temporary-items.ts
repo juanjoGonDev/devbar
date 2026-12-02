@@ -43,7 +43,8 @@ export interface TemporaryItemsDeps {
 
 export interface TemporaryItems {
   add(item: TemporaryItem): void;
-  /** Removes what `session` created, or everything left over (startup). */
+  /** Removes what `session` created, or everything left over (startup).
+   *  Never throws: a session closing or MCP starting must not fail on it. */
   sweep(session?: string): Promise<void>;
 }
 
@@ -104,14 +105,23 @@ function targetOf(
 
 export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   let items = parse(deps.load());
-  const persist = (): void => deps.save(JSON.stringify(items));
+  // A list that cannot be written costs the leftovers' cleanup after a
+  // crash, never the session or the MCP switch: neither may throw.
+  const persist = (): void => {
+    try {
+      deps.save(JSON.stringify(items));
+    } catch (failure) {
+      console.warn(`[mcp] temporary.json: ${errorMessage(failure)}`);
+    }
+  };
 
   const remove = async (item: TemporaryItem, target: string): Promise<void> => {
     const { slice } = item;
-    const undoToken = deps.changes.backup(slice);
     const [channel, payload] = removal(slice);
     let error: string | null;
+    let undoToken: string | undefined;
     try {
+      undoToken = deps.changes.backup(slice);
       error = handlerError(
         await deps.changes.port.invoke(channel, payload),
         'No se pudo borrar',
@@ -126,8 +136,55 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       target,
       result: error ? 'error' : 'ok',
       summary: error ?? 'temporal: borrado por DevBar',
-      ...(error ? {} : { undoToken }),
+      ...(error || undoToken === undefined ? {} : { undoToken }),
     });
+  };
+
+  const sweepNow = async (session?: string): Promise<void> => {
+    const mine = items.filter(
+      (item) => session === undefined || item.session === session,
+    );
+    if (mine.length === 0) return;
+    const snapshot = deps.changes.port.snapshot();
+    const leaving = new Set(
+      mine.flatMap(({ slice }) => (slice.kind === 'workflow' ? slice.id : [])),
+    );
+    const staying: Workflow[] = snapshot.workflows.filter(
+      (w) => !leaving.has(w.id),
+    );
+    const used = (groupId: string, scriptId?: string): boolean =>
+      staying.some((w) =>
+        w.graph.blocks.some((block) =>
+          block.scripts.some(
+            (ref) =>
+              ref.groupId === groupId &&
+              (scriptId === undefined || ref.scriptId === scriptId),
+          ),
+        ),
+      );
+    const groupsLeaving = new Set(
+      mine.flatMap(({ slice }) =>
+        slice.kind === 'group' && !used(slice.groupId) ? slice.groupId : [],
+      ),
+    );
+    const ordered = [...mine].sort(
+      (a, b) => ORDER[a.slice.kind] - ORDER[b.slice.kind],
+    );
+    for (const item of ordered) {
+      const { slice } = item;
+      const target = targetOf(slice, snapshot);
+      // Skipped: kept because a staying workflow uses it, or leaving
+      // with its group anyway.
+      const skip =
+        slice.kind === 'group'
+          ? !groupsLeaving.has(slice.groupId)
+          : slice.kind !== 'workflow' &&
+            (groupsLeaving.has(slice.groupId) ||
+              (slice.kind === 'prescript' && used(slice.groupId, slice.id)));
+      if (target !== null && !skip) await remove(item, target);
+    }
+    items = items.filter((item) => !mine.includes(item));
+    persist();
   };
 
   return {
@@ -136,52 +193,13 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       persist();
     },
     sweep: async (session) => {
-      const mine = items.filter(
-        (item) => session === undefined || item.session === session,
-      );
-      if (mine.length === 0) return;
-      const snapshot = deps.changes.port.snapshot();
-      const leaving = new Set(
-        mine.flatMap(({ slice }) =>
-          slice.kind === 'workflow' ? slice.id : [],
-        ),
-      );
-      const staying: Workflow[] = snapshot.workflows.filter(
-        (w) => !leaving.has(w.id),
-      );
-      const used = (groupId: string, scriptId?: string): boolean =>
-        staying.some((w) =>
-          w.graph.blocks.some((block) =>
-            block.scripts.some(
-              (ref) =>
-                ref.groupId === groupId &&
-                (scriptId === undefined || ref.scriptId === scriptId),
-            ),
-          ),
+      try {
+        await sweepNow(session);
+      } catch (failure) {
+        console.warn(
+          `[mcp] no se pudieron borrar los temporales: ${errorMessage(failure)}`,
         );
-      const groupsLeaving = new Set(
-        mine.flatMap(({ slice }) =>
-          slice.kind === 'group' && !used(slice.groupId) ? slice.groupId : [],
-        ),
-      );
-      const ordered = [...mine].sort(
-        (a, b) => ORDER[a.slice.kind] - ORDER[b.slice.kind],
-      );
-      for (const item of ordered) {
-        const { slice } = item;
-        const target = targetOf(slice, snapshot);
-        // Skipped: kept because a staying workflow uses it, or leaving
-        // with its group anyway.
-        const skip =
-          slice.kind === 'group'
-            ? !groupsLeaving.has(slice.groupId)
-            : slice.kind !== 'workflow' &&
-              (groupsLeaving.has(slice.groupId) ||
-                (slice.kind === 'prescript' && used(slice.groupId, slice.id)));
-        if (target !== null && !skip) await remove(item, target);
       }
-      items = items.filter((item) => !mine.includes(item));
-      persist();
     },
   };
 }
