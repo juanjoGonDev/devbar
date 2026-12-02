@@ -1,5 +1,8 @@
 /**
- * «Buscar en el log»: the find widget floating over the log pane.
+ * «Buscar en el log»: the find bar docked as its own row under the toolbar.
+ * It pushes the log down rather than floating over it, so it never covers a
+ * line, and while it is open the hit ticks get a lane of their own at the
+ * log's right edge.
  *
  * Opens with Cmd/Ctrl+F (or the header's button, through `devbar:find`),
  * closes with Escape. By default every line stays on screen and the hits are
@@ -41,6 +44,11 @@ import {
   setText,
 } from './elements.js';
 import { installFindHooks, rowHooks, view } from './view.js';
+import {
+  keepReadingPlace,
+  readingPlace,
+  topEntryInView,
+} from './reading-place.js';
 import {
   DEFAULT_FIND_OPTIONS,
   appendMatch,
@@ -142,13 +150,18 @@ function paintError(): void {
   delete findFieldEl.dataset.tip;
 }
 
+/**
+ * The lane shows whenever the bar is open, hits or not: `main` gives up its
+ * width for as long as the bar is open, so hiding the lane on zero hits would
+ * gain nothing and rewrapping every line as you type would cost plenty.
+ */
 function paintTicks(): void {
   ticksTimer = null;
-  const show = isOpen && matches.total > 0;
-  findTicksEl.hidden = !show;
-  ticks = show
-    ? tickMarks(matches, buffer.visible, view.findCurrent, TICK_SLOTS)
-    : [];
+  findTicksEl.hidden = !isOpen;
+  ticks =
+    isOpen && matches.total > 0
+      ? tickMarks(matches, buffer.visible, view.findCurrent, TICK_SLOTS)
+      : [];
   const fragment = document.createDocumentFragment();
   ticks.forEach((tick, index) => {
     const mark = document.createElement('span');
@@ -166,21 +179,6 @@ function scheduleTicks(): void {
 }
 
 // ─────────────────────────── Matching ───────────────────────────
-
-/** The first drawn line the reader can actually see, to start searching from. */
-function topEntryInView(): number {
-  const rows = linesEl.children;
-  let lo = 0;
-  let hi = rows.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    const row = rows[mid] as HTMLElement;
-    if (row.offsetTop + row.offsetHeight <= mainEl.scrollTop) lo = mid + 1;
-    else hi = mid;
-  }
-  const row = rows[lo] as HTMLElement | undefined;
-  return row ? Number(row.dataset.eidx) : (buffer.visible[0] ?? 0);
-}
 
 /** Count every match in `visible` again, keeping the cursor where it was. */
 function recount(): void {
@@ -292,10 +290,19 @@ function selectedLogText(): string {
   return text.includes('\n') ? '' : text;
 }
 
+/**
+ * Open or close the bar, keeping the reader on the line they were on: while
+ * the bar is open `main` gives the tick lane its width, so every row rewraps.
+ * The place goes back right after the toggle, before anything else runs, so
+ * a search starts from the line actually on screen and a filter redrawn
+ * afterwards still decides where to stand.
+ */
 function setOpen(next: boolean): void {
+  const place = next === isOpen ? null : readingPlace();
   isOpen = next;
   findEl.hidden = !next;
   document.documentElement.dataset.findOpen = next ? 'true' : '';
+  keepReadingPlace(place);
 }
 
 /** Show the widget; `focus` puts the cursor in the box, its text selected. */

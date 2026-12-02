@@ -152,29 +152,19 @@
           </span>
         </header>
         <!--
-          Activity strip: one bar per slice of time for the lines on screen.
-          Hidden until the scope spans at least two slices, or when switched
-          off from the «⋯» menu. Bars are buttons that jump to their lines.
+          «Buscar en el log» (Cmd/Ctrl+F): docked as its own row under the
+          toolbar, it pushes the log down instead of floating over it, so it
+          never covers a line. The level chips live here too: text and level
+          both narrow the same lines. «Solo coincidencias» hides what does not
+          match; without it every line stays and the hits are marked. On a
+          narrow pane it wraps onto as many rows as it needs and keeps every
+          control.
+          `.find-dock` is the size container that layout follows, because the
+          sidebar's width varies. It stays off `.pane` on purpose: a container
+          there would become the containing block of the fixed-position menus
+          and popovers inside it.
         -->
-        <div id="activity" class="activity" role="group" hidden>
-          <div id="activity-bars" class="activity-bars"></div>
-          <span
-            id="activity-span"
-            class="activity-span"
-            aria-hidden="true"
-          ></span>
-        </div>
-        <div class="log-container">
-          <main tabindex="-1">
-            <div id="lines"></div>
-          </main>
-          <!--
-            «Buscar en el log» (Cmd/Ctrl+F): floats over the top-right of the
-            log, so the hits and the lines around them stay in view. The
-            level chips live here too: text and level both narrow the same
-            lines. «Solo coincidencias» hides what does not match; without it
-            every line stays and the hits are marked.
-          -->
+        <div class="find-dock">
           <div
             id="find"
             class="find"
@@ -263,41 +253,61 @@
               >
                 <span class="icon" data-icon="funnel"></span>Solo coincidencias
               </button>
-              <span class="find-grow"></span>
-              <span
-                id="find-count"
-                class="find-count"
-                aria-live="polite"
-              ></span>
-              <button
-                id="find-prev"
-                class="find-nav"
-                type="button"
-                title="Anterior (Shift+Enter)"
-                aria-label="Anterior (Shift+Enter)"
-              >
-                <span class="icon" data-icon="chevron-up"></span>
-              </button>
-              <button
-                id="find-next"
-                class="find-nav"
-                type="button"
-                title="Siguiente (Enter)"
-                aria-label="Siguiente (Enter)"
-              >
-                <span class="icon" data-icon="chevron-down"></span>
-              </button>
-              <button
-                id="find-close"
-                class="find-nav"
-                type="button"
-                title="Cerrar (Esc)"
-                aria-label="Cerrar (Esc)"
-              >
-                <span class="icon" data-icon="x"></span>
-              </button>
+              <!-- Where you are and how to move: wraps as one unit. -->
+              <span class="find-moves">
+                <span
+                  id="find-count"
+                  class="find-count"
+                  aria-live="polite"
+                ></span>
+                <button
+                  id="find-prev"
+                  class="find-nav"
+                  type="button"
+                  title="Anterior (Shift+Enter)"
+                  aria-label="Anterior (Shift+Enter)"
+                >
+                  <span class="icon" data-icon="chevron-up"></span>
+                </button>
+                <button
+                  id="find-next"
+                  class="find-nav"
+                  type="button"
+                  title="Siguiente (Enter)"
+                  aria-label="Siguiente (Enter)"
+                >
+                  <span class="icon" data-icon="chevron-down"></span>
+                </button>
+                <button
+                  id="find-close"
+                  class="find-nav"
+                  type="button"
+                  title="Cerrar (Esc)"
+                  aria-label="Cerrar (Esc)"
+                >
+                  <span class="icon" data-icon="x"></span>
+                </button>
+              </span>
             </div>
           </div>
+        </div>
+        <!--
+          Activity strip: one bar per slice of time for the lines on screen.
+          Hidden until the scope spans at least two slices, or when switched
+          off from the «⋯» menu. Bars are buttons that jump to their lines.
+        -->
+        <div id="activity" class="activity" role="group" hidden>
+          <div id="activity-bars" class="activity-bars"></div>
+          <span
+            id="activity-span"
+            class="activity-span"
+            aria-hidden="true"
+          ></span>
+        </div>
+        <div class="log-container">
+          <main tabindex="-1">
+            <div id="lines"></div>
+          </main>
           <!-- Where the hits are in the whole log; a tick jumps to its line. -->
           <div id="find-ticks" class="find-ticks" hidden></div>
           <button
