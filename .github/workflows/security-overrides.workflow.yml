@@ -1,0 +1,222 @@
+name: 🛡️ Security overrides
+
+# Dependabot never moves a transitive dependency past the range its parent
+# declares, so an advisory whose only fix is outside that range stays open
+# with no pull request. This job proposes the same fix the repository applies
+# by hand: an exact, range-scoped override in pnpm-workspace.yaml.
+
+on:
+  schedule:
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions: read-all
+
+concurrency:
+  group: security-overrides
+  cancel-in-progress: false
+
+# Every push and gh call authenticates with the automation token, so
+# GITHUB_TOKEN needs no permissions. A pull request opened with GITHUB_TOKEN
+# would not trigger CI either.
+env:
+  BASE_BRANCH: main
+  FIX_BRANCH: fix/security-overrides
+
+jobs:
+  proposal:
+    name: Find an open proposal
+    if: github.repository == 'juanjoGonDev/devbar'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      number: ${{ steps.open.outputs.number }}
+      head: ${{ steps.open.outputs.head }}
+      regenerate: ${{ steps.open.outputs.regenerate }}
+    steps:
+      - name: Skip or regenerate an open proposal
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::error title=Missing token::Configure REPOSITORY_AUTOMATION_TOKEN or PAT_FINE with Contents and Pull requests read/write."
+            exit 1
+          fi
+          # ponytail: one proposal at a time; advisories that appear while it
+          # is open are added when it is regenerated, merged or closed.
+          # A fork can open a pull request from a branch with the same name,
+          # so only this repository's own branch into main counts. The body
+          # records the commit this workflow pushed last.
+          # A plain assignment, so a failed lookup stops the run instead of
+          # reading as "no proposal" and overwriting the open one's branch.
+          proposal=$(gh pr list \
+            --repo "$GITHUB_REPOSITORY" --head "$FIX_BRANCH" --base "$BASE_BRANCH" --state open \
+            --json number,mergeable,headRefOid,body,url,isCrossRepository \
+            --jq '[.[] | select(.isCrossRepository | not)][0] // empty
+              | "\(.number) \(.mergeable) \(.headRefOid) \((.body // "" | capture("<!-- security-overrides: (?<sha>[0-9a-f]{40}) -->") | .sha) // "none") \(.url)"')
+          read -r number mergeable head pushed url <<<"$proposal"
+
+          # GitHub computes mergeability lazily after main moves.
+          if [[ "$mergeable" == UNKNOWN ]]; then
+            sleep 15
+            mergeable=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json mergeable --jq .mergeable)
+          fi
+
+          regenerate=false
+          if [[ -z "$number" ]]; then
+            echo "No open proposal."
+          elif [[ "$mergeable" == CONFLICTING && "$head" == "$pushed" ]]; then
+            # Still exactly what this workflow pushed: it is rebuilt on top
+            # of main, the way Dependabot recreates its own pull requests.
+            # A new commit or an amend changes the head, so human work is
+            # never replaced; the token's commits share the owner's name.
+            regenerate=true
+            echo "::notice title=Regenerating proposal::$url conflicts with ${BASE_BRANCH}."
+          elif [[ "$mergeable" == CONFLICTING ]]; then
+            echo "::warning title=Proposal conflicts with ${BASE_BRANCH}::$url has changes of its own, so it is left as is. Rebase it, or close it so the next run proposes it again."
+          else
+            echo "::notice title=Proposal already open::$url"
+          fi
+          {
+            echo "number=$number"
+            echo "head=$head"
+            echo "regenerate=$regenerate"
+          } >> "$GITHUB_OUTPUT"
+
+  overrides:
+    name: Propose overrides for advisories Dependabot cannot fix
+    needs: proposal
+    if: needs.proposal.outputs.number == '' || needs.proposal.outputs.regenerate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BASE_BRANCH }}
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Fix advisories
+        id: fix
+        run: |
+          set -euo pipefail
+          # In-range fixes first, so an override is only added where the
+          # parent's range has none. This exits non-zero while advisories
+          # remain; the override pass below is the one that has to succeed.
+          pnpm audit --fix update --no-add-release-age-exclusions || true
+          pnpm audit --fix override --no-add-release-age-exclusions
+          # Both passes keep minimumReleaseAge. A fix younger than it cannot
+          # be installed yet, so this run proposes nothing and a later one
+          # does once the fix has aged.
+          if ! output=$(pnpm install --lockfile-only 2>&1); then
+            echo "$output"
+            if grep -q ERR_PNPM_NO_MATURE_MATCHING_VERSION <<<"$output"; then
+              echo "::notice title=Fix still in its release-age cooldown::Proposed once it is older than minimumReleaseAge."
+              echo "cooldown=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            exit 1
+          fi
+
+      - name: Open or regenerate the pull request
+        if: steps.fix.outputs.cooldown != 'true'
+        # The token stays out of the pnpm step above.
+        env:
+          GH_TOKEN: ${{ secrets.REPOSITORY_AUTOMATION_TOKEN || secrets.PAT_FINE }}
+          PROPOSAL: ${{ needs.proposal.outputs.number }}
+          PROPOSAL_HEAD: ${{ needs.proposal.outputs.head }}
+        run: |
+          set -euo pipefail
+          # A lockfile-only change stays inside the declared ranges, which
+          # Dependabot's own security updates already cover.
+          if git diff --quiet -- pnpm-workspace.yaml; then
+            # Unless someone pushed to it while this run was fixing.
+            if [[ -n "$PROPOSAL" ]] && [[ "$(gh pr view "$PROPOSAL" --repo "$GITHUB_REPOSITORY" \
+              --json headRefOid --jq .headRefOid)" == "$PROPOSAL_HEAD" ]]; then
+              gh pr close "$PROPOSAL" --repo "$GITHUB_REPOSITORY" \
+                --comment "${BASE_BRANCH} no longer needs these overrides."
+            fi
+            echo "Nothing Dependabot cannot fix."
+            exit 0
+          fi
+
+          # Package names of the added overrides, e.g. `tar@<8.0.2: 8.0.2`.
+          mapfile -t packages < <(git diff -U0 pnpm-workspace.yaml \
+            | sed -n "s/^+  '\{0,1\}\(@\{0,1\}[^@]*\)@.*/\1/p" | sort -u)
+
+          # Dependabot's security pull request for the same package changes
+          # the same lockfile lines; whichever merged second would conflict.
+          # Its fix lands first and the next run builds on top of it. Only
+          # one queued to merge on its own counts: an update held back for
+          # review would hold this proposal back with it.
+          dependabot=$(gh pr list --repo "$GITHUB_REPOSITORY" --author app/dependabot \
+            --state open --limit 100 --json url,title,autoMergeRequest \
+            --jq '.[] | select(.autoMergeRequest != null) | "\(.url) \(.title)"')
+          for package in "${packages[@]}"; do
+            if waiting=$(grep -F " bump ${package} from " <<<"$dependabot"); then
+              echo "::notice title=Waiting for Dependabot::${waiting%% *} updates ${package}; proposed after it merges."
+              exit 0
+            fi
+          done
+
+          printf -v joined '%s, ' "${packages[@]}"
+          joined=${joined%, }
+          title="fix(deps): patch the ${joined:-dependency} security advisories"
+
+          # Hooks the install above may have written never run with the token.
+          git config core.hooksPath /dev/null
+          actor=$(gh api user --jq .login)
+          git config user.name "$actor"
+          git config user.email "${actor}@users.noreply.github.com"
+          git switch -c "$FIX_BRANCH"
+          git commit -am "$title"
+
+          # Regenerating replaces only the commit that was read above, so a
+          # commit pushed since then makes the push fail instead of being lost.
+          # Without a proposal, it overwrites a branch left by a closed one.
+          lease=--force
+          if [[ -n "$PROPOSAL_HEAD" ]]; then
+            lease="--force-with-lease=refs/heads/${FIX_BRANCH}:${PROPOSAL_HEAD}"
+          fi
+          authorization=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$authorization"
+          git -c http.extraheader="Authorization: Basic $authorization" \
+            push "$lease" origin "HEAD:refs/heads/${FIX_BRANCH}"
+
+          body=$(cat <<EOF
+          Automated by the scheduled **🛡️ Security overrides** workflow. These advisories have no Dependabot pull request because their fix is outside the range a parent package declares.
+
+          \`\`\`diff
+          $(git diff HEAD~1 -- pnpm-workspace.yaml)
+          \`\`\`
+
+          CI decides whether the new version works with its parents. If it does not, push the needed changes to this branch; once its head is not the commit below (a new commit or an amend), the workflow no longer regenerates it. Closing it is not enough to decline an advisory, since the next run proposes it again: add its GHSA to \`audit.ignore\` in \`pnpm-workspace.yaml\`.
+
+          <!-- security-overrides: $(git rev-parse HEAD) -->
+          EOF
+          )
+
+          if [[ -n "$PROPOSAL" ]]; then
+            gh pr edit "$PROPOSAL" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+            exit 0
+          fi
+          gh pr create \
+            --repo "$GITHUB_REPOSITORY" \
+            --base "$BASE_BRANCH" \
+            --head "$FIX_BRANCH" \
+            --title "$title" \
+            --label dependencies \
+            --assignee "$actor" \
+            --body "$body"
