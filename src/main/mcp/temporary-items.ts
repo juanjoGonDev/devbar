@@ -298,24 +298,30 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     } catch (failure) {
       error = errorMessage(failure);
     }
-    deps.audit.record({
-      clientId: item.clientId,
-      clientName: item.clientName,
-      tool: `delete_${slice.kind}`,
-      target,
-      result: error ? 'error' : 'ok',
-      summary: error ?? `temporal: borrado por DevBar ${REMOVED[item.until]}`,
-      ...(error || undoToken === undefined
-        ? {}
-        : {
-            undoToken,
-            temporary: {
-              kind: slice.kind,
-              until: item.until,
-              backup: undoToken,
-            },
-          }),
-    });
+    // An audit that cannot be written (a full disk) must not keep the sweep
+    // from updating the list: the item would stay due and be retried at once.
+    try {
+      deps.audit.record({
+        clientId: item.clientId,
+        clientName: item.clientName,
+        tool: `delete_${slice.kind}`,
+        target,
+        result: error ? 'error' : 'ok',
+        summary: error ?? `temporal: borrado por DevBar ${REMOVED[item.until]}`,
+        ...(error || undoToken === undefined
+          ? {}
+          : {
+              undoToken,
+              temporary: {
+                kind: slice.kind,
+                until: item.until,
+                backup: undoToken,
+              },
+            }),
+      });
+    } catch (failure) {
+      console.warn(`[mcp] audit.jsonl: ${errorMessage(failure)}`);
+    }
   };
 
   const sweepNow = async (

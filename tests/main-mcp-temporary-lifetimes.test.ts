@@ -365,6 +365,23 @@ describe('src/main/mcp/temporary-items.ts', () => {
       expect(left(runtime)).not.toContain('api');
     });
 
+    it('finishes the removal when the audit cannot be written, without retrying it at once', async () => {
+      const runtime = app();
+      const h = temporaryStore(runtime);
+      await h.temporary.launch();
+      h.temporary.add(added('after_time', command('api'), { seconds: 60 }));
+      h.audit.record = () => {
+        throw new Error('ENOSPC: no space left on device');
+      };
+
+      h.clock.advance(MINUTE);
+      await drained();
+
+      expect(left(runtime)).not.toContain('api');
+      expect(h.temporary.list()).toEqual([]);
+      expect(h.clock.timers).toEqual([]);
+    });
+
     it('keeps no timer before the launch, nor once nothing is pending', async () => {
       const h = temporaryStore(app());
       h.temporary.add(added('after_time', command('api'), { seconds: 60 }));
