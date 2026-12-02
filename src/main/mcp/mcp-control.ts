@@ -104,10 +104,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   };
   deps.clients.onChange(() => push());
 
-  const start = async (): Promise<void> => {
-    // Already serving: starting again would sweep the temporary items the
-    // open sessions still use, as if they were a crash's leftovers.
-    if (deps.endpoint.listening()) return;
+  const open = async (): Promise<void> => {
     try {
       await deps.endpoint.start();
       error = null;
@@ -115,8 +112,22 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
       error = `No se pudo abrir el servidor MCP: ${errorMessage(failure)}`;
     }
   };
+  /** The start on its way: overlapping switch-ons share it (a second one
+   *  would open a second server the first never closes). */
+  let starting: Promise<void> | null = null;
+  const start = (): Promise<void> => {
+    // Already serving: starting again would sweep the temporary items the
+    // open sessions still use, as if they were a crash's leftovers.
+    if (deps.endpoint.listening()) return Promise.resolve();
+    starting ??= open().finally(() => {
+      starting = null;
+    });
+    return starting;
+  };
   const stop = async (): Promise<void> => {
     deps.desk.cancelAll();
+    // A start still on its way would open the server after this stop.
+    await starting;
     await deps.endpoint.stop();
     error = null;
   };

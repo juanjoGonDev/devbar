@@ -152,6 +152,41 @@ describe('src/main/mcp/mcp-control.ts', () => {
     expect(h.calls).toEqual(['save:true', 'start', 'save:true']);
   });
 
+  it('starts once for overlapping switch-ons, and stops only after that start', async () => {
+    let finish = (): void => {};
+    let listening = false;
+    const calls: string[] = [];
+    const h = harness({
+      endpoint: {
+        start: () => {
+          calls.push('start');
+          return new Promise<void>((resolve) => {
+            finish = () => {
+              listening = true;
+              resolve();
+            };
+          });
+        },
+        stop: () => {
+          calls.push(`stop:${String(listening)}`);
+          listening = false;
+          return Promise.resolve();
+        },
+        listening: () => listening,
+      },
+    });
+
+    // A double click on the switch, then switched off before it opened.
+    const first = h.control.setEnabled(true);
+    const second = h.control.setEnabled(true);
+    const off = h.control.setEnabled(false);
+    finish();
+    await Promise.all([first, second, off]);
+
+    // One server, and the stop closes it instead of leaving it behind.
+    expect(calls).toEqual(['start', 'stop:true']);
+  });
+
   it('reports why the endpoint could not start, in Spanish', async () => {
     const h = harness({}, new Error('EADDRINUSE'));
 
