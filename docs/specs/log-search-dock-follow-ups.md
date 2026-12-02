@@ -124,3 +124,56 @@ accepted as minor and left out of the change for the same reason.
   it. It is noted only for context.
 - **Suggested fix:** none planned. If it is ever wanted, keep the pause when
   the fallback lands at the tail after a pause by scrolling.
+
+## Third review round
+
+The third round found nothing severe. These are the minor items it left.
+
+### Folded stack rows confuse the top-line search
+
+- **What:** `topEntryInView` binary-searches the drawn rows by
+  `offsetTop + offsetHeight`. Rows inside a folded stack are hidden
+  (`display: none`) and read 0 for both, which breaks the ordering the search
+  relies on. With a folded block at a probe point it can return a row far
+  below the screen. The reading place then drifts by however much the rows in
+  between rewrapped, and the first hit is counted from that row too.
+- **Where:** `renderer/logs/reading-place.ts` (`topEntryInView`).
+- **Why left:** it needs a folded stack at a probe point while the bar opens
+  or closes, and the result is a small scroll drift. The search itself
+  predates this change.
+- **Suggested fix:** skip `.folded` rows (or rows with `offsetParent === null`)
+  while probing.
+
+### Closing near the tail resumes live following
+
+- **What:** paused by scrolling to within the dock's height (2 to 5 lines) of
+  the tail, closing the bar grows `main`, the view clamps to the tail, and
+  `updateScrollButton` dispatches `reachedTail`, so live following resumes. On
+  main the floating bar never moved the view.
+- **Where:** `renderer/logs/find.ts` (`closeFind`),
+  `renderer/log-view/pane.ts` (`repaintInPlace`, `updateScrollButton`).
+- **Why left:** it only happens a few lines from the tail, where following
+  again is a reasonable outcome.
+- **Suggested fix:** in `closeFind`, when the reader was paused by scrolling,
+  keep the pause even if the view lands at the tail.
+
+### The following-tail early return has no test of its own
+
+- **What:** `readingPlace` returns `null` while following, but the test that
+  covers following still passes without that line, because `repaintInPlace`
+  pins the tail again afterwards.
+- **Where:** `renderer/logs/reading-place.ts` (`readingPlace`),
+  `tests/logs-find.test.ts`.
+- **Why left:** the behaviour is right either way; only the proof is missing.
+- **Suggested fix:** a test that checks `keepReadingPlace` leaves `scrollTop`
+  alone while following, before any repaint.
+
+### Screen readers hear the shortcut twice
+
+- **What:** the tooltip module copies each toggle's `title`, which now ends in
+  the shortcut, into `aria-label`, and `aria-keyshortcuts` announces it again.
+- **Where:** `renderer/tooltip.ts`, `renderer/logs/find.ts` (the toggles'
+  titles).
+- **Why left:** it is redundant rather than wrong.
+- **Suggested fix:** set an `aria-label` without the shortcut on the three
+  toggles, so the tooltip module keeps it.
