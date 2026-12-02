@@ -7,9 +7,10 @@ Todas las novedades relevantes de DevBar. El formato sigue
 
 ### Añadido
 
-- **Atajos en «Buscar en el log».** Alt+C distingue mayúsculas, Alt+W busca
-  la palabra completa y Alt+R activa la expresión regular, igual que pulsar
-  «Aa», «ab» y «.*».
+- **Atajos en «Buscar en el log».** En Windows y Linux, Alt+C distingue
+  mayúsculas, Alt+W busca la palabra completa y Alt+R activa la expresión
+  regular, igual que pulsar «Aa», «ab» y «.*». En macOS son ⌥⌘C, ⌥⌘W y ⌥⌘R,
+  así que ⌥ sigue escribiendo «ç», «∑» o «®» en la búsqueda.
 
 ### Cambiado
 
