@@ -188,6 +188,37 @@ previewBody` when the answer arrives).
 - **Suggested fix:** stash code spans before applying emphasis, and strip
   comments only outside fences.
 
+### Edits after a failed preview are neither kept nor sent
+
+- **What:** when `reportPreview` fails, the editor is still usable, but its
+  text does not count as edited: Escape or a click outside closes the dialog,
+  and «Abrir en GitHub» and «Copiar markdown» send main's own report instead.
+- **Where:** `renderer/report-modal.ts` (`edited`, the GitHub and copy
+  handlers).
+- **Why left:** it needs the preview itself to fail.
+- **Suggested fix:** track whether the user changed the editor apart from
+  whether the preview loaded, and send authored text whenever it is valid.
+
+### A reviewed title with a lone surrogate stops the publication
+
+- **What:** a pasted title holding an unmatched UTF-16 surrogate makes
+  `encodeURIComponent` throw. Neither gh nor the form is reached, and the
+  dialog says it could not prepare the report.
+- **Where:** `src/main/report-host.ts` (`reportIssue`).
+- **Why left:** a keyboard cannot type one; only broken pasted text holds it.
+- **Suggested fix:** replace `\p{Cs}` in the reviewed title and body with
+  U+FFFD after redaction, as `safeSubject` does.
+
+### Fence info strings such as `c++` are not recognized
+
+- **What:** the preview only opens a code fence whose info string is a word,
+  so ` ```c++ ` renders its content as Markdown.
+- **Where:** `renderer/md-mini.ts` (`renderMarkdown`).
+- **Why left:** DevBar's reports only use `text` fences; it only changes how
+  the preview looks.
+- **Suggested fix:** accept any info string without backticks after the
+  fence marker, as CommonMark does.
+
 ### The tray strip hides which error it would dismiss
 
 - **What:** the strip says «DevBar ha detectado un error» for every error, and
