@@ -136,6 +136,29 @@ previewBody` when the answer arrives).
 - **Suggested fix:** answer an error for a report id main no longer knows,
   instead of falling back to a plain report.
 
+### Over the bound, a pending report can be pushed out
+
+- **What:** when 20 reports of one kind are all pending, a 21st pushes out
+  the oldest. Its tray entry and its text go without the user sending or
+  dismissing it.
+- **Where:** `src/main/problem-reports.ts` (`offer`, `forget`).
+- **Why left:** it needs 20 unsettled reports of one kind. Reports the user
+  already dealt with go first, and keeping every pending one would leave the
+  list unbounded.
+- **Suggested fix:** never evict a pending report; refuse or merge new ones
+  past a larger hard cap instead.
+
+### A forgotten error can be notified again
+
+- **What:** when an error's report is pushed out of the bound, its key is
+  forgotten too. If the same error comes back after the 30-minute gap, it is
+  notified again in the same run.
+- **Where:** `src/main/problem-reports.ts` (`forget`).
+- **Why left:** a deliberate trade-off. It keeps the deduplication map bounded,
+  and a second notice needs 20 other distinct errors in between.
+- **Suggested fix:** keep the notified keys in their own bounded set (for
+  example the last few hundred), apart from the reports' text.
+
 ### The tray strip hides which error it would dismiss
 
 - **What:** the strip says «DevBar ha detectado un error» for every error, and
@@ -201,6 +224,28 @@ previewBody` when the answer arrives).
 - **Why left:** it needs a crash during a write of a small file.
 - **Suggested fix:** write to a temp file and rename it, as
   `src/error-journal.ts` does.
+
+### An audit write that fails ends the sweep pass
+
+- **What:** `remove` records the audit entry outside its `try`. If that write
+  throws, the remaining items of the pass are not attempted, and the deleted
+  item's undo token is not recorded. The outer catch logs it, and a later
+  sweep retries the rest.
+- **Where:** `src/main/mcp/temporary-items.ts` (`remove`, `sweepNow`).
+- **Why left:** it needs the audit file to become unwritable during a sweep.
+- **Suggested fix:** catch around each item, so one failure does not end the
+  pass.
+
+### A workflow saved during a sweep can lose a pre-script step
+
+- **What:** the sweep decides from one snapshot whether a temporary pre-script
+  is still used. If a permanent workflow that uses it is saved while earlier
+  removals are awaited, deleting the pre-script prunes that step silently.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `used`).
+- **Why left:** it needs a save to land during a sweep's awaits, and the step
+  can be added back by editing the workflow.
+- **Suggested fix:** re-read the workflows right before each pre-script
+  deletion.
 
 ### Another session's temporary workflow keeps a pre-script
 
