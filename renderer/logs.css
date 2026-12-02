@@ -1625,15 +1625,15 @@ main:focus {
 .find[hidden] {
   display: none;
 }
-/* Its children are the bar's own items, so a narrow pane can reorder them. */
+/* Its children are the bar's own items, so they wrap with the field. */
 .find-bar {
   display: contents;
 }
 /*
  * The field, with the three match toggles inside it. It wraps at its 200px
- * floor and grows to 400px before `.find-grow` takes what is left: a 400px
- * basis would push the count and the arrows onto a ragged second row long
- * before the narrow layout takes over.
+ * floor and grows to 400px before `.find-moves`' margin takes what is left: a
+ * 400px basis would push the count and the arrows onto a ragged second row
+ * long before the narrow layout takes over.
  */
 .find-field {
   flex: 1 1 200px;
@@ -1767,7 +1767,15 @@ main:focus {
   margin: 0 2px;
   background: #3a3a3c;
 }
-.find-grow {
+/*
+ * The count and ↑ ↓ ×, at the right of whichever row they land on. They wrap
+ * as one unit, so a narrow pane never leaves × or ↓ × alone on a row.
+ */
+.find-moves {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
   margin-left: auto;
 }
 .find-count {
@@ -1808,38 +1816,22 @@ main:focus {
   outline-offset: 1px;
 }
 /*
- * A narrow pane: two rows instead of fewer controls. The field, the count and
- * ↑ ↓ × on the first; the levels and «Solo coincidencias» on the second. The
- * `::after` is the line break between them. One row needs about 710px, and
- * up to 770px once both level counts reach five digits (50 000 lines), so
- * this takes over just above that.
+ * A narrow pane: two rows instead of fewer controls, kept in DOM order so Tab
+ * moves the way the eye reads. The field takes the whole first row; the
+ * levels, «Solo coincidencias» and `.find-moves` wrap onto the second, the
+ * count and the arrows at its right; below about 500px (620px with six-digit
+ * counts) `.find-moves` wraps whole onto a third row. One row needs about
+ * 710px, and up to about 810px once the level counts and the hit counter
+ * reach five or six digits, so this takes over a little above that.
  */
-@container find-dock (max-width: 780px) {
-  .find::after {
-    content: '';
-    order: 2;
-    flex-basis: 100%;
-    height: 0;
-  }
+@container find-dock (max-width: 840px) {
   .find-field {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 1 100%;
     max-width: none;
-  }
-  .find-count,
-  .find-nav {
-    order: 1;
+    min-width: 0;
   }
   .find-count {
     min-width: 0;
-  }
-  .level-chips,
-  .find-sep,
-  .find-only {
-    order: 3;
-  }
-  .find-grow {
-    display: none;
   }
 }
 
