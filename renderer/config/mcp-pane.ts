@@ -1,4 +1,5 @@
 import type {
+  McpClient,
   McpMutationResult,
   McpState,
 } from '../../src/ipc-contract/mcp-api.js';
@@ -62,22 +63,46 @@ export function createMcpPane(els: McpElements, deps: McpPaneDeps): void {
     onAllow: (client) => sheet.open(client),
     onPermissions: (client) => sheet.open(client),
     onRevoke: (client) => revoke.open(client, Date.now()),
-    onRename: (client, name) =>
-      mutate(window.api.updateMcpClient(client.id, { name })),
+    onForget: (client) => void forget(client),
+    onRename: async (client, name) => {
+      await mutate(window.api.updateMcpClient(client.id, { name }));
+    },
   });
   const revoke = createRevokeDialog(els.revoke, {
     revoke: (client) => void mutate(window.api.revokeMcpClient(client.id)),
     focusMenuButton: (clientId) => clients.focusMenuButton(clientId),
   });
 
-  async function mutate(call: Promise<McpMutationResult>): Promise<void> {
+  /** True once main applied it and the pane repainted. */
+  async function mutate(call: Promise<McpMutationResult>): Promise<boolean> {
     try {
       const result = await call;
       if (result.ok) apply(result.state);
       else showToast(result.error, 'error');
+      return result.ok;
     } catch (err) {
       showToast(`Error: ${errorMessage(err)}`, 'error');
+      return false;
     }
+  }
+
+  /**
+   * The forgotten row, with the «⋯» that had focus, is gone: focus moves to
+   * another client's «⋯», or to the «Clientes» heading when none is visible.
+   */
+  async function forget(client: McpClient): Promise<void> {
+    if (!(await mutate(window.api.forgetMcpClient(client.id)))) return;
+    for (const other of state?.clients ?? []) {
+      clients.focusMenuButton(other.id);
+      // A «⋯» inside a folded «Revocados» cannot take focus.
+      const focused = document.activeElement;
+      if (
+        focused instanceof HTMLElement &&
+        focused.dataset.clientId === other.id
+      )
+        return;
+    }
+    els.clients.title.focus();
   }
 
   function renderServer(current: McpState): void {

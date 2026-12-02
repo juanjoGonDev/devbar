@@ -201,6 +201,10 @@ describe('src/main/mcp/mcp-control.ts', () => {
       ok: true,
       state: { clients: [{ status: 'revoked' }] },
     });
+    expect(h.control.forget('c1')).toMatchObject({
+      ok: true,
+      state: { clients: [] },
+    });
     expect(h.control.reject('nope')).toEqual({
       ok: false,
       error: 'Ese cliente MCP ya no existe',

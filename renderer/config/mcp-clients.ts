@@ -8,9 +8,11 @@ import { createDeviceMenu, type MenuEntry } from './remote-device-menu.js';
 /**
  * «CLIENTES»: one row per assistant. A pending one is highlighted and asks
  * for a decision (Rechazar / Permitir…), an allowed one shows its use and its
- * scopes, and the revoked ones fold away dimmed under «Revocados (N)». Every
- * row has a «⋯» menu, the same one a linked device has: «Renombrar» always,
- * plus «Permisos» and «Revocar acceso» for an allowed client. Renaming
+ * scopes, and the revoked ones fold away dimmed under «Revocados (N)», with
+ * no button but their «⋯». Every row has that menu, the same one a linked
+ * device has: «Renombrar» always, plus «Permisos» and «Revocar acceso» for an
+ * allowed client, and «Volver a permitir…» and «Olvidar» for a revoked one
+ * (forgotten, its next connection asks again, as new). Renaming
  * happens in the row (renderer/config/mcp-client-rename.ts), and while a
  * name is being edited the list is not repainted, so a push from main cannot
  * wipe what the user is typing. The rows only report clicks; the pane
@@ -18,6 +20,8 @@ import { createDeviceMenu, type MenuEntry } from './remote-device-menu.js';
  */
 
 export interface McpClientListElements {
+  /** «Clientes»: where focus lands when no client's «⋯» can take it. */
+  title: HTMLHeadingElement;
   list: HTMLUListElement;
   empty: HTMLElement;
   revoked: HTMLDetailsElement;
@@ -32,6 +36,8 @@ export interface McpClientListHandlers {
   onPermissions(client: McpClient): void;
   /** «Revocar acceso»: the pane asks before anything happens. */
   onRevoke(client: McpClient): void;
+  /** «Olvidar»: drops a revoked client. */
+  onForget(client: McpClient): void;
   /** A new, trimmed name; settles once main answered. */
   onRename(client: McpClient, name: string): Promise<void>;
 }
@@ -100,6 +106,22 @@ export function createMcpClientList(
       icon: 'pencil',
       run: () => rename(row, client),
     };
+    if (client.status === 'revoked')
+      return [
+        {
+          label: 'Volver a permitir…',
+          icon: 'shield-check',
+          run: () => handlers.onAllow(client),
+        },
+        renameEntry,
+        null,
+        {
+          label: 'Olvidar',
+          icon: 'trash-2',
+          danger: true,
+          run: () => handlers.onForget(client),
+        },
+      ];
     if (client.status !== 'allowed') return [renameEntry];
     return [
       {
@@ -142,12 +164,9 @@ export function createMcpClientList(
     const buttons = span('mcp-client-actions', '');
     if (client.status === 'allowed') {
       li.append(scopeTags(client));
-    } else {
-      if (client.status === 'pending')
-        buttons.append(
-          textButton('Rechazar', 'small-btn', () => handlers.onReject(client)),
-        );
+    } else if (client.status === 'pending') {
       buttons.append(
+        textButton('Rechazar', 'small-btn', () => handlers.onReject(client)),
         textButton('Permitir…', 'small-btn primary', () =>
           handlers.onAllow(client),
         ),

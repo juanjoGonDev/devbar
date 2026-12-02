@@ -35,6 +35,7 @@ function harness() {
     reject: record('reject', mutation),
     update: record('update', mutation),
     revoke: record('revoke', mutation),
+    forget: record('forget', mutation),
     queryAudit: record('queryAudit', {
       entries: [],
       total: 0,
@@ -76,6 +77,7 @@ describe('src/main/ipc/mcp-ipc.ts', () => {
       ['update', 'c1', { redactSecrets: false }],
     ],
     ['mcp:revokeClient', { id: 'c1' }, ['revoke', 'c1']],
+    ['mcp:forgetClient', { id: 'c1' }, ['forget', 'c1']],
     [
       'mcp:queryAudit',
       { offset: 0, limit: 10, results: ['rejected'], secret: 1 },

@@ -59,6 +59,8 @@ export interface ClientStore {
   approve(id: string, scopes?: Partial<McpScopes>): ClientStoreResult;
   reject(id: string): ClientStoreResult;
   revoke(id: string): ClientStoreResult;
+  /** Drops a revoked client: its next connection asks again, as new. */
+  forget(id: string): ClientStoreResult;
   update(id: string, patch: McpClientPatch): ClientStoreResult;
   /** One more tool call: bumps `lastUsedAt` and `callsToday`. */
   recordCall(id: string): void;
@@ -307,6 +309,22 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
         record.status = 'revoked';
         return null;
       }),
+    forget: (id) => {
+      const record = find(id);
+      if (!record) return { ok: false, error: NOT_FOUND };
+      if (record.status !== 'revoked')
+        return {
+          ok: false,
+          error: 'Solo se puede olvidar un cliente revocado',
+        };
+      records.splice(records.indexOf(record), 1);
+      announcedAt.delete(record.id);
+      writeNow();
+      // Every window repaints without it, not just the one that asked.
+      const client = view(record);
+      for (const listener of listeners) listener(client);
+      return { ok: true, client };
+    },
     update: (id, patch) =>
       withRecord(id, (record) => {
         if (patch.name !== undefined) {

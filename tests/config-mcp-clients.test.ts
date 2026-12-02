@@ -322,9 +322,9 @@ describe('renderer/config/mcp-client-sheet.ts', () => {
       expect(el('toast').textContent).toBe('Revocado.');
     });
 
-    it('lets a revoked client back in from its folded row', async () => {
+    it('lets a revoked client back in from its «⋯» menu', async () => {
       win = await openWith([mcpClient('Viejo', { status: 'revoked' })]);
-      click(button(row('Viejo'), 'Permitir…'));
+      fromMenu('Viejo', 'Volver a permitir…');
       expect(visible(el('mcp-sheet-submit-label'))).toBe('Permitir');
     });
   });
