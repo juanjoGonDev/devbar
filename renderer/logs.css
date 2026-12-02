@@ -1819,10 +1819,13 @@ main:focus {
  * A narrow pane: two rows instead of fewer controls, kept in DOM order so Tab
  * moves the way the eye reads. The field takes the whole first row; the
  * levels, «Solo coincidencias» and `.find-moves` wrap onto the second, the
- * count and the arrows at its right; below about 500px (620px with six-digit
- * counts) `.find-moves` wraps whole onto a third row. One row needs about
- * 710px, and up to about 810px once the level counts and the hit counter
- * reach five or six digits, so this takes over a little above that.
+ * count and the arrows at its right; below about 510px (590px with six-digit
+ * level counts) `.find-moves` wraps whole onto a third row. The count keeps
+ * room for «Sin resultados» and four-digit counts, so what it says as you
+ * type does not move that wrap and the log under the bar does not jump. One
+ * row needs about 710px, and up to about 810px once the level counts and the
+ * hit counter reach five or six digits, so this takes over a little above
+ * that.
  */
 @container find-dock (max-width: 840px) {
   .find-field {
@@ -1831,7 +1834,7 @@ main:focus {
     min-width: 0;
   }
   .find-count {
-    min-width: 0;
+    min-width: calc(11ch + 8px);
   }
 }
 
