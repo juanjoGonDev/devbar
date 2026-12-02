@@ -162,7 +162,7 @@ describe('src/main/ipc/app-ipc.ts', () => {
         subject: 's1',
       });
       expect(settled(h)).toEqual(['settle:s1', 'settle:s1', 'settle:s1']);
-      // Nothing sent, nothing settled: a refused copy, an unknown id.
+      // Nothing sent, nothing settled: a refused copy, a failed report.
       const failing = harness({
         problemReports: {
           ...known,

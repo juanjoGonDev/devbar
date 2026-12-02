@@ -126,6 +126,8 @@ describe('renderer/report-modal.ts', () => {
       await win.settle('reportGhAvailable', true);
       await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
       opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+      // Elsewhere, so the check below proves the refusal moved the focus.
+      opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.focus();
       opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
       expect(win.callCount('reportIssue')).toBe(0);
       expect(
@@ -385,8 +387,11 @@ describe('renderer/report-modal.ts', () => {
     const body =
       opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
     if (body) body.value = '   ';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.focus();
     opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
     expect(win.callCount('reportIssue')).toBe(0);
+    // The field at fault takes the focus.
+    expect(document.activeElement).toBe(body);
     expect(
       opened.dlg.querySelector('[data-status]')?.textContent ?? '',
     ).toContain('El texto está vacío');
