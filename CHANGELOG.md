@@ -30,6 +30,14 @@ Todas las novedades relevantes de DevBar. El formato sigue
   directamente en GitHub rellena las mismas secciones que el reporte de
   DevBar y el que propone la IA.
 
+### Cambiado
+
+- **«Reportar un fallo» enseña el issue como lo verás en GitHub.** Se abre
+  con la vista previa: el título, la etiqueta y las secciones de la plantilla
+  ya rellenas. «Editar» cambia el título y el texto, y eso es lo que se
+  publica con `gh`, lo que se abre en el formulario de GitHub y lo que copia
+  «Copiar markdown».
+
 ## [0.18.1] - 2026-12-02
 
 ### Corregido

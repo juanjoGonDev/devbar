@@ -50,7 +50,10 @@ export interface ReportsApi {
   reportGhAvailable(): Promise<boolean>;
   /** Same report to the clipboard, but nothing opens: for the user who
    *  prefers pasting it wherever they like. */
-  copyReport(subject?: string): Promise<{ ok: boolean; error?: string }>;
+  copyReport(
+    subject?: string,
+    body?: string,
+  ): Promise<{ ok: boolean; error?: string }>;
   /** The report text as it would be copied, plus how many recent errors
    *  and warnings it lists — for the dialog, before any action. */
   reportPreview(subject?: string): Promise<{

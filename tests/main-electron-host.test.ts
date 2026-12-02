@@ -596,6 +596,15 @@ describe('src/main/electron-host.ts', () => {
       expect(new URL(report.url).searchParams.get('title')).toBe(ghTitle());
     });
 
+    it('copies the text the dialog shows, redacted again', async () => {
+      electron.calls.length = 0;
+      const token = `ghp_${'a'.repeat(36)}`;
+      await host().copyReport(undefined, `pegado: ${token}`);
+      expect(electron.calls).toHaveLength(1);
+      expect(electron.calls[0]).toContain('pegado:');
+      expect(electron.calls[0]).not.toContain(token);
+    });
+
     it("copies a notice's report alone", async () => {
       electron.calls.length = 0;
       await host().copyReport(assistantSubject);

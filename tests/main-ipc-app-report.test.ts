@@ -186,6 +186,42 @@ describe('src/main/ipc/app-ipc.ts', () => {
       expect(settled(failing)).toEqual([]);
     });
 
+    it('sends the text the dialog shows to the form and the clipboard, from config only', async () => {
+      const seen: unknown[] = [];
+      const h = harness({
+        reportIssue: (viaGh, body, about) => {
+          seen.push(['issue', viaGh, body, about]);
+          return Promise.resolve({
+            url: 'https://github.test/x',
+            bodyIncluded: true,
+          });
+        },
+        copyReport: (subject, body) => {
+          seen.push(['copy', subject, body]);
+          return Promise.resolve({ ok: true });
+        },
+      });
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        body: 'Editado',
+        title: 'Título',
+      });
+      await h.ipc.invokeFrom(CONFIG, 'app:copyReport', undefined, 'Editado');
+      // Another window, or a text GitHub would refuse: main's own report.
+      await h.ipc.invoke('app:reportIssue', { body: 'Otro', title: 'T' });
+      await h.ipc.invoke('app:copyReport', undefined, 'Otro');
+      await h.ipc.invokeFrom(CONFIG, 'app:reportIssue', {
+        body: '  ',
+        title: '',
+      });
+      expect(seen).toEqual([
+        ['issue', false, 'Editado', { title: 'Título' }],
+        ['copy', undefined, 'Editado'],
+        ['issue', false, undefined, {}],
+        ['copy', undefined, undefined],
+        ['issue', false, undefined, {}],
+      ]);
+    });
+
     it("hands over what a notice's id offers to report, and nothing else", async () => {
       const subject = {
         kind: 'assistant' as const,

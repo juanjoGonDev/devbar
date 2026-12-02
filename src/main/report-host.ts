@@ -164,12 +164,17 @@ export function createReportHost(logFilePath: () => string) {
     /** Whether the report can be created with the user's gh CLI. */
     reportGhAvailable: (): Promise<boolean> => ghReady(runFile),
     /** Copy-only variant: same report, no browser launch — the user pastes
-     *  it wherever they prefer. */
+     *  it wherever they prefer. `body`: the dialog's text, redacted again. */
     copyReport: async (
       subject?: ReportSubject,
+      body?: string,
     ): Promise<{ ok: boolean; error?: string }> => {
       try {
-        await clipboard.writeText(buildReport(subject).clipboardText);
+        await clipboard.writeText(
+          body === undefined
+            ? buildReport(subject).clipboardText
+            : redactSecrets(body, os.homedir()),
+        );
         return { ok: true };
       } catch (error: unknown) {
         return {
