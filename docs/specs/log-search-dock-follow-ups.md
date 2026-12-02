@@ -63,21 +63,6 @@ it is, where it lives, why it was left out, and how to fix it.
 A second round of independent reviewers found the items below. They were
 accepted as minor and left out of the change for the same reason.
 
-### The last lines stay hidden when the dock grows while following an idle log
-
-- **What:** while following the tail of a log that is not printing, the
-  dock's height can change while the bar is open, for example when the count
-  grows wide enough to wrap `.find-moves` onto another row. `main` gets
-  shorter without a scroll event, so the last lines sit below the fold until
-  the next line arrives or the reader scrolls.
-- **Where:** `renderer/log-view/pane.ts` (following the tail), and
-  `renderer/logs.css` (`.find-moves` wrapping in the narrow
-  `@container find-dock` layout).
-- **Why left:** it only happens while the log is idle, and the next line or
-  any scroll puts the tail back.
-- **Suggested fix:** a `ResizeObserver` on `main` that pins the tail again
-  (`scrollTop = scrollHeight`) while following.
-
 ### A filter applied after a scroll pause resumes live following (context only)
 
 - **What:** when `applyFilter` has no line to stand on, it falls back to

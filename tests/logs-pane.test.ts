@@ -623,6 +623,63 @@ describe('renderer/logs/pane.ts', () => {
     });
   });
 
+  describe('when main changes size', () => {
+    /** What each ResizeObserver does when its target resizes, by target. */
+    const onResize = new Map<Element, () => void>();
+
+    /**
+     * The window narrowing, or the docked find bar wrapping onto another row
+     * or growing, all shorten `main` without a scroll event; jsdom has no
+     * ResizeObserver, so the pane is imported again with one that the test
+     * fires by hand.
+     */
+    beforeEach(async () => {
+      onResize.clear();
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(private readonly callback: () => void) {}
+          observe(target: Element): void {
+            onResize.set(target, this.callback);
+          }
+          disconnect(): void {}
+        },
+      );
+      mountLogsDom();
+      pane = await import('../renderer/logs/pane.js');
+      buffer = await import('../renderer/logs/buffer.js');
+      elements = await import('../renderer/logs/elements.js');
+      view = await import('../renderer/logs/view.js');
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    function resizeMain(): void {
+      onResize.get(elements.mainEl)?.();
+      vi.advanceTimersToNextFrame();
+    }
+
+    it('keeps the tail on screen while following it', () => {
+      pane.resetBuffer(lines(30));
+      // `main` was 100px tall at the tail (200 + 100 = 300) and just lost 40px.
+      stubScroll({ scrollTop: 200, scrollHeight: 300, clientHeight: 60 });
+      resizeMain();
+      expect(elements.mainEl.scrollTop).toBe(300);
+      expect(elements.scrollBtn.classList.contains('visible')).toBe(false);
+    });
+
+    it('leaves a reader who scrolled back where they are', () => {
+      pane.resetBuffer(lines(30));
+      view.view.live = { following: false, cause: 'scroll', unseen: 0 };
+      stubScroll({ scrollTop: 40, scrollHeight: 300, clientHeight: 60 });
+      resizeMain();
+      expect(elements.mainEl.scrollTop).toBe(40);
+      expect(view.view.live.following).toBe(false);
+    });
+  });
+
   describe('rerenderExistingLines', () => {
     function commandTarget(patterns: {
       warn?: string[];
