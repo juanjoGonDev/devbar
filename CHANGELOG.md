@@ -3,6 +3,29 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.19.0] - 2026-12-02
+
+### Añadido
+
+- **DevBar te avisa cuando detecta un error.** Si DevBar registra un error,
+  aparece la notificación «DevBar ha detectado un error»; «Reportar…» abre
+  «Reportar un fallo» con un informe sobre ese error que puedes revisar y
+  editar, título incluido, antes de publicarlo. Cada error se ofrece una sola
+  vez por sesión y, como mucho, verás un aviso cada 30 minutos.
+- **Tu IA puede proponerte reportar un fallo de DevBar.** Un asistente
+  conectado por MCP que detecte un fallo de DevBar puede proponer el reporte:
+  verás «<asistente> ha detectado un problema» y, al revisarlo, su texto
+  aparece marcado como generado por IA y sin verificar. No se publica nada
+  hasta que lo hagas tú. Como mucho, un reporte por asistente cada 5 minutos.
+- **Elementos temporales para la IA.** Un asistente puede crear grupos,
+  comandos, acciones, pre-scripts y workflows temporales: DevBar los borra al
+  terminar su sesión MCP (o al volver a abrirse, si se cerró antes), sin
+  pedirte otra aprobación y con la opción de deshacerlo. Un pre-script que
+  aún use un workflow permanente se conserva.
+- **Formulario para reportar fallos en GitHub.** Quien reporte un fallo
+  directamente en GitHub rellena las mismas secciones que el reporte de
+  DevBar y el que propone la IA.
+
 ## [0.18.0] - 2026-12-01
 
 ### Añadido
