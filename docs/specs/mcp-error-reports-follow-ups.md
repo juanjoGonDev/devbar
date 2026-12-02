@@ -236,21 +236,181 @@ previewBody` when the answer arrives).
 
 ## Temporary items
 
+### A workflow saved during a sweep can lose a pre-script step
+
+- **What:** the sweep decides from one snapshot whether a temporary pre-script
+  is still used. If a permanent workflow that uses it is saved while earlier
+  removals are awaited, deleting the pre-script prunes that step silently. The
+  same holds for a temporary `after_run` workflow started again during those
+  awaits: it was counted as leaving, so it stays without its pre-script.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `users`).
+- **Why left:** it needs a save or a start to land during a sweep's awaits,
+  and the step can be added back by editing the workflow.
+- **Suggested fix:** re-read the workflows right before each pre-script
+  deletion.
+
+## Temporary item lifetimes
+
+The review of the lifetimes (`temporary_until`, `temporary_seconds`), the
+deadline timer, the launch and quit sweeps and `list_removed_temporary_items`
+found these besides the severe ones fixed with it.
+
+### A Windows logoff counts as the end of an `after_run` run
+
+- **What:** at a logoff, Windows stops the services between
+  `query-session-end` and `session-end`. Each stop reaches `ran()` as a run
+  ending, so an `after_run` command goes although the user did not stop it.
+- **Where:** `src/main/shutdown.ts` (the `noticed` logoff notice),
+  `src/main/mcp/temporary-items.ts` (`ran` only ignores ends once the phase
+  is `closed`).
+- **Why left:** it needs a Windows logoff with an `after_run` command running;
+  the command was temporary anyway.
+- **Suggested fix:** close the phase, or hold run ends, from
+  `query-session-end` until the logoff goes ahead or is cancelled.
+
+### Leftover temporary services are resumed before the launch sweep
+
+- **What:** after a crash, or a quit that missed its 5 s deadline, the
+  services that were running are resumed at startup, shown in «Restaurados…»,
+  and only then stopped and deleted by the launch sweep.
+- **Where:** `src/main.ts` (`startup.resumeSavedServices()` runs before
+  `startIfEnabled`), `src/main/mcp/mcp-control.ts` (`startIfEnabled` calls
+  `temporary.launch()`).
+- **Why left:** it needs a crash or a slow quit with a temporary service
+  running, and the result is a short extra run.
+- **Suggested fix:** skip ids listed in `temporary.json` when resuming, or
+  sweep first.
+
+### `temporary.json` is not written atomically
+
+- **What:** a power cut in the middle of a write leaves an empty or truncated
+  file. It parses as empty, so every listed item becomes permanent.
+- **Where:** `src/main/mcp/local-endpoint.ts` (`save`).
+- **Why left:** it predates this change and needs a crash during the write of
+  a small file.
+- **Suggested fix:** write to a temp file and rename it, as
+  `src/error-journal.ts` does.
+
 ### A failed removal is forgotten
 
-- **What:** when a delete answers `ok: false` (a service that will not stop),
-  the item is audited as an error and dropped from `temporary.json`. It stays
-  in the configuration as a permanent item.
-- **Where:** `src/main/mcp/temporary-items.ts` (end of `sweepNow`).
-- **Why left:** it needs a stop that fails, and the audit records it.
+- **What:** an item is added to `done` before its removal answers. When the
+  delete fails (a service that will not stop), the item is audited as an
+  error and dropped from the list: it stays as a permanent item.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`).
+- **Why left:** it predates this change. Keeping the item needs a retry
+  backoff, or a due item that keeps failing is retried on every wake-up.
 - **Suggested fix:** have `remove` answer whether it succeeded, and keep the
-  failed items and their skipped children for the next sweep.
+  failed items with a growing delay before the next try.
 
-### An item confirmed after its session closed waits for the next start
+### A corrupt `dueAt` or `seconds` reaches the timer
+
+- **What:** `parse` spreads the raw entry and `lifetimeOf` only overrides the
+  fields its lifetime uses, so an invalid `dueAt` or `seconds` it leaves out
+  is kept, and `arm()` computes `NaN` from it.
+- **Where:** `src/main/mcp/temporary-items.ts` (`parse`, `lifetimeOf`).
+- **Why left:** only a hand-edited or corrupt file holds one.
+- **Suggested fix:** build each item from the checked fields only.
+
+### A sweep that cannot read the configuration retries at once
+
+- **What:** when `port.snapshot()` throws, the sweep fails before updating the
+  list, the due item stays due and the timer is re-armed at 0 ms.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `arm`).
+- **Why left:** the snapshot is read from memory and is not known to throw.
+- **Suggested fix:** after a failed sweep, re-arm with the one-minute wake-up
+  instead of the overdue deadline.
+
+### A failed client flush skips the quit sweep
+
+- **What:** if `clients.flush()` throws at quit, `temporary.quit()` never
+  runs, so the phase never closes and the quit's own stops count as run ends.
+- **Where:** `src/main/mcp/mcp-control.ts` (`shutdown`).
+- **Why left:** it needs the clients file to be unwritable at quit.
+- **Suggested fix:** flush inside a `try`, or close the temporary phase first.
+
+### A session can be closed twice
+
+- **What:** `closing ??=` is assigned only after the synchronous part of the
+  close ran, so a transport `onclose` fired during it starts a second close.
+- **Where:** `src/main/mcp/session.ts` (`close`).
+- **Why left:** harmless today: the second close finds nothing left to do.
+- **Suggested fix:** assign `closing` before running any of the close.
+
+### Deleting an action does not stop its run
+
+- **What:** `actions:delete` removes the action from the configuration but
+  leaves a running one running, although the comment at the top of
+  `temporary-items.ts` and the `after_time` description promise that a
+  running item is stopped first.
+- **Where:** `src/main/ipc/config-ipc.ts` (`actions:delete`).
+- **Why left:** it predates this change; the run ends on its own.
+- **Suggested fix:** cancel the action's run before deleting it, as
+  `commands:delete` stops its process.
+
+### Restarting an `after_run` command can remove it mid-restart
+
+- **What:** `restart` stops the command, which ends a run, and then starts it.
+  With no delay, an `after_run` command is due at once; when the start has to
+  wait (a confirmation, a single-mode group), the sweep can remove it before
+  it starts again.
+- **Where:** `src/main/mcp/tools/control-tools.ts` (`restart`).
+- **Why left:** it needs an `after_run` command without a delay, restarted
+  with a start that waits.
+- **Suggested fix:** hold run ends for the process while a restart is in
+  progress.
+
+### The history still lists removals the user undid
+
+- **What:** `list_removed_temporary_items` lists every removal entry, also one
+  the user brought back from «Actividad», so the assistant may create a
+  duplicate of an item that exists.
+- **Where:** `src/main/mcp/tools/temporary-tools.ts` (the `run` loop).
+- **Why left:** the assistant can check `list_groups` before creating it.
+- **Suggested fix:** mark or skip entries whose removal was undone.
+
+### The history skips the group check once the backup is gone
+
+- **What:** the check that hides items in groups the client can no longer see
+  reads the backup. Backups go after 30 days while the audit can keep up to
+  365, so older entries are listed whatever the group access.
+- **Where:** `src/main/mcp/tools/temporary-tools.ts` (`stillVisible` is only
+  called with a backup).
+- **Why left:** what is listed then is a name and a date, with no definition.
+- **Suggested fix:** keep the group id in the audit entry and check it there.
+
+### The history redacts with the backup's secrets only
+
+- **What:** a definition is redacted with the secrets known when it went, not
+  with the live configuration's, so a secret added later is not hidden in it.
+- **Where:** `src/main/mcp/tools/temporary-tools.ts` (`definitionOf`).
+- **Why left:** a later secret is rarely in an older definition.
+- **Suggested fix:** redact with the union of the backup's and the live
+  configuration's secrets.
+
+### Older history entries have no definition
+
+- **What:** backups are pruned after 30 days while the audit can keep up to
+  365, so the history answers `definition: null` for older removals.
+- **Where:** `src/main/mcp/config-port-wiring.ts` (`pruneBackups`),
+  `src/main/mcp/audit-log.ts` (retention).
+- **Why left:** the tool says so, and the removal itself is still listed.
+- **Suggested fix:** keep the backups of temporary removals as long as the
+  audit keeps their entries.
+
+### The MCP server can open after a quit
+
+- **What:** `startIfEnabled` awaits the launch sweep before starting MCP. A
+  quit that lands while that sweep runs stops nothing, and MCP starts after.
+- **Where:** `src/main/mcp/mcp-control.ts` (`startIfEnabled`, `shutdown`).
+- **Why left:** it needs a quit within the launch sweep, and the process exits
+  right after anyway.
+- **Suggested fix:** check the phase after the sweep, before starting.
+
+### A `session_ends` item approved after its session closed
 
 - **What:** a temporary create still awaiting the user's confirmation when its
-  session closes is tracked under a session that was already swept. It is
-  removed only at the next app start or MCP restart.
+  session closes is added under a session that was already swept. It goes
+  only at the quit, or at the next start.
 - **Where:** `src/main/mcp/session.ts` (`close`),
   `src/main/mcp/temporary-items.ts` (`add`).
 - **Why left:** it needs the user to approve a create after the assistant
@@ -258,75 +418,20 @@ previewBody` when the answer arrives).
 - **Suggested fix:** cancel the session's pending asks on close, or sweep an
   item added for a session that already ended.
 
-### Sweeps are not serialized
+### Wording
 
-- **What:** two sweeps that run at the same time can delete the same item
-  twice. This happens when MCP is switched off and on during a sweep, or when
-  two sessions close together. The deletes are no-ops, but the audit and undo
-  entries are doubled.
-- **Where:** `src/main/mcp/temporary-items.ts`.
-- **Why left:** no data is lost.
-- **Suggested fix:** chain the sweeps through one promise.
-
-### Resumed after a crash, then removed
-
-- **What:** after a crash, a running temporary service is resumed at startup
-  and then swept a moment later, when MCP starts.
-- **Where:** `src/main.ts` (resume in `whenReady`, MCP start in
-  `scheduleBootWork`).
-- **Why left:** it needs a crash with a temporary service running, and the
-  result is a short extra run.
-- **Suggested fix:** skip ids listed in `temporary.json` when resuming, or
-  sweep first.
-
-### `temporary.json` is not written atomically
-
-- **What:** a crash in the middle of a write leaves a truncated file. It parses
-  as empty, so the leftovers are never removed.
-- **Where:** `src/main/mcp/local-endpoint.ts` (`save`).
-- **Why left:** it needs a crash during a write of a small file.
-- **Suggested fix:** write to a temp file and rename it, as
-  `src/error-journal.ts` does.
-
-### An audit write that fails ends the sweep pass
-
-- **What:** `remove` records the audit entry outside its `try`. If that write
-  throws, the remaining items of the pass are not attempted, and the deleted
-  item's undo token is not recorded. The outer catch logs it, and a later
-  sweep retries the rest.
-- **Where:** `src/main/mcp/temporary-items.ts` (`remove`, `sweepNow`).
-- **Why left:** it needs the audit file to become unwritable during a sweep.
-- **Suggested fix:** catch around each item, so one failure does not end the
-  pass.
-
-### A workflow saved during a sweep can lose a pre-script step
-
-- **What:** the sweep decides from one snapshot whether a temporary pre-script
-  is still used. If a permanent workflow that uses it is saved while earlier
-  removals are awaited, deleting the pre-script prunes that step silently.
-- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `used`).
-- **Why left:** it needs a save to land during a sweep's awaits, and the step
-  can be added back by editing the workflow.
-- **Suggested fix:** re-read the workflows right before each pre-script
-  deletion.
-
-### Another session's temporary workflow keeps a pre-script
-
-- **What:** a temporary pre-script used only by another session's temporary
-  workflow counts as used, so it is kept and stops being tracked.
-- **Where:** `src/main/mcp/temporary-items.ts` (`staying`).
-- **Why left:** it needs two sessions sharing temporary items.
-- **Suggested fix:** leave every listed temporary workflow out of `staying`,
-  whatever its session.
-
-### `undo_last_change` can undo DevBar's cleanup
-
-- **What:** a sweep's deletions are audited under the creating client, with an
-  undo token. That client's next `undo_last_change` can restore a swept item
-  as permanent instead of undoing its own last change.
-- **Where:** `src/main/mcp/temporary-items.ts` (`remove`),
-  `src/main/mcp/audit-log.ts` (`latestUndoable`).
-- **Why left:** it needs an undo right after a sweep, and the user can see and
-  revert it in the audit.
-- **Suggested fix:** keep sweep entries out of `latestUndoable`, for example
-  with a flag.
+- **What:**
+  - The tooltip's «después de ejecutarse» reads as "after it starts" for a
+    command, which goes after it stops.
+  - The audit summary «al cerrarse» has no subject, and also covers the
+    removals at the next start. A pre-script that waited for a temporary
+    workflow is summarized with its own lifetime, not with the workflow.
+  - The `temporary_until` description does not say that a stop caused by
+    DevBar quitting is not a run ending, nor that an `after_run` action
+    cancelled at quit is never resumed.
+- **Where:** `renderer/temporary-marks.ts` (`when`),
+  `src/main/mcp/temporary-items.ts` (`REMOVED`),
+  `src/main/mcp/tools/config-schemas.ts` (`TEMPORARY_INPUT`).
+- **Why left:** copy only; the behavior is right.
+- **Suggested fix:** «después de pararse» for a command, «al cerrarse DevBar»,
+  a summary for a deferred removal, and a sentence in the description.
