@@ -31,6 +31,7 @@ describe('renderer/logs/find.ts', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   function key(
@@ -84,6 +85,19 @@ describe('renderer/logs/find.ts', () => {
     entry('GET /api 500 api down'),
     entry('listo'),
   ];
+
+  describe('where it sits', () => {
+    it('docks as its own row under the toolbar, outside the log, so it covers no line', () => {
+      const dock = elements.findEl.parentElement;
+      expect(dock?.classList.contains('find-dock')).toBe(true);
+      expect(dock?.previousElementSibling?.matches('header.toolbar')).toBe(
+        true,
+      );
+      expect(
+        document.querySelector('.log-container')?.contains(elements.findEl),
+      ).toBe(false);
+    });
+  });
 
   describe('opening and closing', () => {
     it('opens on Cmd/Ctrl+F with the cursor in the box, its text selected', () => {
@@ -157,6 +171,141 @@ describe('renderer/logs/find.ts', () => {
       find.closeFind();
       expect(drawnText()).toEqual(['ok', 'fallo']);
       expect(view.view.levelFilter.size).toBe(0);
+    });
+
+    describe('the line being read', () => {
+      /**
+       * A layout jsdom does not have: rows stacked in `#lines`, each taller
+       * while the bar is open, because `main` gives the tick lane its width
+       * and every line rewraps. `main` scrolls over them.
+       */
+      function fakeLayout(): void {
+        const rows = (): Element[] => Array.from(elements.linesEl.children);
+        const rowHeight = (): number =>
+          document.documentElement.dataset.findOpen === 'true' ? 30 : 20;
+        vi.spyOn(
+          HTMLElement.prototype,
+          'offsetHeight',
+          'get',
+        ).mockImplementation(function (this: HTMLElement) {
+          return this.parentElement === elements.linesEl ? rowHeight() : 0;
+        });
+        vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(
+          function (this: HTMLElement) {
+            return this.parentElement === elements.linesEl
+              ? rows().indexOf(this) * rowHeight()
+              : 0;
+          },
+        );
+        let scrollTop = 0;
+        Object.defineProperties(elements.mainEl, {
+          scrollTop: {
+            configurable: true,
+            get: () => scrollTop,
+            set: (value: number) => {
+              scrollTop = value;
+            },
+          },
+          scrollHeight: {
+            configurable: true,
+            get: () => rows().length * rowHeight(),
+          },
+          clientHeight: { configurable: true, get: () => 100 },
+        });
+      }
+
+      /** How far line `entryIndex` sits from the top of what `main` shows. */
+      function offsetOf(entryIndex: number): number {
+        const row = elements.linesEl.querySelector<HTMLElement>(
+          `.line[data-eidx="${entryIndex}"]`,
+        );
+        if (!row) throw new Error(`line ${entryIndex} is not drawn`);
+        return row.offsetTop - elements.mainEl.scrollTop;
+      }
+
+      /**
+       * `scrollIntoView` that centres the row in `main`, as a browser does:
+       * the stub only records the call, so a test of where a filter left the
+       * reader needs the scroll to happen.
+       */
+      function centreWhenRevealed(): void {
+        vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(
+          function (this: Element) {
+            const row = this.closest<HTMLElement>('.line');
+            if (!row) return;
+            const { mainEl } = elements;
+            mainEl.scrollTop =
+              row.offsetTop - (mainEl.clientHeight - row.offsetHeight) / 2;
+          },
+        );
+      }
+
+      it('stays where it was when the bar opens and closes, though every line rewraps', async () => {
+        const { dispatchLive } = await import('../renderer/logs/live.js');
+        pane.resetBuffer(
+          Array.from({ length: 40 }, (_, i) => entry(`línea ${i}`)),
+        );
+        fakeLayout();
+        dispatchLive({ type: 'leftTail' }); // scrolled back, reading
+        elements.mainEl.scrollTop = 205; // line 10, its top 5px cut off
+        expect(offsetOf(10)).toBe(-5);
+        find.openFind();
+        expect(offsetOf(10)).toBe(-5);
+        find.closeFind();
+        expect(offsetOf(10)).toBe(-5);
+      });
+
+      it('searches a query already in the box from the line on screen, not from one the rewrap pushed above it', async () => {
+        const { dispatchLive } = await import('../renderer/logs/live.js');
+        pane.resetBuffer(
+          Array.from({ length: 40 }, (_, i) => entry(`línea ${i}`)),
+        );
+        fakeLayout();
+        dispatchLive({ type: 'leftTail' }); // scrolled back, reading
+        elements.mainEl.scrollTop = 205; // line 10, its top 5px cut off
+        elements.findInputEl.value = 'línea'; // left from the last search
+        find.openFind();
+        expect(view.view.findCurrent?.entry).toBe(10);
+        expect(offsetOf(10)).toBe(-5);
+      });
+
+      it('leaves the hit it was on in view when it closes with «Solo coincidencias» on', async () => {
+        const { dispatchLive } = await import('../renderer/logs/live.js');
+        pane.resetBuffer(
+          Array.from({ length: 100 }, (_, i) =>
+            entry(i % 10 === 0 ? `api ${i}` : `línea ${i}`),
+          ),
+        );
+        fakeLayout();
+        centreWhenRevealed();
+        dispatchLive({ type: 'press' }); // paused
+        find.openFind();
+        elements.findOnlyBtn.click();
+        search('api');
+        for (let i = 0; i < 3; i += 1) key(elements.findInputEl, 'Enter');
+        const anchor = view.view.findCurrent?.entry;
+        key(elements.findInputEl, 'Escape');
+        const row = elements.linesEl.querySelector<HTMLElement>(
+          `.line[data-eidx="${anchor}"]`,
+        );
+        if (!row) throw new Error(`line ${anchor} is not drawn`);
+        const { scrollTop, clientHeight } = elements.mainEl;
+        expect(row.offsetTop).toBeGreaterThanOrEqual(scrollTop);
+        expect(row.offsetTop).toBeLessThan(scrollTop + clientHeight);
+      });
+
+      it('leaves the tail at the tail while following it', () => {
+        pane.resetBuffer(
+          Array.from({ length: 40 }, (_, i) => entry(`línea ${i}`)),
+        );
+        fakeLayout();
+        elements.mainEl.scrollTop = elements.mainEl.scrollHeight;
+        expect(view.view.live.following).toBe(true);
+        find.openFind();
+        expect(elements.mainEl.scrollTop).toBe(40 * 30);
+        find.closeFind();
+        expect(elements.mainEl.scrollTop).toBe(40 * 20);
+      });
     });
   });
 
@@ -446,6 +595,17 @@ describe('renderer/logs/find.ts', () => {
         ?.click();
       expect(currentRow()).toBe('GET /api 500 api down');
       expect(elements.findCountEl.textContent).toBe('2 de 3');
+    });
+
+    it('keeps its lane while open with no hits, so the lines do not rewrap as you type', () => {
+      pane.resetBuffer(sample());
+      find.openFind();
+      search('zzz');
+      vi.advanceTimersByTime(find.TICKS_DELAY_MS);
+      expect(elements.findTicksEl.hidden).toBe(false);
+      expect(elements.findTicksEl.querySelectorAll('.find-tick')).toHaveLength(
+        0,
+      );
     });
 
     it('hides the ticks once closed', () => {

@@ -3,6 +3,16 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.18.1] - 2026-12-02
+
+### Corregido
+
+- **La barra de búsqueda ya no tapa el log.** Ocupa su propia fila bajo la
+  barra de herramientas en lugar de flotar sobre las líneas. En una ventana
+  estrecha se reparte en varias filas y conserva los filtros de nivel, «Solo
+  coincidencias» y las flechas. Las marcas de cada coincidencia tienen su
+  propia franja a la derecha.
+
 ## [0.18.0] - 2026-12-01
 
 ### Añadido

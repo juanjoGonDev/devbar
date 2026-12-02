@@ -488,7 +488,22 @@ export function createPane(ctx: LogViewCtx): LogPane {
     if (!isAtBottom()) dispatchLive({ type: 'leftTail' });
     updateScrollButton();
   });
-  window.addEventListener('resize', updateScrollButton);
+
+  /**
+   * `main` changes size without a scroll event: the window resizes, the
+   * docked find bar opens, wraps onto another row or grows. A view following
+   * the tail would leave its last lines below the fold until the next line.
+   */
+  function keepTailOnResize(): void {
+    if (view.live.following) mainEl.scrollTop = mainEl.scrollHeight;
+    updateScrollButton();
+  }
+  // On the next frame: scrolling inside the callback is what raises
+  // "ResizeObserver loop completed with undelivered notifications".
+  if (typeof ResizeObserver === 'function')
+    new ResizeObserver(() => requestAnimationFrame(keepTailOnResize)).observe(
+      mainEl,
+    );
   scrollBtn?.addEventListener('click', resumeLive);
 
   return {
