@@ -94,9 +94,28 @@ export function themeTargets(registry: WindowRegistry): WebContentsLike[] {
   return targets;
 }
 
+/** Sends to each target on its own: one that throws (a renderer that went
+ *  away, a listener's bug) is traced and the rest still hear it. */
+function sendEach(
+  targets: readonly WebContentsLike[],
+  channel: string,
+  payload: unknown,
+): void {
+  for (const wc of targets) {
+    try {
+      wc.send(channel, payload);
+    } catch (error: unknown) {
+      console.warn(
+        `[renderer-bus] ${channel} did not reach a renderer:`,
+        error,
+      );
+    }
+  }
+}
+
 /** The resolved theme preference, on its own channel. */
 export function broadcastTheme(registry: WindowRegistry, theme: string): void {
-  for (const wc of themeTargets(registry)) wc.send('settings:theme', theme);
+  sendEach(themeTargets(registry), 'settings:theme', theme);
 }
 
 /**
@@ -119,7 +138,7 @@ export function sendToRenderers(
   channel: string,
   payload: unknown,
 ): void {
-  for (const wc of rendererTargets(registry)) wc.send(channel, payload);
+  sendEach(rendererTargets(registry), channel, payload);
 }
 
 /** Whether any real app window (not the tray popover) is on screen. */

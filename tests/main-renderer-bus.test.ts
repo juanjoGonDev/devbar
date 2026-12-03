@@ -72,6 +72,31 @@ describe('src/main/renderer-bus.ts', () => {
       ]);
     });
 
+    it('keeps pushing the theme to the others when one renderer throws', () => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const registry = createWindowRegistry(() => null);
+        registry.listeners.add({
+          send: () => {
+            throw new Error('gone');
+          },
+        });
+        const modal = fakeWindow('confirm');
+        registry.prescriptConfirm.set('t1', asWindow(modal));
+
+        expect(() => broadcastTheme(registry, 'dark')).not.toThrow();
+
+        expect(modal.sent).toEqual([
+          { channel: 'settings:theme', payload: 'dark' },
+        ]);
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('skips a destroyed modal', () => {
       const dead = fakeWindow();
       dead.destroy();
@@ -93,6 +118,33 @@ describe('src/main/renderer-bus.ts', () => {
 
       expect(heard).toEqual([['groups:toast', { kind: 'ok', message: 'hi' }]]);
       expect(anyAppWindowOpen(registry)).toBe(false);
+    });
+
+    it('keeps delivering to the others when one renderer throws', () => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      try {
+        const registry = createWindowRegistry(() => null);
+        const heard: unknown[] = [];
+        registry.listeners.add({
+          send: () => {
+            throw new Error('gone');
+          },
+        });
+        registry.listeners.add({
+          send: (channel, payload) => heard.push([channel, payload]),
+        });
+
+        expect(() =>
+          sendToRenderers(registry, 'reports:list', []),
+        ).not.toThrow();
+
+        expect(heard).toEqual([['reports:list', []]]);
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('pushes the payload to every live renderer', () => {
