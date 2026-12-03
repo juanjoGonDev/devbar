@@ -469,7 +469,7 @@ describe('src/main/mcp/temporary-items.ts', () => {
       },
     );
 
-    it('keeps listing what was to go with the group, and removes it later', async () => {
+    it('removes on its own, in the same sweep, what was to go with the group', async () => {
       const { runtime, temporary, port } = savedMeanwhile(
         { kind: 'group', groupId: 'tmp' },
         { kind: 'action', groupId: 'tmp', id: 'a2' },
@@ -477,8 +477,7 @@ describe('src/main/mcp/temporary-items.ts', () => {
 
       await temporary.launch();
 
-      expect(temporary.list().map((mark) => mark.id)).toEqual(['a2']);
-      await temporary.quit();
+      expect(temporary.list()).toEqual([]);
       const tmp = runtime.groups.find((g) => g.id === 'tmp');
       expect(tmp?.actions).toEqual([]);
       expect(tmp?.preScripts.map((p) => p.id)).toEqual(['p1']);
@@ -488,9 +487,13 @@ describe('src/main/mcp/temporary-items.ts', () => {
       ]);
     });
 
-    /** Temporary group «tmp»: `saved` runs while the first groups:delete
-     *  stops its services, before that handler checks the workflows. */
-    function savedWhileStopping(saved: (h: ReturnType<typeof store>) => void) {
+    /** Temporary group «tmp», and `children` of it: `saved` runs while the
+     *  first groups:delete stops its services, before that handler checks
+     *  the workflows. */
+    function savedWhileStopping(
+      saved: (h: ReturnType<typeof store>) => void,
+      ...children: TemporarySlice[]
+    ) {
       const runtime = fakeRuntime([
         makeGroup({
           id: 'tmp',
@@ -499,7 +502,10 @@ describe('src/main/mcp/temporary-items.ts', () => {
           preScripts: [makePreScript({ id: 'p1' })],
         }),
       ]);
-      const h = store(runtime, [{ slice: { kind: 'group', groupId: 'tmp' } }]);
+      const h = store(runtime, [
+        { slice: { kind: 'group', groupId: 'tmp' } },
+        ...children.map((slice) => ({ slice })),
+      ]);
       const invoke = h.port.invoke.bind(h.port);
       let pending = true;
       h.port.invoke = (channel, payload) => {
@@ -525,6 +531,26 @@ describe('src/main/mcp/temporary-items.ts', () => {
       expect(h.temporary.list()).toEqual([]);
       // Kept, as if the sweep had seen it: no removal, failed or undoable.
       expect(h.audit.list({ limit: 10 })).toEqual([]);
+    });
+
+    it('then removes on their own what was to go with that group, as their rules say', async () => {
+      const h = savedWhileStopping(
+        ({ port }) => {
+          void port.invoke('workflows:save', {
+            workflow: workflowRunning('tmp', 'p1'),
+          });
+        },
+        { kind: 'command', groupId: 'tmp', id: 'dev' },
+        { kind: 'prescript', groupId: 'tmp', id: 'p1' },
+      );
+
+      await h.temporary.launch();
+
+      const [tmp] = h.runtime.groups;
+      expect(tmp?.commands).toEqual([]);
+      // The workflow saved runs it: kept, and no longer temporary.
+      expect(tmp?.preScripts.map((p) => p.id)).toEqual(['p1']);
+      expect(h.temporary.list()).toEqual([]);
     });
 
     it('lets that group wait when the workflow saved is temporary', async () => {

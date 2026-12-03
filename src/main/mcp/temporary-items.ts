@@ -42,7 +42,8 @@ import { label } from './tools/tool-kit.js';
  * it) is kept: it stops being temporary when a non-temporary workflow runs
  * it, and goes with the last temporary one that does otherwise (deferred).
  * One already gone is just forgotten.
- * A temporary group takes everything in it along. Removals run one after
+ * A temporary group takes everything in it along; when it stays after all,
+ * what was to go with it goes on its own. Removals run one after
  * another, so two triggers never remove the same item twice.
  */
 
@@ -406,12 +407,9 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
           : [],
       ),
     );
-    for (const item of ordered) {
+    /** Removes it, or keeps it as the workflows that run it say. */
+    const removeOrKeep = async (item: TemporaryItem): Promise<void> => {
       const { slice } = item;
-      if (slice.kind === 'workflow' || !picked(item)) continue;
-      // It goes with its group, and is forgotten once the group is gone; it
-      // stays listed if a workflow saved meanwhile keeps the group.
-      if (slice.kind !== 'group' && groupsLeaving.has(slice.groupId)) continue;
       // Read right before its removal, as an earlier one's awaits may have
       // let a workflow that runs it be saved. No await comes between this
       // check and preScripts:delete's write: invoke calls the handler at
@@ -423,13 +421,13 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       // Only temporary workflows run it: it goes with the last of them.
       if (onlyTemporary(runBy)) {
         defer(item);
-        continue;
+        return;
       }
       done.add(item);
       const target = targetOf(slice, now);
       // A workflow that stays runs it: kept, and no longer temporary.
-      if (target === null || runBy.length > 0) continue;
-      if (await remove(item, target)) continue;
+      if (target === null || runBy.length > 0) return;
+      if (await remove(item, target)) return;
       // groups:delete kept it: a workflow saved while its services stopped
       // uses it. Read straight after its answer, with no event in between,
       // the workflows are the ones it saw: decided as the check above is.
@@ -437,7 +435,20 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
         done.delete(item);
         defer(item);
       }
+    };
+    const withGroup: TemporaryItem[] = [];
+    for (const item of ordered) {
+      const { slice } = item;
+      if (slice.kind === 'workflow' || !picked(item)) continue;
+      // It goes with its group.
+      if (slice.kind !== 'group' && groupsLeaving.has(slice.groupId))
+        withGroup.push(item);
+      else await removeOrKeep(item);
     }
+    // A group that stayed after all (a workflow saved meanwhile uses it, or
+    // its removal failed) leaves behind what was to go with it: each goes on
+    // its own now, if still due. One whose group went is just forgotten.
+    for (const item of withGroup) if (picked(item)) await removeOrKeep(item);
     // Gone meanwhile, with its group or by hand: nothing left to remove.
     const after = deps.changes.port.snapshot();
     items = items.filter(
