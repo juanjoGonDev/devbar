@@ -14,6 +14,8 @@ function harness() {
   const open = { value: true };
   /** The banner fails to show, as a notification that throws. */
   const failing = { value: false };
+  /** The push of the pending list fails, as a renderer send that throws. */
+  const pushFailing = { value: false };
   const pushes: PendingReport[][] = [];
   const notices: {
     title: string;
@@ -26,7 +28,10 @@ function harness() {
     newId: () => `id${String(++ids)}`,
     homeDir: '/home/ana',
     canNotify: () => open.value,
-    changed: (pending) => pushes.push(pending),
+    changed: (pending) => {
+      if (pushFailing.value) throw new Error('no push');
+      pushes.push(pending);
+    },
     notify: (notice) => {
       if (failing.value) throw new Error('no banner');
       notices.push(notice);
@@ -37,6 +42,7 @@ function harness() {
     notices,
     open,
     failing,
+    pushFailing,
     pushes,
     tick: (ms: number) => {
       clock += ms;
@@ -130,6 +136,17 @@ describe('src/main/problem-reports.ts', () => {
 
       failing.value = false;
       reports.errorRecorded(error('boom'));
+      expect(notices.map((n) => n.action)).toEqual(['report:id1']);
+    });
+
+    it('offers an error only once even when the push of the pending list failed', () => {
+      const { reports, notices, pushFailing } = harness();
+      pushFailing.value = true;
+      expect(() => reports.errorRecorded(error('boom'))).toThrow('no push');
+
+      pushFailing.value = false;
+      reports.errorRecorded(error('boom'));
+      expect(reports.pending().map((report) => report.id)).toEqual(['id1']);
       expect(notices.map((n) => n.action)).toEqual(['report:id1']);
     });
 

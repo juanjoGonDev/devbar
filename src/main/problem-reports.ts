@@ -109,9 +109,10 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
     offeredKey.delete(id);
   };
 
-  /** Keeps the report a new notice offers, pending, and answers its id.
-   *  Over the bound, the oldest of its kind the user already dealt with
-   *  goes first, else the oldest of its kind. */
+  /** Keeps the report a new notice offers, pending, and answers its id;
+   *  the caller pushes the list once its own bookkeeping is done, so a push
+   *  that throws cannot undo it. Over the bound, the oldest of its kind the
+   *  user already dealt with goes first, else the oldest of its kind. */
   const offer = (subject: ReportSubject, detail: string): string => {
     const id = deps.newId();
     subjects.set(id, subject);
@@ -122,7 +123,6 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
       .map(([kept]) => kept);
     if (kind.length > MAX_SUBJECTS)
       forget(kind.find((kept) => !pending.has(kept)) ?? kind[0] ?? id);
-    deps.changed(list());
     return id;
   };
 
@@ -142,6 +142,7 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         };
         offered.set(key, seen);
         offeredKey.set(seen.id, key);
+        deps.changed(list());
       }
       const now = deps.now();
       if (
@@ -180,11 +181,13 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
       const client =
         oneLine(draft.client.replace(/\p{Cf}/gu, ''), CLIENT_NAME_CHARS) ||
         'Un asistente';
+      const id = offer({ kind: 'assistant', ...draft, client }, '');
+      deps.changed(list());
       deps.notify({
         title: `«${client}» ha detectado un problema`,
         body: 'Propone reportar un fallo de DevBar. Revisa su informe antes de publicarlo.',
         cta: 'Revisar…',
-        action: `report:${offer({ kind: 'assistant', ...draft, client }, '')}`,
+        action: `report:${id}`,
       });
       // Only once it showed, as for an error; the report stays pending.
       lastByClient.set(draft.client, now);
