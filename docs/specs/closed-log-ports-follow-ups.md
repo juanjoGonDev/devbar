@@ -86,21 +86,6 @@ it is, where it lives, why it was left out, and how to fix it.
   `onScan` for every bound port, so an answer whose token was dropped is
   ignored.
 
-### The check can show up as an error in a TLS server's log
-
-- **What:** Go's `net/http` logs `http: TLS handshake error … EOF` for a
-  connection that closes before the handshake, and that line matches the
-  default error pattern, so it can turn the group red. A port outside the
-  process tree is checked twice; a port some scan saw is checked whenever
-  scans miss it.
-- **Where:** `src/ports/http-probe.ts` (`checkPort`),
-  `src/main/port-wiring.ts` (the check is not muted like the HTTP probe).
-- **Why left:** it needs a TLS server whose URL is in the log and whose port
-  the scans miss.
-- **Suggested fix:** pass the process id to `checkPort` and mute it in
-  port-wiring like `classifier.kind`, and add `/\bTLS handshake error\b/` to
-  `isProbeNoise`.
-
 ### A reloading server's port blinks out of the selector
 
 - **What:** one refusal hides a port at once. When a scan lands while

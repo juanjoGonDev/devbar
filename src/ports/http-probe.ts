@@ -164,12 +164,17 @@ function localRedirect(from: string, location: string | null): string | null {
 }
 
 /**
- * What a service prints for the probe's own `GET /`: its 404 for the root,
- * an access-log line for it. Port detection mutes these while it probes, so
- * the probe never turns a group red.
+ * What a service prints for the probe's own `GET /` (its 404 for the root, an
+ * access-log line for it) and what a TLS server prints for the open check's
+ * bare connect. Port detection mutes these while it asks, so neither ever
+ * turns a group red.
  */
 export function isProbeNoise(line: string): boolean {
-  return /\bGET \/(?=[\s"'?]|$)/.test(line) || /\b404\b/.test(line);
+  return (
+    /\bGET \/(?=[\s"'?]|$)/.test(line) ||
+    /\b404\b/.test(line) ||
+    /\bTLS handshake error\b/.test(line)
+  );
 }
 
 export function classifyResponse(response: ProbeResponse | null): PortKind {

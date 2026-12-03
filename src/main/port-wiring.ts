@@ -11,6 +11,7 @@ import {
   createPortClassifier,
   isProbeNoise,
   type PortClassifier,
+  type PortState,
 } from '../ports/http-probe.js';
 import { createPortDetection } from '../ports/port-detection.js';
 import type { ProbeNoise } from '../ports/probe-noise.js';
@@ -43,6 +44,7 @@ const PROBE_ECHO_MS = 3000;
 export interface PortWiringOverrides {
   scan?: (roots: number[]) => Promise<Map<number, ListenSocket[]>>;
   classifier?: PortClassifier;
+  checkPort?: (url: string) => Promise<PortState>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
 }
@@ -61,8 +63,9 @@ export function attachPortDetection(
     ...(overrides.clearTimer ? { clearTimer: overrides.clearTimer } : {}),
   });
   const base = overrides.classifier ?? createPortClassifier();
-  // The service answers our `GET /`, often with a 404 it logs as an error:
-  // muted while the probe runs and for a moment after.
+  // The service answers our `GET /`, often with a 404 it logs as an error,
+  // and a TLS server logs the open check's bare connect as a failed
+  // handshake: muted while either runs and for a moment after.
   const mute = (id: string): void =>
     processManager.probeNoise.mute(
       id,
@@ -76,6 +79,7 @@ export function attachPortDetection(
       return base.kind(id, port, url).finally(() => mute(id));
     },
   };
+  const check = overrides.checkPort ?? checkPort;
   const detection = createPortDetection({
     setPorts: registry.setProcessPorts,
     classifier,
@@ -84,7 +88,10 @@ export function attachPortDetection(
       lanAddresses: lanAddresses(os.networkInterfaces()),
     }),
     nudge: watcher.nudge,
-    checkPort,
+    checkPort: (id, url) => {
+      mute(id);
+      return check(url).finally(() => mute(id));
+    },
   });
   processManager.on('change', (state) => detection.onState(state));
   processManager.on('log', ({ id, entry }) => {

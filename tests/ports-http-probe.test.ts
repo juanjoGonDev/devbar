@@ -158,7 +158,8 @@ describe('src/ports/http-probe.ts', () => {
       'NotFoundException: Cannot GET /',
       'GET / 404 1.204 ms - 139',
       '127.0.0.1 - - "GET / HTTP/1.1" 404 9',
-    ])('reads %s as the answer to our GET /', (line) => {
+      'http: TLS handshake error from 127.0.0.1:52144: EOF',
+    ])('reads %s as the echo of our probe or check', (line) => {
       expect(isProbeNoise(line)).toBe(true);
     });
 

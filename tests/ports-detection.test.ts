@@ -20,7 +20,7 @@ function setup(kinds: Record<string, PortKind> = {}) {
   /** Ports that refuse connections, or whose check cannot tell. */
   const closed = new Set<number>();
   const unknown = new Set<number>();
-  const checkPort = vi.fn((url: string): Promise<PortState> => {
+  const checkPort = vi.fn((_id: string, url: string): Promise<PortState> => {
     const port = Number(new URL(url).port);
     if (unknown.has(port)) return Promise.resolve('unknown');
     return Promise.resolve(closed.has(port) ? 'closed' : 'open');
@@ -149,7 +149,7 @@ describe('src/ports/port-detection.ts', () => {
     await flush();
     detection.onScan(ID, []);
     await flush();
-    expect(checkPort).toHaveBeenCalledWith('http://localhost:8080/');
+    expect(checkPort).toHaveBeenCalledWith(ID, 'http://localhost:8080/');
     expect(published.get(ID)).toEqual([
       expect.objectContaining({ port: 8080, source: 'log' }),
     ]);

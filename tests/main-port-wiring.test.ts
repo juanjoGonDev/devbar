@@ -1,8 +1,15 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetectedPort, LogEntry } from '../src/domain-types.js';
-import { createPortClassifier, isProbeNoise } from '../src/ports/http-probe.js';
-import { attachPortDetection } from '../src/main/port-wiring.js';
+import {
+  createPortClassifier,
+  isProbeNoise,
+  type PortState,
+} from '../src/ports/http-probe.js';
+import {
+  attachPortDetection,
+  type PortWiringOverrides,
+} from '../src/main/port-wiring.js';
 
 class FakeProcessManager extends EventEmitter {
   roots: Array<{ id: string; pid: number }> = [];
@@ -37,7 +44,7 @@ describe('src/main/port-wiring.ts', () => {
     vi.useRealTimers();
   });
 
-  function setup() {
+  function setup(extra: PortWiringOverrides = {}) {
     const pm = new FakeProcessManager();
     const published = new Map<string, DetectedPort[]>();
     const scan = vi.fn((roots: number[]) =>
@@ -51,6 +58,7 @@ describe('src/main/port-wiring.ts', () => {
       {
         scan,
         classifier: createPortClassifier(() => Promise.resolve('web')),
+        ...extra,
       },
     );
     return { pm, published, scan };
@@ -100,5 +108,25 @@ describe('src/main/port-wiring.ts', () => {
       pm.muted.every((m) => m.id === ID && m.matches === isProbeNoise),
     ).toBe(true);
     expect(pm.muted.at(-1)?.until).toBeGreaterThanOrEqual(now + 1000 + 3000);
+  });
+
+  it("mutes the service's answer to the open check as well", async () => {
+    const checkPort = vi.fn(() => Promise.resolve<PortState>('open'));
+    const { pm } = setup({ checkPort });
+    pm.roots = [{ id: ID, pid: 42 }];
+    pm.emit('change', { id: ID, status: 'running', startedAt: 1 });
+    // Announced, but the scans only see 8080: every scan checks 5173.
+    pm.emit('log', log('Local: http://localhost:5173/'));
+    await vi.advanceTimersByTimeAsync(1000);
+    pm.muted.length = 0;
+    const now = Date.now();
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(checkPort).toHaveBeenCalledTimes(2);
+    expect(pm.muted.length).toBeGreaterThan(0);
+    expect(
+      pm.muted.every((m) => m.id === ID && m.matches === isProbeNoise),
+    ).toBe(true);
+    expect(pm.muted.at(-1)?.until).toBeGreaterThanOrEqual(now + 5000 + 3000);
   });
 });

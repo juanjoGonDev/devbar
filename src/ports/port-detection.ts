@@ -58,8 +58,8 @@ export interface PortDetectionDeps {
   hostNames: () => LocalHostNames;
   /** Scan soon: a command started or announced a new port. */
   nudge: () => void;
-  /** Whether the port of `url` still accepts connections. */
-  checkPort: (url: string) => Promise<PortState>;
+  /** Whether the port `processId` announced at `url` still accepts connections. */
+  checkPort: (processId: string, url: string) => Promise<PortState>;
 }
 
 export interface PortDetection {
@@ -180,7 +180,7 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
         (run.accepted.get(port) ?? 0) >= OUTSIDE_TREE_CHECKS;
       if (outside) continue;
       run.checking.add(port);
-      void deps.checkPort(hit.url).then((state) => {
+      void deps.checkPort(processId, hit.url).then((state) => {
         run.checking.delete(port);
         // A later scan that sees it again outranks this answer.
         if (runs.get(processId) !== run || run.bound.has(port)) return;
