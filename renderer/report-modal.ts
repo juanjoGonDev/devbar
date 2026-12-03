@@ -393,11 +393,12 @@ async function runAction(
 
 /**
  * Why the text cannot be sent, said in the editor with the focus on the
- * field at fault; null when it can. The title first: it is what GitHub
- * lists the issue by, and a notice's title may come from an assistant.
+ * field at fault; null when it can. The title first, unless it does not go
+ * (a copy): it is what GitHub lists the issue by, and a notice's title may
+ * come from an assistant.
  */
-function refuse(dlg: HTMLDialogElement): string | null {
-  const badTitle = ghTitleError(titleOf(dlg));
+function refuse(dlg: HTMLDialogElement, title = true): string | null {
+  const badTitle = title ? ghTitleError(titleOf(dlg)) : null;
   const invalid = badTitle ?? ghBodyError(bodyOf(dlg));
   if (!invalid) return null;
   setStatus(dlg, { ok: false, message: invalid });
@@ -479,8 +480,10 @@ export function openReportModal(about?: string): void {
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)
     copy.onclick = () => {
-      // What the editor holds, once there is something; else main's report.
+      // What the editor holds, once there is something (GitHub must take
+      // it; no title goes); else main's report.
       const body = previewBody === null ? undefined : bodyOf(dlg);
+      if (body !== undefined && refuse(dlg, false)) return;
       void runAction(
         dlg,
         () =>

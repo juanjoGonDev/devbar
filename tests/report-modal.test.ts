@@ -459,6 +459,25 @@ describe('renderer/report-modal.ts', () => {
     expect(statusOf(opened.dlg)).toContain('El texto está vacío');
   });
 
+  it('copies nothing empty, and opens the editor on it, whatever the title', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+    const text = body(opened.dlg);
+    if (text) text.value = '   ';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
+    click(opened.dlg, '[data-copy]');
+    expect(win.callCount('copyReport')).toBe(0);
+    expect(document.activeElement).toBe(text);
+    expect(statusOf(opened.dlg)).toContain('El texto está vacío');
+    // The title is not copied: an empty one does not stop it.
+    const title = opened.dlg.querySelector<HTMLInputElement>('[data-gh-title]');
+    if (title) title.value = '';
+    if (text) text.value = 'R, editado';
+    click(opened.dlg, '[data-copy]');
+    expect(win.argsFor('copyReport')).toEqual([[undefined, 'R, editado']]);
+  });
+
   it('holds the text to what GitHub accepts, and says why', async () => {
     const opened = await openReport();
     win = opened.win;

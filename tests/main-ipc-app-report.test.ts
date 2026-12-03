@@ -222,6 +222,24 @@ describe('src/main/ipc/app-ipc.ts', () => {
       ]);
     });
 
+    it("refuses a dialog's text GitHub would not take, instead of copying main's report", async () => {
+      const copied: unknown[] = [];
+      const h = harness({
+        copyReport: (subject, body) => {
+          copied.push([subject, body]);
+          return Promise.resolve({ ok: true });
+        },
+      });
+      for (const body of ['', '   ', 42])
+        expect(
+          await h.ipc.invokeFrom(CONFIG, 'app:copyReport', undefined, body),
+        ).toEqual({ ok: false, error: 'El texto está vacío' });
+      expect(copied).toEqual([]);
+      // No text sent: main's own report.
+      await h.ipc.invokeFrom(CONFIG, 'app:copyReport');
+      expect(copied).toEqual([[undefined, undefined]]);
+    });
+
     it("hands over what a notice's id offers to report, and nothing else", async () => {
       const subject = {
         kind: 'assistant' as const,

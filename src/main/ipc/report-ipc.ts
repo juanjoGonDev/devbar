@@ -165,17 +165,19 @@ export function registerReportIpc(
     }
   });
   // Copy-only report: the same clipboard content, nothing opens.
-  // The dialog's text when it sends one GitHub would take, else main's.
-  ipc.handle('app:copyReport', (event, subject: unknown, body: unknown) =>
-    deps
+  // The dialog's text, refused when GitHub would not take it; main's own
+  // when it sends none (or another window asks).
+  ipc.handle('app:copyReport', (event, subject: unknown, body: unknown) => {
+    const shown = deps.isConfigWindowSender(event.sender) && body !== undefined;
+    const invalid = shown ? ghBodyError(body) : null;
+    if (invalid !== null) return { ok: false, error: invalid };
+    return deps
       .copyReport(
         deps.problemReports.subject(subject),
-        deps.isConfigWindowSender(event.sender) && ghBodyError(body) === null
-          ? String(body)
-          : undefined,
+        shown ? String(body) : undefined,
       )
-      .then(settled(subject)),
-  );
+      .then(settled(subject));
+  });
   // What the report would carry, shown in the dialog before any action.
   ipc.handle('app:reportPreview', (_event, subject: unknown) => {
     try {

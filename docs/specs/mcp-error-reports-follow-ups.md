@@ -160,16 +160,6 @@ previewBody` when the answer arrives).
 - **Suggested fix:** keep the fields disabled until the preview answers, or
   keep a field the user changed meanwhile.
 
-### Copying a cleared editor copies the original report
-
-- **What:** with the text cleared, «Copiar markdown» sends an empty body,
-  main falls back to its own report, copies it, and the notice counts as sent.
-- **Where:** `src/main/ipc/report-ipc.ts` (`app:copyReport`),
-  `renderer/report-modal.ts` (copy handler).
-- **Why left:** it needs the user to empty the editor and copy it anyway.
-- **Suggested fix:** refuse an empty body that the dialog sent, as publishing
-  does, and keep the fallback only for a body that was never sent.
-
 ### The Markdown preview differs from GitHub in two corners
 
 - **What:** `_text_` inside inline code is shown as emphasis, and an HTML
@@ -406,18 +396,6 @@ found these besides the severe ones fixed with it.
   the same window; «Copiar markdown» still works.
 - **Suggested fix:** remember which report the uncertain result belongs to and
   only lock that one.
-
-### Copying an emptied editor copies the generated report
-
-- **What:** if the user clears the editor and presses «Copiar markdown», the
-  empty body is refused by main, which copies the generated report instead,
-  settles the pending report and the dialog reports success.
-- **Where:** `renderer/report-modal.ts` (the `data-copy` handler),
-  `src/main/ipc/report-ipc.ts` (`app:copyReport`).
-- **Why left:** copying an empty report is not a real use; what is copied is
-  still the right report.
-- **Suggested fix:** validate the edited body with `ghBodyError` before
-  sending it, and keep the generated fallback only when no body was sent.
 
 ### Wording
 
