@@ -48,8 +48,11 @@ interface RunPorts {
   closed: Set<number>;
   /** Unbound log ports → checks in a row they accepted. */
   accepted: Map<number, number>;
-  /** Log ports whose check is in flight: one at a time, in order. */
-  checking: Set<number>;
+  /**
+   * Log ports → the token of their check in flight, one at a time. A scan
+   * that sees the port drops it: that check's answer is outdated.
+   */
+  checking: Map<number, object>;
 }
 
 export interface PortDetectionDeps {
@@ -91,7 +94,7 @@ function freshRun(startedAt: number | null): RunPorts {
     seen: new Set(),
     closed: new Set(),
     accepted: new Map(),
-    checking: new Set(),
+    checking: new Map(),
   };
 }
 
@@ -179,12 +182,13 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
         !run.seen.has(port) &&
         (run.accepted.get(port) ?? 0) >= OUTSIDE_TREE_CHECKS;
       if (outside) continue;
-      run.checking.add(port);
+      const token = {};
+      run.checking.set(port, token);
       void deps.checkPort(processId, hit.url).then((state) => {
+        // A scan that saw it since outranks this answer.
+        if (run.checking.get(port) !== token) return;
         run.checking.delete(port);
-        // A later scan that sees it again outranks this answer.
-        if (runs.get(processId) !== run || run.bound.has(port)) return;
-        if (state === 'unknown') return;
+        if (runs.get(processId) !== run || state === 'unknown') return;
         if (state === 'open') {
           run.accepted.set(port, (run.accepted.get(port) ?? 0) + 1);
           if (run.closed.delete(port)) publish(processId);
@@ -249,6 +253,7 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
         run.seen.add(port);
         run.closed.delete(port);
         run.accepted.delete(port);
+        run.checking.delete(port);
       }
       publish(processId);
       checkUnbound(processId, run);

@@ -333,6 +333,29 @@ describe('src/ports/port-detection.ts', () => {
     expect(published.get(ID)).toEqual([]);
   });
 
+  it('ignores a refusal that a scan finding the port has outdated', async () => {
+    const { detection, published, checkPort, start } = setup({
+      'http://localhost:4200/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    await flush();
+    let refuse = (_: PortState): void => {};
+    checkPort.mockReturnValueOnce(
+      new Promise<PortState>((resolve) => (refuse = resolve)),
+    );
+    // Asked while it reloads, back up for the next scan, missed again.
+    detection.onScan(ID, []);
+    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 4200 }]);
+    detection.onScan(ID, []);
+    await flush();
+    refuse('closed');
+    await flush();
+    expect(published.get(ID)).toEqual([
+      expect.objectContaining({ port: 4200, source: 'log' }),
+    ]);
+  });
+
   it('never asks a port again while its check is in flight', async () => {
     const { detection, checkPort, start } = setup({
       'http://localhost:4200/': 'web',

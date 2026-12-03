@@ -77,20 +77,6 @@ it is, where it lives, why it was left out, and how to fix it.
   its own process tree reopens it. This also covers "Hidden ports are asked
   again on every scan" for those ports.
 
-### An old refusal can hide a port a newer scan already saw
-
-- **What:** a check started while a reloading port refused can resolve after
-  a later scan saw the port bound and a third scan missed it again. The
-  answer only compares against the latest scan, so the open port is hidden.
-- **Where:** `src/ports/port-detection.ts`, the answer handler in
-  `checkUnbound`.
-- **Why left:** it needs a check slower than two scans (Windows `localhost`
-  refusals, nudged scans) and fixes itself: the hide nudges a scan that finds
-  the port about a second later.
-- **Suggested fix:** keep a token per check in `checking` and drop it in
-  `onScan` for every bound port, so an answer whose token was dropped is
-  ignored.
-
 ### A reloading server's port blinks out of the selector
 
 - **What:** one refusal hides a port at once. When a scan lands while
