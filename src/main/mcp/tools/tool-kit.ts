@@ -88,9 +88,10 @@ export interface ToolContext {
   changes: ConfigChanges;
   /** This client's latest change that can still be undone. */
   lastUndo(): McpAuditEntry | null;
-  /** This client's temporary items DevBar removed, newest first, as far
-   *  back as the audit log goes. */
-  removedTemporaries(): McpAuditEntry[];
+  /** This client's temporary items DevBar removed whose target holds
+   *  `search` (ignoring case), newest first, as far back as the audit log
+   *  goes. */
+  removedTemporaries(search: string): McpAuditEntry[];
   /** Its undo was used: the audit entry stops offering it. */
   retireUndo(entryId: string): void;
   /** Created as temporary: DevBar removes it when `lifetime` says. */

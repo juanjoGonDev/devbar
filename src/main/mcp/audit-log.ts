@@ -30,7 +30,9 @@ interface AuditListQuery {
   clientId?: string;
   /** Only DevBar's removals of temporary items. */
   temporary?: boolean;
-  /** At most this many (1–500). */
+  /** Only entries whose target holds this text, ignoring case. */
+  search?: string;
+  /** At most this many (1–500), once the rest is filtered. */
   limit: number;
 }
 
@@ -152,9 +154,13 @@ export function createAuditLog(deps: AuditLogDeps): AuditLog {
     },
     list: (query) => {
       const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
+      const needle = query.search?.toLowerCase() ?? '';
       return [...entries.values()]
         .filter((entry) => !query.clientId || entry.clientId === query.clientId)
         .filter((entry) => !query.temporary || entry.temporary !== undefined)
+        .filter(
+          (entry) => !needle || entry.target.toLowerCase().includes(needle),
+        )
         .sort((a, b) => b.at - a.at)
         .slice(0, limit)
         .map((entry) => structuredClone(entry));

@@ -114,6 +114,17 @@ describe('src/main/mcp/audit-log.ts', () => {
     ).toEqual([{ kind: 'command', until: 'after_run', backup: 'b1' }]);
   });
 
+  it('searches the targets, ignoring case, before capping by the limit', () => {
+    const h = harness();
+    h.log.record(draft({ target: 'Back › Deploy' }));
+    h.advance(1000);
+    h.log.record(draft({ target: 'Back › Vite' }));
+
+    expect(
+      h.log.list({ limit: 1, search: 'DEPLOY' }).map((e) => e.target),
+    ).toEqual(['Back › Deploy']);
+  });
+
   it('settles an entry under the same id; the last line wins on reload', () => {
     const h = harness();
     const pending = h.log.record(

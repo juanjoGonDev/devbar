@@ -417,18 +417,6 @@ found these besides the severe ones fixed with it.
 - **Suggested fix:** cancel the session's pending asks on close, or sweep an
   item added for a session that already ended.
 
-### The history query only searches the newest 500 removals
-
-- **What:** `list_removed_temporary_items` filters by `query` after taking the
-  client's 500 newest removals, so an older match within the retention is not
-  found.
-- **Where:** `src/main/mcp/session-calls.ts` (`removedTemporaries`),
-  `src/main/mcp/tools/temporary-tools.ts`.
-- **Why left:** it needs more than 500 removals by one client within the
-  retention.
-- **Suggested fix:** pass the query to the audit lookup, or page until the
-  limit is reached.
-
 ### Opening another report clears an edited draft
 
 - **What:** while the report dialog holds edited text, opening another report

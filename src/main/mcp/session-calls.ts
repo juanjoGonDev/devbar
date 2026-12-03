@@ -161,10 +161,11 @@ export function createCalls(
       sleep: (ms) => deps.sleep(ms),
       changes: deps.changes,
       lastUndo: () => deps.audit.latestUndoable(client.id),
-      removedTemporaries: () =>
+      removedTemporaries: (search) =>
         deps.audit.list({
           clientId: client.id,
           temporary: true,
+          search,
           limit: MAX_REMOVALS,
         }),
       retireUndo: (entryId) => {

@@ -96,12 +96,11 @@ export const TEMPORARY_TOOLS: readonly ToolDef[] = [
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: ({ query, limit = DEFAULT_LIMIT }, ctx) => {
-      const needle = query?.trim().toLowerCase() ?? '';
       const found: unknown[] = [];
-      for (const entry of ctx.removedTemporaries()) {
+      for (const entry of ctx.removedTemporaries(query?.trim() ?? '')) {
         if (found.length >= limit) break;
         const removal = entry.temporary;
-        if (!removal || !entry.target.toLowerCase().includes(needle)) continue;
+        if (!removal) continue;
         const backup = ctx.changes.port.readBackup(removal.backup);
         if (backup && !stillVisible(ctx, backup)) continue;
         found.push({
