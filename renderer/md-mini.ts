@@ -119,7 +119,8 @@ export function renderMarkdown(
   for (const raw of lines) {
     const line = raw.trimEnd();
     if (fence) {
-      const closing = line.trim();
+      // A closing marker may sit at most three spaces in (CommonMark).
+      const closing = line.replace(/^ {0,3}/, '');
       if (
         closing.length >= fence.mark.length &&
         [...closing].every((char) => char === fence?.mark[0])

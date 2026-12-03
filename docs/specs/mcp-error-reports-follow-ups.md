@@ -396,17 +396,6 @@ found these besides the severe ones fixed with it.
 - **Suggested fix:** remember which action the last click was, and only
   swallow a repeat of the same one.
 
-### An indented fence marker closes a code block in the preview
-
-- **What:** inside a fenced block, a line such as four spaces followed by
-  three backticks closes the fence, so what follows is rendered as Markdown
-  instead of code. CommonMark allows at most three leading spaces on a
-  closing fence.
-- **Where:** `renderer/md-mini.ts` (the `fence` branch uses `line.trim()`).
-- **Why left:** preview only; GitHub renders the published issue correctly.
-- **Suggested fix:** refuse a closing marker with more than three leading
-  spaces before trimming it.
-
 ### An uncertain gh result keeps the next report's button locked
 
 - **What:** when publishing report A with gh ends uncertain (`ghUncertain`),

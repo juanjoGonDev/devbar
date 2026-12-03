@@ -71,6 +71,15 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<p>after</p>');
   });
 
+  it('closes a fence only on a marker indented at most three spaces', () => {
+    const html = renderMarkdown(
+      '```\na\n    ```\n\t```\n# kept as code\n   ```\nafter',
+    );
+    expect(html).toBe(
+      '<pre><code>a\n    ```\n\t```\n# kept as code</code></pre>\n<p>after</p>',
+    );
+  });
+
   it("renders GitHub's alerts and plain quotes", () => {
     const html = renderMarkdown(
       '> [!WARNING]\n> Texto generado\n> por una IA\n\n> una cita',
