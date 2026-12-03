@@ -5,9 +5,9 @@
  * machine. The verdict is cached per (process, port) until that process
  * restarts, so a long-running service is probed once per port, not per scan.
  *
- * The request itself is injected (`HttpGet`): tests never open a socket.
+ * The request itself is injected (`HttpGet`): its tests never open a socket.
  * `isPortOpen` is the lighter question asked later: does the port still
- * accept connections at all?
+ * accept connections at all? It is tested against a real loopback listener.
  */
 import http from 'node:http';
 import https from 'node:https';
@@ -93,18 +93,28 @@ const nodeHttpGet: HttpGet = (url, timeoutMs) =>
     }
   });
 
-/** Windows takes ~2 s to report a refused loopback connect. */
-const OPEN_CHECK_TIMEOUT_MS = 4000;
+/**
+ * Per address: Windows takes ~2 s to refuse a loopback connect, and Node's
+ * default 250 ms would read that as a timeout.
+ */
+const OPEN_CHECK_ATTEMPT_MS = 3000;
+/** `localhost` tries ::1, then 127.0.0.1, under one socket timeout. */
+const OPEN_CHECK_TIMEOUT_MS = 2 * OPEN_CHECK_ATTEMPT_MS + 1000;
+
+/** Every address refused: an `AggregateError` when the host had several. */
+function refused(error: unknown): boolean {
+  if (error instanceof AggregateError)
+    return error.errors.length > 0 && error.errors.every(refused);
+  return (error as { code?: unknown } | null)?.code === 'ECONNREFUSED';
+}
 
 /**
  * Whether anything still accepts connections on `url`'s port. It is a bare
  * TCP connect with no request, so the service logs nothing. Only a refusal
- * counts as closed: a timeout, an unknown host or a bad URL keep the port.
+ * from every address counts as closed: a timeout, an unknown host or a bad
+ * URL keep the port.
  */
-export function isPortOpen(
-  url: string,
-  timeoutMs = OPEN_CHECK_TIMEOUT_MS,
-): Promise<boolean> {
+export function isPortOpen(url: string): Promise<boolean> {
   return new Promise((resolve) => {
     let socket: net.Socket;
     try {
@@ -113,7 +123,8 @@ export function isPortOpen(
       socket = net.connect({
         host: target.hostname.replace(/^\[|\]$/g, ''),
         port: target.port ? Number(target.port) : fallback,
-        timeout: timeoutMs,
+        timeout: OPEN_CHECK_TIMEOUT_MS,
+        autoSelectFamilyAttemptTimeout: OPEN_CHECK_ATTEMPT_MS,
       });
     } catch {
       resolve(true);
@@ -125,9 +136,7 @@ export function isPortOpen(
     };
     socket.once('connect', () => done(true));
     socket.once('timeout', () => done(true));
-    socket.once('error', (error: NodeJS.ErrnoException) =>
-      done(error.code !== 'ECONNREFUSED'),
-    );
+    socket.once('error', (error) => done(!refused(error)));
   });
 }
 

@@ -197,17 +197,23 @@ describe('src/ports/http-probe.ts', () => {
   });
 
   describe('isPortOpen', () => {
-    it('tells a listening port from one that refuses connections', async () => {
-      const server = net.createServer();
-      await new Promise<void>((resolve) =>
-        server.listen(0, '127.0.0.1', resolve),
-      );
-      const { port } = server.address() as net.AddressInfo;
-      const url = `http://127.0.0.1:${port}/`;
-      expect(await isPortOpen(url)).toBe(true);
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      expect(await isPortOpen(url)).toBe(false);
-    });
+    // `localhost` resolves to ::1 and 127.0.0.1: the listener answers on
+    // one only, and once closed both refuse. Windows takes ~2 s per refusal.
+    it.each(['127.0.0.1', 'localhost'])(
+      'tells a listening port from one that refuses connections (%s)',
+      async (host) => {
+        const server = net.createServer();
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        const { port } = server.address() as net.AddressInfo;
+        const url = `http://${host}:${port}/`;
+        expect(await isPortOpen(url)).toBe(true);
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        expect(await isPortOpen(url)).toBe(false);
+      },
+      20_000,
+    );
 
     it('treats a port it cannot check as still open', async () => {
       expect(await isPortOpen('not a url')).toBe(true);

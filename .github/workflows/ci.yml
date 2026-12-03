@@ -178,11 +178,13 @@ jobs:
         run: pnpm test tests/parse-command.test.ts
 
       # The update, shutdown and session-resume paths differ per OS (bat vs
-      # shell scripts, taskkill vs signals, file locks), so their tests run
-      # on every runner, not only on the ubuntu `ci` job.
-      - name: Tests — updates, shutdown, session resume and gh reports
+      # shell scripts, taskkill vs signals, file locks), and so does how
+      # long a refused loopback connect takes, so their tests run on every
+      # runner, not only on the ubuntu `ci` job.
+      - name: Tests — updates, shutdown, session resume, port checks and gh reports
         run: >-
           pnpm test
+          tests/ports-http-probe.test.ts
           tests/session-resume.test.ts
           tests/main-shutdown.test.ts
           tests/main-install-schedule.test.ts
