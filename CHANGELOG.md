@@ -3,6 +3,15 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.18.2] - 2026-12-03
+
+### Corregido
+
+- **El selector de puertos ya no acumula puertos cerrados.** Si un comando
+  abre puertos temporales y los cierra mientras sigue en marcha, desaparecen
+  de la lista en unos segundos y solo quedan los que siguen abiertos. Los
+  puertos que publica un contenedor siguen apareciendo mientras respondan.
+
 ## [0.18.1] - 2026-12-02
 
 ### Corregido

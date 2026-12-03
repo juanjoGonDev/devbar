@@ -6,9 +6,12 @@
  * restarts, so a long-running service is probed once per port, not per scan.
  *
  * The request itself is injected (`HttpGet`): tests never open a socket.
+ * `isPortOpen` is the lighter question asked later: does the port still
+ * accept connections at all?
  */
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 
 export type PortKind = 'web' | 'http' | 'other';
 
@@ -89,6 +92,44 @@ const nodeHttpGet: HttpGet = (url, timeoutMs) =>
       done(null);
     }
   });
+
+/** Windows takes ~2 s to report a refused loopback connect. */
+const OPEN_CHECK_TIMEOUT_MS = 4000;
+
+/**
+ * Whether anything still accepts connections on `url`'s port. It is a bare
+ * TCP connect with no request, so the service logs nothing. Only a refusal
+ * counts as closed: a timeout, an unknown host or a bad URL keep the port.
+ */
+export function isPortOpen(
+  url: string,
+  timeoutMs = OPEN_CHECK_TIMEOUT_MS,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    let socket: net.Socket;
+    try {
+      const target = new URL(url);
+      const fallback = target.protocol === 'https:' ? 443 : 80;
+      socket = net.connect({
+        host: target.hostname.replace(/^\[|\]$/g, ''),
+        port: target.port ? Number(target.port) : fallback,
+        timeout: timeoutMs,
+      });
+    } catch {
+      resolve(true);
+      return;
+    }
+    const done = (open: boolean): void => {
+      socket.destroy();
+      resolve(open);
+    };
+    socket.once('connect', () => done(true));
+    socket.once('timeout', () => done(true));
+    socket.once('error', (error: NodeJS.ErrnoException) =>
+      done(error.code !== 'ECONNREFUSED'),
+    );
+  });
+}
 
 function isRedirect(status: number): boolean {
   return status >= 300 && status < 400;

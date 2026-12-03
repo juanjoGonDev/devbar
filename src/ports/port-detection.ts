@@ -9,7 +9,10 @@
  * A port is published only once it is classified, so the UI never flashes a
  * port as «other» while its probe is still in flight. A log-announced port
  * nothing HTTP answers on, and no scan has seen, is dropped: a URL printed by
- * a config dump is not a server.
+ * a config dump is not a server. A published log port the latest scan does
+ * not see is asked whether it still accepts connections, and dropped once it
+ * refuses: it closed while the command kept running. A container's port,
+ * which no scan of the process tree ever sees, still accepts and stays.
  */
 import { parseProcessId } from '../compound-id.js';
 import type { DetectedPort } from '../domain-types.js';
@@ -40,6 +43,8 @@ export interface PortDetectionDeps {
   hostNames: () => LocalHostNames;
   /** Scan soon: a command started or announced a new port. */
   nudge: () => void;
+  /** False only when the port of `url` refuses connections. */
+  isOpen: (url: string) => Promise<boolean>;
 }
 
 export interface PortDetection {
@@ -140,6 +145,20 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
     deps.setPorts(processId, ports);
   }
 
+  /** Forgets the published log ports the latest scan missed that refuse. */
+  function dropClosed(processId: string, run: RunPorts): void {
+    for (const [port, hit] of run.announced) {
+      const kind = deps.classifier.known(processId, port);
+      if (run.bound.has(port) || kind === null || kind === 'other') continue;
+      void deps.isOpen(hit.url).then((open) => {
+        // A later scan that sees it again outranks this answer.
+        if (open || runs.get(processId) !== run || run.bound.has(port)) return;
+        run.announced.delete(port);
+        publish(processId);
+      });
+    }
+  }
+
   return {
     onState(state) {
       if (!isCommand(state.id)) return;
@@ -186,6 +205,7 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
       }
       run.bound = bound;
       publish(processId);
+      dropClosed(processId, run);
     },
   };
 }

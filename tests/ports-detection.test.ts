@@ -16,15 +16,21 @@ function setup(kinds: Record<string, PortKind> = {}) {
   const published = new Map<string, DetectedPort[]>();
   const probe = vi.fn((url: string) => Promise.resolve(kinds[url] ?? 'other'));
   const nudge = vi.fn();
+  /** Ports that refuse connections; every other one accepts. */
+  const closed = new Set<number>();
+  const isOpen = vi.fn((url: string) =>
+    Promise.resolve(!closed.has(Number(new URL(url).port))),
+  );
   const detection = createPortDetection({
     setPorts: (id, ports) => published.set(id, ports),
     classifier: createPortClassifier(probe),
     hostNames: () => ({ hostname: 'mbp', lanAddresses: ['192.168.1.20'] }),
     nudge,
+    isOpen,
   });
   const start = (startedAt = 1): void =>
     detection.onState({ id: ID, status: 'running', startedAt });
-  return { detection, published, probe, nudge, start };
+  return { detection, published, probe, nudge, start, closed, isOpen };
 }
 
 describe('src/ports/port-detection.ts', () => {
@@ -95,6 +101,62 @@ describe('src/ports/port-detection.ts', () => {
     detection.onLog(ID, 'Proxy target: listening on port 4000');
     await flush();
     expect(published.get(ID)).toEqual([]);
+  });
+
+  it('drops the log ports that close while the command keeps running', async () => {
+    const { detection, published, closed, start } = setup({
+      'http://localhost:4200/': 'web',
+      'http://localhost:9001/': 'http',
+      'http://localhost:9002/': 'http',
+    });
+    start();
+    detection.onLog(ID, 'Mock API: http://localhost:9001/');
+    detection.onLog(ID, 'Seeder: http://localhost:9002/');
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    detection.onScan(ID, [
+      { pid: 1, host: '127.0.0.1', port: 9001 },
+      { pid: 1, host: '127.0.0.1', port: 4200 },
+    ]);
+    await flush();
+    expect(published.get(ID)?.map((p) => p.port)).toHaveLength(3);
+    // 9001 closed after a scan saw it; 9002 before any scan did.
+    closed.add(9001).add(9002);
+    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 4200 }]);
+    await flush();
+    expect(published.get(ID)?.map((p) => p.port)).toEqual([4200]);
+  });
+
+  it('keeps a log port no scan sees while it still accepts connections', async () => {
+    const { detection, published, isOpen, start } = setup({
+      'http://localhost:8080/': 'web',
+    });
+    start();
+    // Published by a container: the command's process tree never binds it.
+    detection.onLog(ID, 'Local: http://localhost:8080/');
+    await flush();
+    detection.onScan(ID, []);
+    await flush();
+    expect(isOpen).toHaveBeenCalledWith('http://localhost:8080/');
+    expect(published.get(ID)).toEqual([
+      expect.objectContaining({ port: 8080, source: 'log' }),
+    ]);
+  });
+
+  it('keeps a log port a later scan finds again before its check answers', async () => {
+    const { detection, published, closed, start } = setup({
+      'http://localhost:4200/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    await flush();
+    closed.add(4200);
+    detection.onScan(ID, []);
+    // Back up before the refusal arrives: that answer is stale.
+    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 4200 }]);
+    await flush();
+    expect(published.get(ID)).toEqual([
+      expect.objectContaining({ port: 4200, source: 'log' }),
+    ]);
   });
 
   it('probes each port once per run and again after a restart', async () => {

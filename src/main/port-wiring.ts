@@ -8,6 +8,7 @@ import os from 'node:os';
 import type { LogEntry } from '../domain-types.js';
 import {
   createPortClassifier,
+  isPortOpen,
   isProbeNoise,
   type PortClassifier,
 } from '../ports/http-probe.js';
@@ -83,6 +84,7 @@ export function attachPortDetection(
       lanAddresses: lanAddresses(os.networkInterfaces()),
     }),
     nudge: watcher.nudge,
+    isOpen: isPortOpen,
   });
   processManager.on('change', (state) => detection.onState(state));
   processManager.on('log', ({ id, entry }) => {

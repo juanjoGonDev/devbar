@@ -1,5 +1,7 @@
+import net from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  isPortOpen,
   isProbeNoise,
   classifyResponse,
   createPortClassifier,
@@ -191,6 +193,24 @@ describe('src/ports/http-probe.ts', () => {
           String(code),
         ).toBeNull();
       }
+    });
+  });
+
+  describe('isPortOpen', () => {
+    it('tells a listening port from one that refuses connections', async () => {
+      const server = net.createServer();
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as net.AddressInfo;
+      const url = `http://127.0.0.1:${port}/`;
+      expect(await isPortOpen(url)).toBe(true);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      expect(await isPortOpen(url)).toBe(false);
+    });
+
+    it('treats a port it cannot check as still open', async () => {
+      expect(await isPortOpen('not a url')).toBe(true);
     });
   });
 });
