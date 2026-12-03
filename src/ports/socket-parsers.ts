@@ -25,8 +25,9 @@ function splitAddress(address: string): { host: string; port: number } | null {
   if (at <= 0) return null;
   const port = toInt(address.slice(at + 1));
   if (port === null || port < 1 || port > 65535) return null;
-  // ss suffixes the interface (`127.0.0.53%lo`); it is not part of the host.
-  const host = address.slice(0, at).replace(/%[^\]]*$/, '');
+  // The zone is not part of the host: ss suffixes it (`127.0.0.53%lo`),
+  // netstat puts it inside the brackets (`[fe80::1%12]`).
+  const host = address.slice(0, at).replace(/%[^\]]*/, '');
   return { host, port };
 }
 

@@ -49,6 +49,7 @@ const NETSTAT = [
   '  TCP    127.0.0.1:5173         127.0.0.1:50123        ESTABLECIDO      9877',
   '  TCP    [::]:8080              [::]:0                 ESCUCHANDO       9878',
   '  TCP    [::1]:4200             [::]:0                 ESCUCHANDO       9879',
+  '  TCP    [fe80::1c2d%12]:5000   [::]:0                 ESCUCHANDO       9880',
   '  UDP    0.0.0.0:5353           *:*                                    2210',
   '  UDP    [::]:5353              *:*                                    2210',
   '',
@@ -94,6 +95,7 @@ describe('src/ports/socket-parsers.ts', () => {
         { pid: 9877, host: '127.0.0.1', port: 5173 },
         { pid: 9878, host: '[::]', port: 8080 },
         { pid: 9879, host: '[::1]', port: 4200 },
+        { pid: 9880, host: '[fe80::1c2d]', port: 5000 },
       ]);
     });
   });
