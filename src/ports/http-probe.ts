@@ -110,9 +110,9 @@ function refused(error: unknown): boolean {
 
 /**
  * Whether anything still accepts connections on `url`'s port. It is a bare
- * TCP connect with no request, so the service logs nothing. Only a refusal
- * from every address counts as closed: a timeout, an unknown host or a bad
- * URL keep the port.
+ * TCP connect with no request, which most services do not log (a TLS server
+ * may log the missing handshake). Only a refusal from every address counts
+ * as closed: a timeout, an unknown host or a bad URL keep the port.
  */
 export function isPortOpen(url: string): Promise<boolean> {
   return new Promise((resolve) => {
