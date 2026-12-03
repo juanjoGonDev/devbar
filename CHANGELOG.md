@@ -3,7 +3,7 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
-## [0.19.0] - 2026-12-03
+## [0.18.2] - 2026-12-03
 
 ### Añadido
 
@@ -45,8 +45,6 @@ Todas las novedades relevantes de DevBar. El formato sigue
   ya rellenas. «Editar» cambia el título y el texto, y eso es lo que se
   publica con `gh`, lo que se abre en el formulario de GitHub y lo que copia
   «Copiar markdown».
-
-## [0.18.2] - 2026-12-03
 
 ### Corregido
 

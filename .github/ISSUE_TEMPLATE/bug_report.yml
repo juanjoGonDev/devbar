@@ -27,7 +27,7 @@ body:
       label: Entorno
       description: Lo encontrarás en Ajustes › Acerca de.
       placeholder: |
-        - DevBar: 0.19.0
+        - DevBar: 0.18.2
         - Sistema: darwin arm64 (25.0.0)
         - Electron 45.3.2 / Node 24.15.0
     validations:

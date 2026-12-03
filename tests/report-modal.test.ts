@@ -280,8 +280,8 @@ describe('renderer/report-modal.ts', () => {
       ok: true,
       text: 'FULL',
       ghBody:
-        '### ¿Qué ha pasado?\n\n(describe el problema)\n\n### Entorno\n\n- DevBar: 0.19.0\n\n```text\n<b>log</b>\n```',
-      title: 'Reporte de fallo — DevBar 0.19.0',
+        '### ¿Qué ha pasado?\n\n(describe el problema)\n\n### Entorno\n\n- DevBar: 0.18.2\n\n```text\n<b>log</b>\n```',
+      title: 'Reporte de fallo — DevBar 0.18.2',
       errors: 0,
       warnings: 0,
     });
@@ -289,7 +289,7 @@ describe('renderer/report-modal.ts', () => {
       opened.dlg.querySelector<HTMLElement>('[data-panel="preview"]')?.hidden,
     ).toBe(false);
     expect(opened.dlg.querySelector('[data-issue-title]')?.textContent).toBe(
-      'Reporte de fallo — DevBar 0.19.0',
+      'Reporte de fallo — DevBar 0.18.2',
     );
     const issue = opened.dlg.querySelector('[data-issue-body]');
     expect(issue?.querySelector('h4')?.textContent).toBe('¿Qué ha pasado?');
