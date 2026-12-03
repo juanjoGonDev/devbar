@@ -213,6 +213,8 @@ export interface McpHarness {
   /** Bug reports the assistant proposed, and whether DevBar takes more. */
   proposals: AssistantDraft[];
   proposalsAccepted: { value: boolean };
+  /** Moves the clock on. */
+  advance(ms: number): void;
   /** Approves the connected client with these scopes. */
   approve(scopes?: Partial<McpScopes>): void;
   close(): Promise<void>;
@@ -322,6 +324,9 @@ export async function mcpHarness(
     temporaryFile,
     proposals,
     proposalsAccepted,
+    advance: (ms) => {
+      now += ms;
+    },
     approve: (scopes) => {
       const id = clients.list()[0]?.id;
       if (!id) throw new Error('no client identified yet');

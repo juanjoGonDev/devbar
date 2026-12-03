@@ -32,8 +32,9 @@ interface AuditListQuery {
   temporary?: boolean;
   /** Only entries whose target holds this text, ignoring case. */
   search?: string;
-  /** At most this many (1–500), once the rest is filtered. */
-  limit: number;
+  /** At most this many (1–500), once the rest is filtered; none: every
+   *  match, for a caller that filters further before it stops. */
+  limit?: number;
 }
 
 export interface AuditLogDeps {
@@ -153,7 +154,10 @@ export function createAuditLog(deps: AuditLogDeps): AuditLog {
       return structuredClone(next);
     },
     list: (query) => {
-      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
+      const limit =
+        query.limit === undefined
+          ? Number.POSITIVE_INFINITY
+          : Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
       const needle = query.search?.toLowerCase() ?? '';
       return [...entries.values()]
         .filter((entry) => !query.clientId || entry.clientId === query.clientId)

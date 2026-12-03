@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TemporaryLifetime } from '../src/ipc-contract/mcp-api.js';
+import type { AuditDraft } from '../src/main/mcp/audit-log.js';
 import type { TemporarySlice } from '../src/main/mcp/temporary-items.js';
 import { TEMPORARY_TOOLS } from '../src/main/mcp/tools/temporary-tools.js';
 import { makeCommand, makeGroup } from './helpers/main-fakes.js';
@@ -146,6 +147,35 @@ describe('src/main/mcp/tools/temporary-tools.ts', () => {
     h.clients.update(clientId(h), { groups: ['front'] });
 
     expect(await history(h)).toEqual([]);
+  });
+
+  it('looks past any number of newer removals this client cannot see', async () => {
+    const h = await harness();
+    const removal = (groupId: string, target: string): AuditDraft => ({
+      clientId: clientId(h),
+      clientName: 'Claude Code',
+      tool: 'delete_command',
+      target,
+      result: 'ok',
+      summary: 'temporal',
+      temporary: {
+        kind: 'command',
+        until: 'devbar_closes',
+        backup: 'gone',
+        groupId,
+      },
+    });
+    h.audit.record(removal('back', 'Back › Old'));
+    for (let i = 0; i < 500; i++) {
+      h.advance(1000);
+      h.audit.record(removal('front', 'Front › Scratch'));
+    }
+
+    h.clients.update(clientId(h), { groups: ['back'] });
+
+    expect(await history(h, { limit: 1 })).toEqual([
+      expect.objectContaining({ target: 'Back › Old' }),
+    ]);
   });
 
   it('still checks the group once the backup is gone', async () => {

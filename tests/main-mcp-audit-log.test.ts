@@ -91,6 +91,18 @@ describe('src/main/mcp/audit-log.ts', () => {
     expect(h.log.list({ limit: 1 }).map((e) => e.tool)).toEqual(['second']);
   });
 
+  it('lists every match, newest first, when no limit is given', () => {
+    const h = harness();
+    for (let i = 0; i < 501; i++) {
+      h.advance(1000);
+      h.log.record(draft({ tool: `call${String(i)}` }));
+    }
+
+    const all = h.log.list({ clientId: 'c1' });
+    expect(all).toHaveLength(501);
+    expect(all.at(-1)?.tool).toBe('call0');
+  });
+
   it('keeps only the entries of the client asked for', () => {
     const h = harness();
     h.log.record(draft());
