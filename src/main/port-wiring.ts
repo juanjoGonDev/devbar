@@ -63,9 +63,8 @@ export function attachPortDetection(
     ...(overrides.clearTimer ? { clearTimer: overrides.clearTimer } : {}),
   });
   const base = overrides.classifier ?? createPortClassifier();
-  // The service answers our `GET /`, often with a 404 it logs as an error,
-  // and a TLS server logs the open check's bare connect as a failed
-  // handshake: muted while either runs and for a moment after.
+  // The service answers our `GET /`, often with a 404 it logs as an error:
+  // muted while the probe runs and for a moment after.
   const mute = (id: string): void =>
     processManager.probeNoise.mute(
       id,
@@ -88,10 +87,14 @@ export function attachPortDetection(
       lanAddresses: lanAddresses(os.networkInterfaces()),
     }),
     nudge: watcher.nudge,
-    checkPort: (id, url) => {
-      mute(id);
-      return check(url).finally(() => mute(id));
-    },
+    // A TLS server logs the check's bare connect as a failed handshake once
+    // the socket closes. Only a check that connected reached a server: one
+    // that was refused (a hidden port, on every scan) mutes nothing.
+    checkPort: (id, url) =>
+      check(url).then((state) => {
+        if (state === 'open') mute(id);
+        return state;
+      }),
   });
   processManager.on('change', (state) => detection.onState(state));
   processManager.on('log', ({ id, entry }) => {

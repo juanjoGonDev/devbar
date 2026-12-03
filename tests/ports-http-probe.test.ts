@@ -159,6 +159,7 @@ describe('src/ports/http-probe.ts', () => {
       'GET / 404 1.204 ms - 139',
       '127.0.0.1 - - "GET / HTTP/1.1" 404 9',
       'http: TLS handshake error from 127.0.0.1:52144: EOF',
+      'http: TLS handshake error from [::1]:52144: EOF',
     ])('reads %s as the echo of our probe or check', (line) => {
       expect(isProbeNoise(line)).toBe(true);
     });
@@ -167,6 +168,7 @@ describe('src/ports/http-probe.ts', () => {
       'ERROR: connection refused',
       'GET /api/users 500',
       'TypeError: Cannot read properties of undefined',
+      'http: TLS handshake error from 192.168.1.50:52144: tls: bad certificate',
     ])("keeps %s as the service's own", (line) => {
       expect(isProbeNoise(line)).toBe(false);
     });

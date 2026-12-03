@@ -129,4 +129,19 @@ describe('src/main/port-wiring.ts', () => {
     ).toBe(true);
     expect(pm.muted.at(-1)?.until).toBeGreaterThanOrEqual(now + 5000 + 3000);
   });
+
+  it('never mutes the service after a check that reached nothing', async () => {
+    const checkPort = vi.fn(() => Promise.resolve<PortState>('closed'));
+    const { pm } = setup({ checkPort });
+    pm.roots = [{ id: ID, pid: 42 }];
+    pm.emit('change', { id: ID, status: 'running', startedAt: 1 });
+    // Hidden once refused, and asked again on every scan.
+    pm.emit('log', log('Local: http://localhost:5173/'));
+    await vi.advanceTimersByTimeAsync(1000);
+    pm.muted.length = 0;
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(checkPort.mock.calls.length).toBeGreaterThan(1);
+    expect(pm.muted).toEqual([]);
+  });
 });

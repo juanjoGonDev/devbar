@@ -166,14 +166,14 @@ function localRedirect(from: string, location: string | null): string | null {
 /**
  * What a service prints for the probe's own `GET /` (its 404 for the root, an
  * access-log line for it) and what a TLS server prints for the open check's
- * bare connect. Port detection mutes these while it asks, so neither ever
+ * bare connect from loopback. Port detection mutes these while it asks, so neither ever
  * turns a group red.
  */
 export function isProbeNoise(line: string): boolean {
   return (
     /\bGET \/(?=[\s"'?]|$)/.test(line) ||
     /\b404\b/.test(line) ||
-    /\bTLS handshake error\b/.test(line)
+    /\bTLS handshake error from (?:127\.0\.0\.1|\[::1\]):/.test(line)
   );
 }
 
