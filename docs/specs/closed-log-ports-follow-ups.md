@@ -22,3 +22,51 @@ it is, where it lives, why it was left out, and how to fix it.
 - **Suggested fix:** refresh `deps.hostNames()` in `checkUnbound`, and stop
   asking a port whose host is no longer loopback or one of this machine's
   names.
+
+### A port announced with the macOS host name is never hidden
+
+- **What:** a tool that prints `http://<host name>:PORT/` gets that URL
+  checked as is. On macOS the `.local` name also resolves to an IPv6
+  link-local address with no scope, which answers `EHOSTUNREACH` rather than
+  `ECONNREFUSED`, so a closed port reads as open and stays listed.
+- **Where:** `src/ports/http-probe.ts`, `refused()`.
+- **Why left:** host-name URLs are rare in dev-server logs, and it is no worse
+  than before the change.
+- **Suggested fix:** count `EHOSTUNREACH` and `ENETUNREACH` as refusals too,
+  or check the port on loopback when the host is this machine's own name.
+
+### A check that fails for another reason counts as open
+
+- **What:** `isPortOpen` reads a timeout, an unknown host or a mixed
+  `AggregateError` as open. A hidden port then shows again until its next
+  check, and a port no scan saw stops being asked after two such answers in
+  a row. The tests only cover the "keep" answer for a bad URL.
+- **Where:** `src/ports/http-probe.ts` (`isPortOpen`),
+  `src/ports/port-detection.ts` (`checkUnbound`).
+- **Why left:** it needs a transient network error on a loopback or LAN
+  port, and the next refusal hides the port again.
+- **Suggested fix:** return open, closed or unknown, and leave the state
+  untouched on unknown. Add a test that drives a non-refusal error.
+
+### Hidden ports are asked again on every scan
+
+- **What:** a hidden port is checked every ~5 s while the command runs. A
+  watch tool that announces a new random port on every rerun leaves more and
+  more of them; on Windows each refused `localhost` check holds a socket for
+  about 4 s.
+- **Where:** `src/ports/port-detection.ts`, `checkUnbound`.
+- **Why left:** the checks go to loopback and leave nothing in any log; the
+  count only grows with the ports a single run announces.
+- **Suggested fix:** skip the check for a hidden port some scan saw bound,
+  since a scan finds it again when it reopens, and back off the checks of
+  the others.
+
+### A hidden port announced again waits for the next scan
+
+- **What:** when a hidden port's server prints its URL again, `onLog` skips
+  it because the port is already announced. It shows again at the next
+  scan, which the hide already brought forward to about a second.
+- **Where:** `src/ports/port-detection.ts`, `onLog`.
+- **Why left:** the nudge on hide covers the usual reload.
+- **Suggested fix:** in `onLog`, clear `closed` for a port announced again,
+  then publish and nudge as for a new port.
