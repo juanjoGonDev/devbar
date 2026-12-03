@@ -70,3 +70,58 @@ it is, where it lives, why it was left out, and how to fix it.
 - **Why left:** the nudge on hide covers the usual reload.
 - **Suggested fix:** in `onLog`, clear `closed` for a port announced again,
   then publish and nudge as for a new port.
+
+### A hidden port another process takes over shows again under the old command
+
+- **What:** a port some scan saw, hidden after it closed, is asked again on
+  every scan. If another command then binds it, the check connects to that
+  server, so the old command lists the port again, pointing at the other
+  service, and keeps asking it every ~5 s.
+- **Where:** `src/ports/port-detection.ts`, `checkUnbound`.
+- **Why left:** it needs a port reused while the first command keeps running;
+  before the change the port stayed listed under the old command anyway.
+- **Suggested fix:** skip the check for a hidden port some scan saw bound
+  (`run.seen.has(port) && run.closed.has(port)`): a scan finds it again when
+  its own process tree reopens it. This also covers "Hidden ports are asked
+  again on every scan" for those ports.
+
+### An old refusal can hide a port a newer scan already saw
+
+- **What:** a check started while a reloading port refused can resolve after
+  a later scan saw the port bound and a third scan missed it again. The
+  answer only compares against the latest scan, so the open port is hidden.
+- **Where:** `src/ports/port-detection.ts`, the answer handler in
+  `checkUnbound`.
+- **Why left:** it needs a check slower than two scans (Windows `localhost`
+  refusals, nudged scans) and fixes itself: the hide nudges a scan that finds
+  the port about a second later.
+- **Suggested fix:** keep a token per check in `checking` and drop it in
+  `onScan` for every bound port, so an answer whose token was dropped is
+  ignored.
+
+### The check can show up as an error in a TLS server's log
+
+- **What:** Go's `net/http` logs `http: TLS handshake error … EOF` for a
+  connection that closes before the handshake, and that line matches the
+  default error pattern, so it can turn the group red. A port outside the
+  process tree is checked twice; a port some scan saw is checked whenever
+  scans miss it.
+- **Where:** `src/ports/http-probe.ts` (`isPortOpen`),
+  `src/main/port-wiring.ts` (the check is not muted like the HTTP probe).
+- **Why left:** it needs a TLS server whose URL is in the log and whose port
+  the scans miss.
+- **Suggested fix:** pass the process id to `isOpen` and mute it in
+  port-wiring like `classifier.kind`, and add `/\bTLS handshake error\b/` to
+  `isProbeNoise`.
+
+### A reloading server's port blinks out of the selector
+
+- **What:** one refusal hides a port at once. When a scan lands while
+  nodemon or `node --watch` restarts, the port disappears until the nudged
+  scan about a second later, and longer for a slow restart. The logs window
+  closes an open «Elegir puerto» menu when the ports change.
+- **Where:** `src/ports/port-detection.ts`, the answer handler in
+  `checkUnbound`.
+- **Why left:** the nudge on hide keeps it to about a second.
+- **Suggested fix:** hide only after two refusals in a row, the second from
+  the check after the nudged scan.
