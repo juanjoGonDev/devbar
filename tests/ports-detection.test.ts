@@ -281,6 +281,38 @@ describe('src/ports/port-detection.ts', () => {
     expect(published.get(ID)).toEqual([]);
   });
 
+  it('keeps a listed port listed when its check cannot tell', async () => {
+    const { detection, published, unknown, start } = setup({
+      'http://localhost:4200/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    await flush();
+    unknown.add(4200);
+    detection.onScan(ID, []);
+    await flush();
+    expect(published.get(ID)).toEqual([
+      expect.objectContaining({ port: 4200, source: 'log' }),
+    ]);
+  });
+
+  it('counts the accepted checks of a port no scan saw only in a row', async () => {
+    const { detection, closed, checkPort, start } = setup({
+      'http://localhost:9002/': 'http',
+    });
+    start();
+    detection.onLog(ID, 'Seeder: http://localhost:9002/');
+    await flush();
+    // Accepts, refuses, then accepts twice: only then is it outside.
+    for (const refuses of [false, true, false, false, false]) {
+      if (refuses) closed.add(9002);
+      else closed.delete(9002);
+      detection.onScan(ID, []);
+      await flush();
+    }
+    expect(checkPort).toHaveBeenCalledTimes(4);
+  });
+
   it('keeps asking a port no scan saw while its checks cannot tell', async () => {
     const { detection, published, closed, unknown, checkPort, start } = setup({
       'http://localhost:9002/': 'http',
