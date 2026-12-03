@@ -23,17 +23,22 @@ it is, where it lives, why it was left out, and how to fix it.
   asking a port whose host is no longer loopback or one of this machine's
   names.
 
-### A port announced with the macOS host name is never hidden
+### A port announced with the machine's host name is never hidden
 
 - **What:** a tool that prints `http://<host name>:PORT/` gets that URL
-  checked as is. On macOS the `.local` name also resolves to an IPv6
-  link-local address with no scope, which answers `EHOSTUNREACH` rather than
-  `ECONNREFUSED`, so the check cannot tell and a closed port stays listed.
-- **Where:** `src/ports/http-probe.ts`, `refused()`.
+  checked as is, and the check cannot tell, so a closed port stays listed:
+  - On macOS the `.local` name also resolves to an IPv6 link-local address
+    with no scope, which answers `EHOSTUNREACH` rather than `ECONNREFUSED`.
+  - On Windows the computer name resolves to every adapter's addresses, often
+    four or more with WSL or Hyper-V. At about 2 s per refusal, they outlast
+    the check's 7 s timeout, and each check holds a socket that long.
+- **Where:** `src/ports/http-probe.ts`, `refused()` and
+  `OPEN_CHECK_TIMEOUT_MS`.
 - **Why left:** host-name URLs are rare in dev-server logs, and it is no worse
   than before the change.
-- **Suggested fix:** count `EHOSTUNREACH` and `ENETUNREACH` as refusals too,
-  or check the port on loopback when the host is this machine's own name.
+- **Suggested fix:** check the port on loopback when the host is this
+  machine's own name. That covers both systems; counting `EHOSTUNREACH` and
+  `ENETUNREACH` as refusals covers only macOS.
 
 ### Hidden ports are asked again on every scan
 
@@ -97,3 +102,17 @@ it is, where it lives, why it was left out, and how to fix it.
 - **Why left:** the nudge on hide keeps it to about a second.
 - **Suggested fix:** hide only after two refusals in a row, the second from
   the check after the nudged scan.
+
+### A check of a LAN URL can still count as a TLS server's error
+
+- **What:** the command is muted after a check that connected, but
+  `isProbeNoise` matches a TLS handshake error only from `127.0.0.1` or
+  `[::1]`. A check of an announced LAN URL (`https://192.168.1.20:8443/`)
+  arrives from the LAN address, so a Go TLS server's `TLS handshake error`
+  line for it still counts as an error, once per check that connects.
+- **Where:** `src/ports/http-probe.ts`, `isProbeNoise`.
+- **Why left:** it needs a TLS server announced only by its LAN address
+  whose port the scans miss. The narrow match keeps real handshake errors
+  from LAN clients counted.
+- **Suggested fix:** check a LAN URL on loopback when its address is one of
+  this machine's own, so the line always comes from loopback.
