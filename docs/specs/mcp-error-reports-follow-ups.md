@@ -479,12 +479,11 @@ found these besides the severe ones fixed with it.
 ### An uncertain gh result keeps the next report's button locked
 
 - **What:** when publishing report A with gh ends uncertain (`ghUncertain`),
-  `createdMaybe` stays set, so opening report B leaves its «Publicar en
-  GitHub» button disabled.
+  `createdMaybe` stays set, so opening report B leaves its GitHub button disabled
+  («Publicar en GitHub» or «Abrir en GitHub»).
 - **Where:** `renderer/report-modal.ts` (`loadPreview`, `createdMaybe`).
 - **Why left:** it needs an uncertain gh outcome followed by another report in
-  the same window; «Abrir en GitHub» and «Copiar markdown» still work, and
-  reopening the window clears it.
+  the same window; «Copiar markdown» still works.
 - **Suggested fix:** remember which report the uncertain result belongs to and
   only lock that one.
 
