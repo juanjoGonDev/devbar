@@ -465,6 +465,41 @@ found these besides the severe ones fixed with it.
 - **Suggested fix:** remember which action the last click was, and only
   swallow a repeat of the same one.
 
+### An indented fence marker closes a code block in the preview
+
+- **What:** inside a fenced block, a line such as four spaces followed by
+  three backticks closes the fence, so what follows is rendered as Markdown
+  instead of code. CommonMark allows at most three leading spaces on a
+  closing fence.
+- **Where:** `renderer/md-mini.ts` (the `fence` branch uses `line.trim()`).
+- **Why left:** preview only; GitHub renders the published issue correctly.
+- **Suggested fix:** refuse a closing marker with more than three leading
+  spaces before trimming it.
+
+### An uncertain gh result keeps the next report's button locked
+
+- **What:** when publishing report A with gh ends uncertain (`ghUncertain`),
+  `createdMaybe` stays set, so opening report B leaves its «Publicar en
+  GitHub» button disabled.
+- **Where:** `renderer/report-modal.ts` (`loadPreview`, `createdMaybe`).
+- **Why left:** it needs an uncertain gh outcome followed by another report in
+  the same window; «Abrir en GitHub» and «Copiar markdown» still work, and
+  reopening the window clears it.
+- **Suggested fix:** remember which report the uncertain result belongs to and
+  only lock that one.
+
+### Copying an emptied editor copies the generated report
+
+- **What:** if the user clears the editor and presses «Copiar markdown», the
+  empty body is refused by main, which copies the generated report instead,
+  settles the pending report and the dialog reports success.
+- **Where:** `renderer/report-modal.ts` (the `data-copy` handler),
+  `src/main/ipc/report-ipc.ts` (`app:copyReport`).
+- **Why left:** copying an empty report is not a real use; what is copied is
+  still the right report.
+- **Suggested fix:** validate the edited body with `ghBodyError` before
+  sending it, and keep the generated fallback only when no body was sent.
+
 ### Wording
 
 - **What:**
