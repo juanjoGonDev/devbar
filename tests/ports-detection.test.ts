@@ -159,6 +159,61 @@ describe('src/ports/port-detection.ts', () => {
     ]);
   });
 
+  it('shows a hidden log port again once it accepts connections', async () => {
+    const { detection, published, closed, start } = setup({
+      'http://localhost:8080/': 'web',
+    });
+    start();
+    // Printed once; the container behind it restarts later.
+    detection.onLog(ID, 'Local: http://localhost:8080/');
+    await flush();
+    closed.add(8080);
+    detection.onScan(ID, []);
+    await flush();
+    expect(published.get(ID)).toEqual([]);
+    closed.delete(8080);
+    detection.onScan(ID, []);
+    await flush();
+    expect(published.get(ID)).toEqual([
+      expect.objectContaining({ port: 8080, source: 'log' }),
+    ]);
+  });
+
+  it('asks a port outside the process tree once, and again after a scan loses it', async () => {
+    const { detection, published, closed, isOpen, start } = setup({
+      'http://localhost:8080/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:8080/');
+    await flush();
+    for (let i = 0; i < 3; i++) {
+      detection.onScan(ID, []);
+      await flush();
+    }
+    // Some servers log every connection: an open one is not asked again.
+    expect(isOpen).toHaveBeenCalledOnce();
+    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 8080 }]);
+    closed.add(8080);
+    detection.onScan(ID, []);
+    await flush();
+    expect(isOpen).toHaveBeenCalledTimes(2);
+    expect(published.get(ID)).toEqual([]);
+  });
+
+  it('never asks a port again while its check is in flight', async () => {
+    const { detection, isOpen, start } = setup({
+      'http://localhost:4200/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    await flush();
+    isOpen.mockReturnValueOnce(new Promise<boolean>(() => {}));
+    detection.onScan(ID, []);
+    detection.onScan(ID, []);
+    await flush();
+    expect(isOpen).toHaveBeenCalledOnce();
+  });
+
   it('probes each port once per run and again after a restart', async () => {
     const { detection, probe, start } = setup({
       'http://localhost:3000/': 'web',

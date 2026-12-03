@@ -9,10 +9,14 @@
  * A port is published only once it is classified, so the UI never flashes a
  * port as «other» while its probe is still in flight. A log-announced port
  * nothing HTTP answers on, and no scan has seen, is dropped: a URL printed by
- * a config dump is not a server. A published log port the latest scan does
- * not see is asked whether it still accepts connections, and dropped once it
- * refuses: it closed while the command kept running. A container's port,
- * which no scan of the process tree ever sees, still accepts and stays.
+ * a config dump is not a server.
+ *
+ * A published log port the latest scan does not see is asked whether it
+ * still accepts connections. One that refuses closed while the command kept
+ * running: it is hidden, and asked again on every scan until it accepts. One
+ * that accepts lives outside the process tree, like a container's port: it
+ * is not asked again until a scan sees it bound and then loses it, since
+ * some servers log every connection.
  */
 import { parseProcessId } from '../compound-id.js';
 import type { DetectedPort } from '../domain-types.js';
@@ -35,6 +39,13 @@ interface RunPorts {
   announced: Map<number, Announced>;
   /** Last scan: port → the host it is bound to. */
   bound: Map<number, string>;
+  /**
+   * Unbound log ports → whether they accepted their last check. False hides
+   * the port; true stops asking. A scan that sees the port bound clears it.
+   */
+  checked: Map<number, boolean>;
+  /** Log ports whose check is in flight: one at a time, in order. */
+  checking: Set<number>;
 }
 
 export interface PortDetectionDeps {
@@ -70,6 +81,8 @@ function freshRun(startedAt: number | null): RunPorts {
     label: null,
     announced: new Map(),
     bound: new Map(),
+    checked: new Map(),
+    checking: new Set(),
   };
 }
 
@@ -110,6 +123,8 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
         lanReachable: reachable(host),
       });
     for (const [port, hit] of run.announced) {
+      // Refused its last check: closed while the command kept running.
+      if (run.checked.get(port) === false) continue;
       const bound = run.bound.get(port);
       const host = new URL(hit.url).hostname;
       found.set(port, {
@@ -145,16 +160,22 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
     deps.setPorts(processId, ports);
   }
 
-  /** Forgets the published log ports the latest scan missed that refuse. */
-  function dropClosed(processId: string, run: RunPorts): void {
+  /** Asks the published log ports the latest scan missed if they are open. */
+  function checkUnbound(processId: string, run: RunPorts): void {
     for (const [port, hit] of run.announced) {
       const kind = deps.classifier.known(processId, port);
-      if (run.bound.has(port) || kind === null || kind === 'other') continue;
+      if (kind === null || kind === 'other') continue;
+      if (run.bound.has(port) || run.checking.has(port)) continue;
+      if (run.checked.get(port) === true) continue;
+      run.checking.add(port);
       void deps.isOpen(hit.url).then((open) => {
+        run.checking.delete(port);
         // A later scan that sees it again outranks this answer.
-        if (open || runs.get(processId) !== run || run.bound.has(port)) return;
-        run.announced.delete(port);
-        publish(processId);
+        if (runs.get(processId) !== run || run.bound.has(port)) return;
+        const wasHidden = run.checked.get(port) === false;
+        run.checked.set(port, open);
+        // Shown and now refused, or hidden and now accepting.
+        if (wasHidden === open) publish(processId);
       });
     }
   }
@@ -204,8 +225,9 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
           bound.set(socket.port, socket.host);
       }
       run.bound = bound;
+      for (const port of bound.keys()) run.checked.delete(port);
       publish(processId);
-      dropClosed(processId, run);
+      checkUnbound(processId, run);
     },
   };
 }
