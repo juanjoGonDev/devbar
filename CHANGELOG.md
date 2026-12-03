@@ -9,8 +9,7 @@ Todas las novedades relevantes de DevBar. El formato sigue
 
 - **El selector de puertos ya no acumula puertos cerrados.** Si un comando
   abre puertos temporales y los cierra mientras sigue en marcha, desaparecen
-  de la lista en unos segundos y solo quedan los que siguen abiertos. Si uno
-  vuelve a abrirse, reaparece.
+  de la lista en unos segundos. Si uno vuelve a abrirse, reaparece.
 
 ## [0.18.1] - 2026-12-02
 

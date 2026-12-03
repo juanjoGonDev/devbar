@@ -160,17 +160,20 @@ describe('src/ports/port-detection.ts', () => {
   });
 
   it('shows a hidden log port again once it accepts connections', async () => {
-    const { detection, published, closed, start } = setup({
+    const { detection, published, closed, nudge, start } = setup({
       'http://localhost:8080/': 'web',
     });
     start();
     // Printed once; the container behind it restarts later.
     detection.onLog(ID, 'Local: http://localhost:8080/');
     await flush();
+    const nudges = nudge.mock.calls.length;
     closed.add(8080);
     detection.onScan(ID, []);
     await flush();
     expect(published.get(ID)).toEqual([]);
+    // It may only be reloading: the next scan comes sooner.
+    expect(nudge).toHaveBeenCalledTimes(nudges + 1);
     closed.delete(8080);
     detection.onScan(ID, []);
     await flush();
@@ -179,24 +182,54 @@ describe('src/ports/port-detection.ts', () => {
     ]);
   });
 
-  it('asks a port outside the process tree once, and again after a scan loses it', async () => {
-    const { detection, published, closed, isOpen, start } = setup({
+  it('stops asking a port no scan saw once it accepts twice in a row', async () => {
+    const { detection, isOpen, start } = setup({
       'http://localhost:8080/': 'web',
     });
     start();
     detection.onLog(ID, 'Local: http://localhost:8080/');
     await flush();
+    for (let i = 0; i < 4; i++) {
+      detection.onScan(ID, []);
+      await flush();
+    }
+    // Outside the process tree, and some servers log every connection.
+    expect(isOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides a port no scan saw that accepted once and then closed', async () => {
+    const { detection, published, closed, start } = setup({
+      'http://localhost:9002/': 'http',
+    });
+    start();
+    // Up after the scan's snapshot, gone before the next one.
+    detection.onLog(ID, 'Seeder: http://localhost:9002/');
+    await flush();
+    detection.onScan(ID, []);
+    await flush();
+    closed.add(9002);
+    detection.onScan(ID, []);
+    await flush();
+    expect(published.get(ID)).toEqual([]);
+  });
+
+  it('keeps asking a port a scan saw, however often it accepts while missed', async () => {
+    const { detection, published, closed, isOpen, start } = setup({
+      'http://localhost:9002/': 'http',
+    });
+    start();
+    detection.onLog(ID, 'Seeder: http://localhost:9002/');
+    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 9002 }]);
+    await flush();
+    // Failed scans report nothing while it is still open.
     for (let i = 0; i < 3; i++) {
       detection.onScan(ID, []);
       await flush();
     }
-    // Some servers log every connection: an open one is not asked again.
-    expect(isOpen).toHaveBeenCalledOnce();
-    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 8080 }]);
-    closed.add(8080);
+    closed.add(9002);
     detection.onScan(ID, []);
     await flush();
-    expect(isOpen).toHaveBeenCalledTimes(2);
+    expect(isOpen).toHaveBeenCalledTimes(4);
     expect(published.get(ID)).toEqual([]);
   });
 
