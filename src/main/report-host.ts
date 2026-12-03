@@ -26,6 +26,7 @@ import {
   prepareIssueReport,
   type ReportSubject,
   reviewedIssueUrl,
+  safeText,
 } from '../report-issue.js';
 import { countProblems } from '../report-problems.js';
 import { redactSecrets } from '../report-redaction.js';
@@ -104,11 +105,12 @@ export function createReportHost(logFilePath: () => string) {
     }> => {
       refuseWhileQuitting();
       const report = buildReport(about.subject);
-      // The review is editable: what was typed there is redacted again.
+      // The review is editable: what was typed there is redacted again, and
+      // cleaned of lone surrogates, which the form's URL cannot carry.
       const reviewed =
-        body === undefined ? undefined : redactSecrets(body, os.homedir());
+        body === undefined ? undefined : safeText(body, os.homedir());
       const title =
-        oneLine(redactSecrets(about.title ?? '', os.homedir()), GH_TITLE_MAX) ||
+        oneLine(safeText(about.title ?? '', os.homedir()), GH_TITLE_MAX) ||
         report.title;
       // Awaited: the caller promises the report is on the clipboard before
       // the browser opens, and a refused write must fail the report. A text

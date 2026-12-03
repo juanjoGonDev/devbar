@@ -182,16 +182,6 @@ where it lives, why it was left out, and how to fix it.
 - **Suggested fix:** track whether the user changed the editor apart from
   whether the preview loaded, and send authored text whenever it is valid.
 
-### A reviewed title with a lone surrogate stops the publication
-
-- **What:** a pasted title holding an unmatched UTF-16 surrogate makes
-  `encodeURIComponent` throw. Neither gh nor the form is reached, and the
-  dialog says it could not prepare the report.
-- **Where:** `src/main/report-host.ts` (`reportIssue`).
-- **Why left:** a keyboard cannot type one; only broken pasted text holds it.
-- **Suggested fix:** replace `\p{Cs}` in the reviewed title and body with
-  U+FFFD after redaction, as `safeSubject` does.
-
 ### Fence info strings such as `c++` are not recognized
 
 - **What:** the preview only opens a code fence whose info string is a word,

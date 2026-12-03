@@ -333,7 +333,7 @@ interface PreparedIssue {
 /** Redacted, and a lone surrogate (an assistant's JSON or an error can carry
  *  one) replaced: it would make encodeURIComponent throw and the whole
  *  report unusable. A valid pair, an emoji, stays. */
-const safeText = (text: string, homeDir?: string): string =>
+export const safeText = (text: string, homeDir?: string): string =>
   redactSecrets(text, homeDir).replace(/\p{Cs}/gu, '\uFFFD');
 
 /** The subject redacted like the log: every text in it may hold secrets. */
