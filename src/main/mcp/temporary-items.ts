@@ -1,5 +1,4 @@
-import { makeActionId, makeCommandId } from '../../compound-id.js';
-import type { Group, Workflow } from '../../domain-types.js';
+import type { Workflow } from '../../domain-types.js';
 import type {
   TemporaryLifetime,
   TemporaryMark,
@@ -148,11 +147,13 @@ function markOf(item: TemporaryItem): TemporaryMark {
   };
 }
 
-/** The handler delete_* calls for it, and its payload. */
+/** The handler delete_* calls for it, and its payload: a group only goes
+ *  if no workflow uses it once its services stopped. */
 function removal(slice: TemporarySlice): [string, unknown] {
   if (slice.kind === 'workflow')
     return ['workflows:delete', { workflowId: slice.id }];
-  if (slice.kind === 'group') return ['groups:delete', slice.groupId];
+  if (slice.kind === 'group')
+    return ['groups:delete', { groupId: slice.groupId, ifUnused: true }];
   const { groupId, id } = slice;
   if (slice.kind === 'command')
     return ['commands:delete', { groupId, commandId: id }];
@@ -289,28 +290,22 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     arm();
   };
 
-  /** Stops a group's commands and actions as the windows do. One that will
-   *  not stop is left to groups:delete, which then keeps the group. */
-  const stopServices = async (group: Group): Promise<void> => {
-    await Promise.allSettled(
-      [
-        ...group.commands.map((command) => makeCommandId(group.id, command.id)),
-        ...group.actions.map((action) => makeActionId(group.id, action.id)),
-      ].map((id) => deps.changes.port.invoke('process:stop', id)),
-    );
-  };
-
-  const remove = async (item: TemporaryItem, target: string): Promise<void> => {
+  /** Removes it and audits how that went; false, with nothing audited (its
+   *  backup goes unused), when groups:delete kept the group because a
+   *  workflow uses it. */
+  const remove = async (
+    item: TemporaryItem,
+    target: string,
+  ): Promise<boolean> => {
     const { slice } = item;
     const [channel, payload] = removal(slice);
     let error: string | null;
     let undoToken: string | undefined;
     try {
       undoToken = deps.changes.backup(slice);
-      error = handlerError(
-        await deps.changes.port.invoke(channel, payload),
-        'No se pudo borrar',
-      );
+      const result = await deps.changes.port.invoke(channel, payload);
+      if ((result as { inUse?: unknown } | null)?.inUse === true) return false;
+      error = handlerError(result, 'No se pudo borrar');
     } catch (failure) {
       error = errorMessage(failure);
     }
@@ -341,6 +336,7 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     } catch (failure) {
       console.warn(`[mcp] audit.jsonl: ${errorMessage(failure)}`);
     }
+    return true;
   };
 
   const sweepNow = async (
@@ -396,6 +392,12 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
         : slice.kind === 'prescript'
           ? users(from, slice.groupId, slice.id)
           : [];
+    const onlyTemporary = (runBy: Workflow[]): boolean =>
+      runBy.length > 0 && runBy.every(isTemporary);
+    const defer = (item: TemporaryItem): void => {
+      item.deferred = true;
+      delete item.dueAt;
+    };
     const groupsLeaving = new Set(
       mine.flatMap(({ slice }) =>
         slice.kind === 'group' && users(snapshot, slice.groupId).length === 0
@@ -410,36 +412,30 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       // stays listed if a workflow saved meanwhile keeps the group.
       if (slice.kind !== 'group' && groupsLeaving.has(slice.groupId)) continue;
       // Read right before its removal, as an earlier one's awaits may have
-      // let a workflow that runs it be saved.
-      let now = deps.changes.port.snapshot();
-      let runBy = runners(now, slice);
-      const leaving =
-        slice.kind === 'group' && runBy.length === 0
-          ? now.groups.find((group) => group.id === slice.groupId)
-          : undefined;
-      if (leaving) {
-        // Its services stop first and the workflows are read again: then
-        // groups:delete finds nothing running and writes without waiting.
-        await stopServices(leaving);
-        now = deps.changes.port.snapshot();
-        runBy = runners(now, slice);
-      }
-      // No await comes between this check and the handler's write: invoke
-      // calls the handler at once, preScripts:delete writes synchronously,
-      // and groups:delete only awaits stops of services no longer running,
-      // which resolve as microtasks. A save arrives as its own event (IPC,
-      // MCP), so it cannot land between, unless a service started again or
-      // would not stop meanwhile (docs/specs/mcp-error-reports-follow-ups.md).
+      // let a workflow that runs it be saved. No await comes between this
+      // check and preScripts:delete's write: invoke calls the handler at
+      // once and it writes synchronously. groups:delete stops the group's
+      // services first, so it checks the workflows again itself (ifUnused),
+      // after those stops and right before its write.
+      const now = deps.changes.port.snapshot();
+      const runBy = runners(now, slice);
       // Only temporary workflows run it: it goes with the last of them.
-      if (runBy.length > 0 && runBy.every(isTemporary)) {
-        item.deferred = true;
-        delete item.dueAt;
+      if (onlyTemporary(runBy)) {
+        defer(item);
         continue;
       }
       done.add(item);
       const target = targetOf(slice, now);
       // A workflow that stays runs it: kept, and no longer temporary.
-      if (target !== null && runBy.length === 0) await remove(item, target);
+      if (target === null || runBy.length > 0) continue;
+      if (await remove(item, target)) continue;
+      // groups:delete kept it: a workflow saved while its services stopped
+      // uses it. Read straight after its answer, with no event in between,
+      // the workflows are the ones it saw: decided as the check above is.
+      if (onlyTemporary(runners(deps.changes.port.snapshot(), slice))) {
+        done.delete(item);
+        defer(item);
+      }
     }
     // Gone meanwhile, with its group or by hand: nothing left to remove.
     const after = deps.changes.port.snapshot();

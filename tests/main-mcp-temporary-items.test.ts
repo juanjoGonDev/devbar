@@ -313,10 +313,9 @@ describe('src/main/mcp/temporary-items.ts', () => {
     await temporary.sessionClosed('s1');
 
     expect(runtime.groups).toEqual([]);
-    // Its services stop first: groups:delete then finds nothing running.
-    expect(port.invocations.map((i) => i.channel)).toEqual([
-      'process:stop',
-      'groups:delete',
+    // Only if nothing uses it once its services stopped.
+    expect(port.invocations).toEqual([
+      { channel: 'groups:delete', payload: { groupId: 'tmp', ifUnused: true } },
     ]);
   });
 
@@ -489,33 +488,65 @@ describe('src/main/mcp/temporary-items.ts', () => {
       ]);
     });
 
-    it('keeps the group a workflow saved while its services stop runs', async () => {
+    /** Temporary group «tmp»: `saved` runs while the first groups:delete
+     *  stops its services, before that handler checks the workflows. */
+    function savedWhileStopping(saved: (h: ReturnType<typeof store>) => void) {
       const runtime = fakeRuntime([
         makeGroup({
           id: 'tmp',
           name: 'Tmp',
           commands: [makeCommand({ id: 'dev' })],
-          actions: [makeAction({ id: 'a2' })],
           preScripts: [makePreScript({ id: 'p1' })],
         }),
       ]);
       const h = store(runtime, [{ slice: { kind: 'group', groupId: 'tmp' } }]);
       const invoke = h.port.invoke.bind(h.port);
-      // The save lands while the group's services stop, whoever stops them.
+      let pending = true;
       h.port.invoke = (channel, payload) => {
-        if (channel === 'process:stop' || channel === 'groups:delete')
-          runtime.workflows = [workflowRunning('tmp', 'p1')];
+        if (channel === 'groups:delete' && pending) {
+          pending = false;
+          saved(h);
+        }
         return invoke(channel, payload);
       };
+      return { runtime, ...h };
+    }
+
+    it('keeps for good the group a workflow saved while it stops runs', async () => {
+      const h = savedWhileStopping(({ port }) => {
+        void port.invoke('workflows:save', {
+          workflow: workflowRunning('tmp', 'p1'),
+        });
+      });
 
       await h.temporary.launch();
 
-      expect(runtime.groups.map((g) => g.id)).toEqual(['tmp']);
-      expect(h.port.invocations).toEqual([
-        { channel: 'process:stop', payload: 'cmd:tmp:dev' },
-        { channel: 'process:stop', payload: 'act:tmp:a2' },
-      ]);
+      expect(h.runtime.groups.map((g) => g.id)).toEqual(['tmp']);
       expect(h.temporary.list()).toEqual([]);
+      // Kept, as if the sweep had seen it: no removal, failed or undoable.
+      expect(h.audit.list({ limit: 10 })).toEqual([]);
+    });
+
+    it('lets that group wait when the workflow saved is temporary', async () => {
+      const h = savedWhileStopping(({ port, temporary }) => {
+        void port.invoke('workflows:save', {
+          workflow: workflowRunning('tmp', 'p1'),
+        });
+        temporary.add(temp(WORKFLOW, 'devbar_closes'));
+      });
+
+      await h.temporary.launch();
+
+      expect(h.runtime.groups.map((g) => g.id)).toEqual(['tmp']);
+      expect(h.temporary.list()).toEqual([
+        expect.objectContaining({ kind: 'group', deferred: true }),
+        expect.objectContaining({ kind: 'workflow' }),
+      ]);
+      expect(h.audit.list({ limit: 10 })).toEqual([]);
+      // It goes with that workflow.
+      await h.temporary.quit();
+      expect(h.runtime.workflows).toEqual([]);
+      expect(h.runtime.groups).toEqual([]);
     });
   });
 

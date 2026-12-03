@@ -214,25 +214,6 @@ where it lives, why it was left out, and how to fix it.
   shows a failure's reason, and keep the focus on the strip's buttons when it
   repaints.
 
-## Temporary items
-
-### A service started again while its temporary group goes
-
-- **What:** before it removes a temporary group, the sweep stops the group's
-  services, reads the workflows again and only then calls `groups:delete`,
-  whose own stops then settle at once. If one of those services is started
-  again meanwhile (by the user or a schedule), or would not stop,
-  `groups:delete` waits for its stop before it writes. A permanent workflow
-  that uses one of the group's pre-scripts, saved during that wait, loses
-  that step when the group goes.
-- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `stopServices`),
-  `src/main/ipc/config-ipc.ts` (`groups:delete`).
-- **Why left:** it needs a service of a group that is going to be started
-  again and a workflow save in the same moments, and the step can be added
-  back by editing the workflow.
-- **Suggested fix:** let `groups:delete` check the workflows itself after its
-  stops, or serialize workflow saves with the sweep's removals.
-
 ## Temporary item lifetimes
 
 The review of the lifetimes (`temporary_until`, `temporary_seconds`), the

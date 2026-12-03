@@ -10,16 +10,41 @@ import {
   makeSettings,
   recordingIpc,
 } from './helpers/main-fakes.js';
-import type { Group } from '../src/domain-types.js';
+import type { Group, Workflow } from '../src/domain-types.js';
+
+/** A workflow whose only block runs pre-script `scriptId` of `groupId`. */
+function runs(groupId: string, scriptId = 'p1'): Workflow {
+  return {
+    id: `wf-${groupId}`,
+    name: 'Flujo',
+    enabled: true,
+    hidden: false,
+    trigger: { kind: 'manual', confirm: false },
+    graph: {
+      blocks: [
+        {
+          id: 'b1',
+          scripts: [{ groupId, scriptId }],
+          x: 0,
+          y: 0,
+          requireAll: true,
+        },
+      ],
+      edges: [{ from: 'trigger', to: 'b1' }],
+    },
+  };
+}
 
 function harness(groups: Group[] = [], overrides: Partial<ConfigIpcDeps> = {}) {
   const calls: string[] = [];
+  const workflows: Workflow[] = [];
   const saved: unknown[] = [];
   const themes: string[] = [];
   const groupErrors = new Map<string, string | null>();
   const stopResults = new Map<string, { ok: boolean; error?: string }>();
   const configStore = {
     listGroups: () => groups,
+    listWorkflows: () => workflows,
     getGroup: (id: string) => groups.find((g) => g.id === id) ?? null,
     saveGroup: (data: unknown) => {
       saved.push(data);
@@ -84,7 +109,7 @@ function harness(groups: Group[] = [], overrides: Partial<ConfigIpcDeps> = {}) {
     sendSettings: () => undefined,
     ...overrides,
   });
-  return { ipc, calls, saved, themes, groupErrors, stopResults };
+  return { ipc, calls, saved, themes, groupErrors, stopResults, workflows };
 }
 
 describe('src/main/ipc/config-ipc.ts', () => {
@@ -185,6 +210,68 @@ describe('src/main/ipc/config-ipc.ts', () => {
       const h = harness();
       await expect(h.ipc.invoke('groups:delete', 'ghost')).resolves.toEqual({
         ok: true,
+      });
+    });
+
+    describe('only if no workflow uses it', () => {
+      const unused = { groupId: 'g1', ifUnused: true };
+      const inUse = {
+        ok: false,
+        inUse: true,
+        error: 'Un flujo usa el grupo',
+      };
+
+      it('stops what it owns, then keeps it when a workflow uses it', async () => {
+        const h = harness([makeGroup({ commands: [makeCommand()] })]);
+        h.workflows.push(runs('g1'));
+        await expect(h.ipc.invoke('groups:delete', unused)).resolves.toEqual(
+          inUse,
+        );
+        expect(h.calls).toContain('removeState:cmd:g1:c1');
+        expect(h.calls).not.toContain('deleteGroup:g1');
+      });
+
+      it('sees a workflow saved while its services stopped', async () => {
+        const h = harness([makeGroup({ commands: [makeCommand()] })], {
+          processManager: {
+            stop: () => {
+              h.workflows.push(runs('g1'));
+              return Promise.resolve({ ok: true });
+            },
+            removeState: () => undefined,
+            recount: () => undefined,
+          },
+        });
+        await expect(h.ipc.invoke('groups:delete', unused)).resolves.toEqual(
+          inUse,
+        );
+        expect(h.calls).not.toContain('deleteGroup:g1');
+      });
+
+      it('deletes it when the workflows use other groups only', async () => {
+        const h = harness([makeGroup()]);
+        h.workflows.push(runs('g2'));
+        await expect(h.ipc.invoke('groups:delete', unused)).resolves.toEqual({
+          ok: true,
+        });
+        expect(h.calls).toContain('deleteGroup:g1');
+      });
+
+      it('deletes it as before when not asked to check', async () => {
+        const h = harness([makeGroup()]);
+        h.workflows.push(runs('g1'));
+        await expect(h.ipc.invoke('groups:delete', 'g1')).resolves.toEqual({
+          ok: true,
+        });
+        expect(h.calls).toContain('deleteGroup:g1');
+      });
+
+      it('rejects a request without a boolean flag', async () => {
+        const h = harness([makeGroup()]);
+        await expect(
+          h.ipc.invoke('groups:delete', { groupId: 'g1' }),
+        ).rejects.toThrow('ifUnused');
+        expect(h.calls).not.toContain('deleteGroup:g1');
       });
     });
 
