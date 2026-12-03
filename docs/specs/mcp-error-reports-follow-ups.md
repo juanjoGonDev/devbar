@@ -405,18 +405,6 @@ found these besides the severe ones fixed with it.
   right after anyway.
 - **Suggested fix:** check the phase after the sweep, before starting.
 
-### A `session_ends` item approved after its session closed
-
-- **What:** a temporary create still awaiting the user's confirmation when its
-  session closes is added under a session that was already swept. It goes
-  only at the quit, or at the next start.
-- **Where:** `src/main/mcp/session.ts` (`close`),
-  `src/main/mcp/temporary-items.ts` (`add`).
-- **Why left:** it needs the user to approve a create after the assistant
-  disconnected.
-- **Suggested fix:** cancel the session's pending asks on close, or sweep an
-  item added for a session that already ended.
-
 ### Opening another report clears an edited draft
 
 - **What:** while the report dialog holds edited text, opening another report

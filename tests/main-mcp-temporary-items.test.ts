@@ -335,6 +335,24 @@ describe('src/main/mcp/temporary-items.ts', () => {
     ]);
   });
 
+  it('removes at once what goes with a session that already closed', async () => {
+    const runtime = fakeRuntime();
+    const h = store(runtime);
+    await h.temporary.sessionClosed('s1');
+
+    // Approved after the assistant hung up.
+    h.temporary.add(
+      temp({ kind: 'command', groupId: 'front', id: 'vite' }, 'session_ends'),
+    );
+    h.temporary.add(
+      temp({ kind: 'command', groupId: 'back', id: 'normal' }, 'devbar_closes'),
+    );
+    await drained();
+
+    expect(runtime.groups.find((g) => g.id === 'front')?.commands).toEqual([]);
+    expect(h.temporary.list().map((m) => m.until)).toEqual(['devbar_closes']);
+  });
+
   it('sweeps what a previous run left behind', async () => {
     const runtime = fakeRuntime();
     const { temporary, file } = store(runtime, [

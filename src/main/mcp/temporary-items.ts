@@ -92,7 +92,8 @@ export interface TemporaryItems {
   add(item: Omit<TemporaryItem, 'seconds' | 'dueAt'> & TemporaryRequest): void;
   /** What is temporary now, and who created it. */
   list(): TemporaryMark[];
-  /** Removes what `session` created to go when it ends. */
+  /** Removes what `session` created to go when it ends, and from then on
+   *  what it still adds to go with it. */
   sessionClosed(session: string): Promise<void>;
   /** A command, action or workflow run started or ended. */
   ran(run: RunEvent): void;
@@ -247,8 +248,15 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   let phase: 'waiting' | 'running' | 'closed' = 'waiting';
   let timer: unknown = null;
   let queue: Promise<void> = Promise.resolve();
+  /** What one of these still creates to go with it (a create approved
+   *  after the assistant hung up) goes at once. */
+  const closedSessions = new Set<string>();
   const isDue = (item: TemporaryItem): boolean =>
     item.dueAt !== undefined && item.dueAt <= deps.now();
+  const endsWith =
+    (session: string) =>
+    (item: TemporaryItem): boolean =>
+      item.until === 'session_ends' && item.session === session;
 
   /** One timer, for the nearest deadline. */
   const arm = (): void => {
@@ -424,11 +432,13 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
         items.push({ ...item, seconds });
       else items.push(item);
       persist();
+      if (item.until === 'session_ends' && closedSessions.has(item.session))
+        void sweep(endsWith(item.session));
     },
-    sessionClosed: (session) =>
-      sweep(
-        (item) => item.until === 'session_ends' && item.session === session,
-      ),
+    sessionClosed: (session) => {
+      closedSessions.add(session);
+      return sweep(endsWith(session));
+    },
     ran: (run) => {
       if (phase === 'closed') return;
       const key = runKey(run);
