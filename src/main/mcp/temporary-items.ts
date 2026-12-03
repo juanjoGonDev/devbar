@@ -249,10 +249,6 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
   let queue: Promise<void> = Promise.resolve();
   const isDue = (item: TemporaryItem): boolean =>
     item.dueAt !== undefined && item.dueAt <= deps.now();
-  const isTemporary = (workflow: Workflow): boolean =>
-    items.some(
-      ({ slice }) => slice.kind === 'workflow' && slice.id === workflow.id,
-    );
 
   /** One timer, for the nearest deadline. */
   const arm = (): void => {
@@ -332,15 +328,30 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       item.deferred === true || picks(item);
     const mine = items.filter(picked);
     if (mine.length === 0) return;
+    const ordered = [...mine].sort(
+      (a, b) => ORDER[a.slice.kind] - ORDER[b.slice.kind],
+    );
+    const before = deps.changes.port.snapshot();
+    const done = new Set<TemporaryItem>();
+    for (const item of ordered) {
+      // One started again meanwhile (`after_run`) is no longer due: it stays.
+      if (item.slice.kind !== 'workflow' || !picked(item)) continue;
+      done.add(item);
+      const target = targetOf(item.slice, before);
+      if (target !== null) await remove(item, target);
+    }
+    // Pre-scripts and groups are checked against the workflows really left,
+    // one whose removal just failed included.
     const snapshot = deps.changes.port.snapshot();
-    const leaving = new Set(
-      mine.flatMap(({ slice }) => (slice.kind === 'workflow' ? slice.id : [])),
-    );
-    const staying: Workflow[] = snapshot.workflows.filter(
-      (w) => !leaving.has(w.id),
-    );
+    const isTemporary = (workflow: Workflow): boolean =>
+      items.some(
+        (item) =>
+          !done.has(item) &&
+          item.slice.kind === 'workflow' &&
+          item.slice.id === workflow.id,
+      );
     const users = (groupId: string, scriptId?: string): Workflow[] =>
-      staying.filter((w) =>
+      snapshot.workflows.filter((w) =>
         w.graph.blocks.some((block) =>
           block.scripts.some(
             (ref) =>
@@ -356,14 +367,9 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
         slice.kind === 'group' && !used(slice.groupId) ? slice.groupId : [],
       ),
     );
-    const ordered = [...mine].sort(
-      (a, b) => ORDER[a.slice.kind] - ORDER[b.slice.kind],
-    );
-    const done = new Set<TemporaryItem>();
     for (const item of ordered) {
-      // One started again meanwhile (`after_run`) is no longer due: it stays.
-      if (!picked(item)) continue;
       const { slice } = item;
+      if (slice.kind === 'workflow' || !picked(item)) continue;
       const runBy =
         slice.kind === 'group'
           ? users(slice.groupId)
@@ -378,14 +384,13 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       }
       done.add(item);
       const target = targetOf(slice, snapshot);
-      // Skipped: kept because a staying workflow uses it, or leaving
-      // with its group anyway.
+      // Skipped: kept because a workflow left uses it, or leaving with its
+      // group anyway.
       const skip =
         slice.kind === 'group'
           ? !groupsLeaving.has(slice.groupId)
-          : slice.kind !== 'workflow' &&
-            (groupsLeaving.has(slice.groupId) ||
-              (slice.kind === 'prescript' && used(slice.groupId, slice.id)));
+          : groupsLeaving.has(slice.groupId) ||
+            (slice.kind === 'prescript' && used(slice.groupId, slice.id));
       if (target !== null && !skip) await remove(item, target);
     }
     // Gone meanwhile, with its group or by hand: nothing left to remove.

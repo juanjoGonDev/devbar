@@ -238,13 +238,12 @@ previewBody` when the answer arrives).
 
 ### A workflow saved during a sweep can lose a pre-script step
 
-- **What:** the sweep decides from one snapshot whether a temporary pre-script
-  is still used. If a permanent workflow that uses it is saved while earlier
-  removals are awaited, deleting the pre-script prunes that step silently. The
-  same holds for a temporary `after_run` workflow started again during those
-  awaits: it was counted as leaving, so it stays without its pre-script.
+- **What:** the sweep decides from one snapshot, read after its workflow
+  removals, whether a temporary pre-script is still used. If a permanent
+  workflow that uses it is saved while the sweep's other removals are awaited,
+  deleting the pre-script prunes that step silently.
 - **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `users`).
-- **Why left:** it needs a save or a start to land during a sweep's awaits,
+- **Why left:** it needs a save to land during a sweep's awaits,
   and the step can be added back by editing the workflow.
 - **Suggested fix:** re-read the workflows right before each pre-script
   deletion.
@@ -417,18 +416,6 @@ found these besides the severe ones fixed with it.
   disconnected.
 - **Suggested fix:** cancel the session's pending asks on close, or sweep an
   item added for a session that already ended.
-
-### A pre-script can go while a workflow whose removal failed still uses it
-
-- **What:** a sweep decides whether a pre-script is still used from the
-  workflows that are not being removed in it. If a workflow's removal fails in
-  that sweep, the workflow stays but the pre-script it runs is removed anyway.
-- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `used`).
-- **Why left:** it needs the workflow's removal to fail while the pre-script's
-  succeeds in the same sweep; both go through the same backup and config write,
-  so they fail together, and the removal is backed up and can be undone.
-- **Suggested fix:** after the workflow removals, check the pre-scripts against
-  a fresh snapshot instead of the workflows planned to stay.
 
 ### The history query only searches the newest 500 removals
 

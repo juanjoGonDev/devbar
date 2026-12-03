@@ -490,6 +490,21 @@ describe('src/main/mcp/temporary-items.ts', () => {
       expect(h.clock.timers.map((t) => t.ms)).toEqual([60_000]);
     });
 
+    it('keeps it for good when the workflow that uses it fails to go', async () => {
+      const runtime = usedPreScript();
+      const h = store(runtime);
+      h.temporary.add(temp(PRESCRIPT, 'session_ends'));
+      h.temporary.add(temp(WORKFLOW, 'session_ends'));
+      // The workflow goes first: its removal is the one that fails.
+      h.port.failNext = { ok: false, error: 'workflow busy' };
+
+      await h.temporary.sessionClosed('s1');
+
+      expect(runtime.workflows.map((w) => w.id)).toEqual(['wf-normal']);
+      expect(runtime.groups[0]?.preScripts.map((p) => p.id)).toEqual(['p1']);
+      expect(h.temporary.list()).toEqual([]);
+    });
+
     it('stops tracking it, and keeps it, once a non-temporary workflow uses it too', async () => {
       const runtime = usedPreScript();
       const h = store(runtime);
