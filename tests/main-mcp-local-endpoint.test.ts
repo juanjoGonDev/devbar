@@ -166,6 +166,68 @@ describe('src/main/mcp/local-endpoint.ts', () => {
       },
     );
 
+    it.runIf(posix)(
+      'waits, when it stops, for a session that hung up to remove what ends with it',
+      async () => {
+        const parts = core();
+        const endpoint = localEndpoint(parts, parts.app, '0.12.0');
+        await endpoint.start();
+        const tokenPath = mcpTokenPath(parts.home, process.platform);
+        const socket = await connect(
+          mcpSocketPath(parts.home, process.platform),
+        );
+        socket.write(helloLine(fs.readFileSync(tokenPath, 'utf8')));
+        const client = new Client({ name: 'claude-code', version: '1' });
+        await client.connect(new SocketTransport(socket));
+        await client.listTools();
+        parts.clients.approve(parts.clients.list()[0]?.id ?? '', {
+          config: true,
+        });
+        const creating = client.callTool({
+          name: 'create_command',
+          arguments: {
+            group: 'Back',
+            name: 'Scratch',
+            command: 'echo hi',
+            temporary: true,
+            temporary_until: 'session_ends',
+          },
+        });
+        await vi.waitFor(() => expect(parts.desk.pending()).toHaveLength(1));
+        parts.desk.answer(parts.desk.pending()[0]?.id ?? '', 'apply');
+        await creating;
+        expect(endpoint.temporary.list()).toHaveLength(1);
+        // Its removal holds until released: the session is still closing.
+        const { port } = parts.changes;
+        const invoke = port.invoke.bind(port);
+        let release = (): void => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let removing = false;
+        vi.spyOn(port, 'invoke').mockImplementation(async (channel, data) => {
+          if (channel === 'commands:delete') {
+            removing = true;
+            await held;
+          }
+          return invoke(channel, data);
+        });
+
+        await client.close();
+        await vi.waitFor(() => expect(removing).toBe(true));
+        const events: string[] = [];
+        const stopping = endpoint.stop().then(() => events.push('stopped'));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        events.push('released');
+        release();
+        await stopping;
+
+        expect(events).toEqual(['released', 'stopped']);
+        expect(commands(parts)).toEqual(['normal', 'vite']);
+        expect(endpoint.temporary.list()).toEqual([]);
+      },
+    );
+
     it('removes, at launch and MCP off, only what a previous run left behind', async () => {
       const parts = core(left());
       const endpoint = localEndpoint(parts, fakeRuntime(), '0.12.0');

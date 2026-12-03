@@ -93,9 +93,10 @@ export function localEndpoint(
         setTimer: timers.setTimer,
       });
       sessions.add(session);
+      // Kept until its close settles, its temporary items' removal
+      // included: a stop (a quit) meanwhile waits for it too.
       session.server.server.onclose = () => {
-        sessions.delete(session);
-        void session.close();
+        void session.close().finally(() => sessions.delete(session));
       };
     },
   });
