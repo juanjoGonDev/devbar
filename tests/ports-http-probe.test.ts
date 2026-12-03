@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
+import net from 'node:net';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  checkPort,
+  isCheckNoise,
   isProbeNoise,
   classifyResponse,
   createPortClassifier,
@@ -155,7 +159,9 @@ describe('src/ports/http-probe.ts', () => {
       'NotFoundException: Cannot GET /',
       'GET / 404 1.204 ms - 139',
       '127.0.0.1 - - "GET / HTTP/1.1" 404 9',
-    ])('reads %s as the answer to our GET /', (line) => {
+      'http: TLS handshake error from 127.0.0.1:52144: EOF',
+      'http: TLS handshake error from [::1]:52144: EOF',
+    ])('reads %s as the echo of our probe or check', (line) => {
       expect(isProbeNoise(line)).toBe(true);
     });
 
@@ -163,8 +169,26 @@ describe('src/ports/http-probe.ts', () => {
       'ERROR: connection refused',
       'GET /api/users 500',
       'TypeError: Cannot read properties of undefined',
+      'http: TLS handshake error from 192.168.1.50:52144: tls: bad certificate',
     ])("keeps %s as the service's own", (line) => {
       expect(isProbeNoise(line)).toBe(false);
+    });
+  });
+
+  describe('isCheckNoise', () => {
+    it.each([
+      'http: TLS handshake error from 127.0.0.1:52144: EOF',
+      'http: TLS handshake error from [::1]:52144: EOF',
+    ])('reads %s as the echo of our bare connect', (line) => {
+      expect(isCheckNoise(line)).toBe(true);
+    });
+
+    it.each([
+      'GET / 404 1.204 ms - 139',
+      'NotFoundException: Cannot GET /',
+      'http: TLS handshake error from 192.168.1.50:52144: tls: bad certificate',
+    ])("keeps %s as the service's own", (line) => {
+      expect(isCheckNoise(line)).toBe(false);
     });
   });
 
@@ -191,6 +215,75 @@ describe('src/ports/http-probe.ts', () => {
           String(code),
         ).toBeNull();
       }
+    });
+  });
+
+  describe('checkPort', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    // `localhost` resolves to ::1 and 127.0.0.1: the listener answers on
+    // one only, and once closed both refuse. Windows takes ~2 s per refusal.
+    it.each(['127.0.0.1', 'localhost'])(
+      'tells a listening port from one that refuses connections (%s)',
+      async (host) => {
+        const server = net.createServer();
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        const { port } = server.address() as net.AddressInfo;
+        const url = `http://${host}:${port}/`;
+        expect(await checkPort(url)).toBe('open');
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        expect(await checkPort(url)).toBe('closed');
+      },
+      20_000,
+    );
+
+    it('cannot tell a port whose URL does not parse', async () => {
+      expect(await checkPort('not a url')).toBe('unknown');
+    });
+
+    /** A connect that fails the way `failure` says, without a real socket. */
+    function connectFailing(failure: (socket: EventEmitter) => void): void {
+      vi.spyOn(net, 'connect').mockImplementation(() => {
+        const socket = Object.assign(new EventEmitter(), { destroy: vi.fn() });
+        setTimeout(() => failure(socket), 0);
+        return socket as unknown as net.Socket;
+      });
+    }
+
+    const error = (code: string): Error =>
+      Object.assign(new Error(code), { code });
+
+    it.each([
+      ['a timeout', (s: EventEmitter) => s.emit('timeout')],
+      [
+        'an unknown host',
+        (s: EventEmitter) => s.emit('error', error('ENOTFOUND')),
+      ],
+      [
+        'one address refusing while another times out',
+        (s: EventEmitter) =>
+          s.emit(
+            'error',
+            new AggregateError([error('ECONNREFUSED'), error('ETIMEDOUT')]),
+          ),
+      ],
+    ])('cannot tell a port after %s', async (_, failure) => {
+      connectFailing(failure);
+      expect(await checkPort('http://localhost:4200/')).toBe('unknown');
+    });
+
+    it('reads a refusal from every address as closed', async () => {
+      connectFailing((s) =>
+        s.emit(
+          'error',
+          new AggregateError([error('ECONNREFUSED'), error('ECONNREFUSED')]),
+        ),
+      );
+      expect(await checkPort('http://localhost:4200/')).toBe('closed');
     });
   });
 });

@@ -3,6 +3,20 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.18.2] - 2026-12-03
+
+### Corregido
+
+- **El selector de puertos ya no acumula puertos cerrados.** Si un comando
+  abre puertos temporales y los cierra mientras sigue en marcha, desaparecen
+  de la lista en unos segundos. Si uno vuelve a abrirse, reaparece. Los
+  puertos que DevBar nunca llega a ver entre los procesos del comando, como
+  los de un contenedor, se dejan de comprobar cuando responden dos veces
+  seguidas: esos siguen en la lista hasta que el comando se para.
+- **En Windows, DevBar ve los servidores que escuchan solo en IPv6.** Antes
+  solo detectaba los puertos IPv4, así que un servidor de Node, Vite o Angular
+  que escuchaba en `::1` solo aparecía si imprimía su URL en el log.
+
 ## [0.18.1] - 2026-12-02
 
 ### Corregido

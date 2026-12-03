@@ -5,10 +5,13 @@
  * machine. The verdict is cached per (process, port) until that process
  * restarts, so a long-running service is probed once per port, not per scan.
  *
- * The request itself is injected (`HttpGet`): tests never open a socket.
+ * The request itself is injected (`HttpGet`): its tests never open a socket.
+ * `checkPort` is the lighter question asked later: does the port still
+ * accept connections at all? It is tested against a real loopback listener.
  */
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 
 export type PortKind = 'web' | 'http' | 'other';
 
@@ -90,6 +93,58 @@ const nodeHttpGet: HttpGet = (url, timeoutMs) =>
     }
   });
 
+/**
+ * Per address: Windows takes ~2 s to refuse a loopback connect, and Node's
+ * default 250 ms would read that as a timeout.
+ */
+const OPEN_CHECK_ATTEMPT_MS = 3000;
+/** `localhost` tries ::1, then 127.0.0.1, under one socket timeout. */
+const OPEN_CHECK_TIMEOUT_MS = 2 * OPEN_CHECK_ATTEMPT_MS + 1000;
+
+/** Every address refused: an `AggregateError` when the host had several. */
+function refused(error: unknown): boolean {
+  if (error instanceof AggregateError)
+    return error.errors.length > 0 && error.errors.every(refused);
+  return (error as { code?: unknown } | null)?.code === 'ECONNREFUSED';
+}
+
+/** What a bare connect says about a port: `unknown` when it cannot tell. */
+export type PortState = 'open' | 'closed' | 'unknown';
+
+/**
+ * Whether anything still accepts connections on `url`'s port. It is a bare
+ * TCP connect with no request, which most services do not log (a TLS server
+ * may log the missing handshake). Only a refusal from every address counts
+ * as closed: a timeout, an unknown host or a bad URL cannot tell.
+ */
+export function checkPort(url: string): Promise<PortState> {
+  return new Promise((resolve) => {
+    let socket: net.Socket;
+    try {
+      const target = new URL(url);
+      const fallback = target.protocol === 'https:' ? 443 : 80;
+      socket = net.connect({
+        host: target.hostname.replace(/^\[|\]$/g, ''),
+        port: target.port ? Number(target.port) : fallback,
+        timeout: OPEN_CHECK_TIMEOUT_MS,
+        autoSelectFamilyAttemptTimeout: OPEN_CHECK_ATTEMPT_MS,
+      });
+    } catch {
+      resolve('unknown');
+      return;
+    }
+    const done = (state: PortState): void => {
+      socket.destroy();
+      resolve(state);
+    };
+    socket.once('connect', () => done('open'));
+    socket.once('timeout', () => done('unknown'));
+    socket.once('error', (error) =>
+      done(refused(error) ? 'closed' : 'unknown'),
+    );
+  });
+}
+
 function isRedirect(status: number): boolean {
   return status >= 300 && status < 400;
 }
@@ -109,12 +164,26 @@ function localRedirect(from: string, location: string | null): string | null {
 }
 
 /**
- * What a service prints for the probe's own `GET /`: its 404 for the root,
- * an access-log line for it. Port detection mutes these while it probes, so
+ * What a TLS server prints for the open check's bare connect from loopback:
+ * a handshake that never started. A handshake error from any other peer is
+ * the service's own.
+ */
+export function isCheckNoise(line: string): boolean {
+  return /\bTLS handshake error from (?:127\.0\.0\.1|\[::1\]):/.test(line);
+}
+
+/**
+ * What a service prints for the probe's own `GET /` (its 404 for the root, an
+ * access-log line for it, or a TLS server's refusal of an untrusted
+ * certificate's handshake). Port detection mutes these while it probes, so
  * the probe never turns a group red.
  */
 export function isProbeNoise(line: string): boolean {
-  return /\bGET \/(?=[\s"'?]|$)/.test(line) || /\b404\b/.test(line);
+  return (
+    /\bGET \/(?=[\s"'?]|$)/.test(line) ||
+    /\b404\b/.test(line) ||
+    isCheckNoise(line)
+  );
 }
 
 export function classifyResponse(response: ProbeResponse | null): PortKind {

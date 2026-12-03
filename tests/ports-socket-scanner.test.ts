@@ -90,6 +90,8 @@ describe('src/ports/socket-scanner.ts + src/ports/port-watcher.ts', () => {
         windowsTool('powershell.exe'),
         windowsTool('netstat.exe'),
       ]);
+      // `-p tcp` would list IPv4 only, missing a server on `localhost` (::1).
+      expect(calls[1]?.args).toEqual(['-ano']);
     });
 
     it('runs nothing when there is no root', async () => {

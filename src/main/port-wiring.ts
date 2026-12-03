@@ -7,9 +7,12 @@
 import os from 'node:os';
 import type { LogEntry } from '../domain-types.js';
 import {
+  checkPort,
   createPortClassifier,
+  isCheckNoise,
   isProbeNoise,
   type PortClassifier,
+  type PortState,
 } from '../ports/http-probe.js';
 import { createPortDetection } from '../ports/port-detection.js';
 import type { ProbeNoise } from '../ports/probe-noise.js';
@@ -42,6 +45,7 @@ const PROBE_ECHO_MS = 3000;
 export interface PortWiringOverrides {
   scan?: (roots: number[]) => Promise<Map<number, ListenSocket[]>>;
   classifier?: PortClassifier;
+  checkPort?: (url: string) => Promise<PortState>;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (timer: unknown) => void;
 }
@@ -75,6 +79,7 @@ export function attachPortDetection(
       return base.kind(id, port, url).finally(() => mute(id));
     },
   };
+  const check = overrides.checkPort ?? checkPort;
   const detection = createPortDetection({
     setPorts: registry.setProcessPorts,
     classifier,
@@ -83,6 +88,19 @@ export function attachPortDetection(
       lanAddresses: lanAddresses(os.networkInterfaces()),
     }),
     nudge: watcher.nudge,
+    // A TLS server logs the check's bare connect as a failed handshake once
+    // the socket closes. Only a check that connected reached a server, and
+    // it sent no request: only that line is muted, never a 404.
+    checkPort: (id, url) =>
+      check(url).then((state) => {
+        if (state === 'open')
+          processManager.probeNoise.mute(
+            id,
+            Date.now() + PROBE_ECHO_MS,
+            isCheckNoise,
+          );
+        return state;
+      }),
   });
   processManager.on('change', (state) => detection.onState(state));
   processManager.on('log', ({ id, entry }) => {
