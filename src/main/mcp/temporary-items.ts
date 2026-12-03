@@ -102,7 +102,8 @@ export interface TemporaryItems {
    *  deadlines. Later calls do nothing. */
   launch(): Promise<void>;
   /** DevBar quits: removes what goes with it (no session outlives it
-   *  either). Nothing is removed after it. */
+   *  either). After it no deadline or run end removes anything; only a
+   *  session closing during the quit still removes its own items. */
   quit(): Promise<void>;
 }
 
