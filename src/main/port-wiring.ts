@@ -9,6 +9,7 @@ import type { LogEntry } from '../domain-types.js';
 import {
   checkPort,
   createPortClassifier,
+  isCheckNoise,
   isProbeNoise,
   type PortClassifier,
   type PortState,
@@ -88,11 +89,16 @@ export function attachPortDetection(
     }),
     nudge: watcher.nudge,
     // A TLS server logs the check's bare connect as a failed handshake once
-    // the socket closes. Only a check that connected reached a server: one
-    // that was refused (a hidden port, on every scan) mutes nothing.
+    // the socket closes. Only a check that connected reached a server, and
+    // it sent no request: only that line is muted, never a 404.
     checkPort: (id, url) =>
       check(url).then((state) => {
-        if (state === 'open') mute(id);
+        if (state === 'open')
+          processManager.probeNoise.mute(
+            id,
+            Date.now() + PROBE_ECHO_MS,
+            isCheckNoise,
+          );
         return state;
       }),
   });

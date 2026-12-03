@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetectedPort, LogEntry } from '../src/domain-types.js';
 import {
   createPortClassifier,
+  isCheckNoise,
   isProbeNoise,
   type PortState,
 } from '../src/ports/http-probe.js';
@@ -110,7 +111,7 @@ describe('src/main/port-wiring.ts', () => {
     expect(pm.muted.at(-1)?.until).toBeGreaterThanOrEqual(now + 1000 + 3000);
   });
 
-  it("mutes the service's answer to the open check as well", async () => {
+  it("mutes only a TLS server's answer to the open check", async () => {
     const checkPort = vi.fn(() => Promise.resolve<PortState>('open'));
     const { pm } = setup({ checkPort });
     pm.roots = [{ id: ID, pid: 42 }];
@@ -124,8 +125,9 @@ describe('src/main/port-wiring.ts', () => {
 
     expect(checkPort).toHaveBeenCalledTimes(2);
     expect(pm.muted.length).toBeGreaterThan(0);
+    // A bare connect sends no request: only a TLS server's echo is muted.
     expect(
-      pm.muted.every((m) => m.id === ID && m.matches === isProbeNoise),
+      pm.muted.every((m) => m.id === ID && m.matches === isCheckNoise),
     ).toBe(true);
     expect(pm.muted.at(-1)?.until).toBeGreaterThanOrEqual(now + 5000 + 3000);
   });

@@ -3,6 +3,7 @@ import net from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   checkPort,
+  isCheckNoise,
   isProbeNoise,
   classifyResponse,
   createPortClassifier,
@@ -171,6 +172,23 @@ describe('src/ports/http-probe.ts', () => {
       'http: TLS handshake error from 192.168.1.50:52144: tls: bad certificate',
     ])("keeps %s as the service's own", (line) => {
       expect(isProbeNoise(line)).toBe(false);
+    });
+  });
+
+  describe('isCheckNoise', () => {
+    it.each([
+      'http: TLS handshake error from 127.0.0.1:52144: EOF',
+      'http: TLS handshake error from [::1]:52144: EOF',
+    ])('reads %s as the echo of our bare connect', (line) => {
+      expect(isCheckNoise(line)).toBe(true);
+    });
+
+    it.each([
+      'GET / 404 1.204 ms - 139',
+      'NotFoundException: Cannot GET /',
+      'http: TLS handshake error from 192.168.1.50:52144: tls: bad certificate',
+    ])("keeps %s as the service's own", (line) => {
+      expect(isCheckNoise(line)).toBe(false);
     });
   });
 

@@ -164,16 +164,25 @@ function localRedirect(from: string, location: string | null): string | null {
 }
 
 /**
+ * What a TLS server prints for the open check's bare connect from loopback:
+ * a handshake that never started. A handshake error from any other peer is
+ * the service's own.
+ */
+export function isCheckNoise(line: string): boolean {
+  return /\bTLS handshake error from (?:127\.0\.0\.1|\[::1\]):/.test(line);
+}
+
+/**
  * What a service prints for the probe's own `GET /` (its 404 for the root, an
- * access-log line for it) and what a TLS server prints for the open check's
- * bare connect from loopback. Port detection mutes these while it asks, so neither ever
- * turns a group red.
+ * access-log line for it, or a TLS server's refusal of an untrusted
+ * certificate's handshake). Port detection mutes these while it probes, so
+ * the probe never turns a group red.
  */
 export function isProbeNoise(line: string): boolean {
   return (
     /\bGET \/(?=[\s"'?]|$)/.test(line) ||
     /\b404\b/.test(line) ||
-    /\bTLS handshake error from (?:127\.0\.0\.1|\[::1\]):/.test(line)
+    isCheckNoise(line)
   );
 }
 

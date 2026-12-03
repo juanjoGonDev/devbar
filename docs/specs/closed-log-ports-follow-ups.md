@@ -92,33 +92,16 @@ it is, where it lives, why it was left out, and how to fix it.
 ### A check of a LAN URL can still count as a TLS server's error
 
 - **What:** the command is muted after a check that connected, but
-  `isProbeNoise` matches a TLS handshake error only from `127.0.0.1` or
+  `isCheckNoise` matches a TLS handshake error only from `127.0.0.1` or
   `[::1]`. A check of an announced LAN URL (`https://192.168.1.20:8443/`)
   arrives from the LAN address, so a Go TLS server's `TLS handshake error`
   line for it still counts as an error, once per check that connects.
-- **Where:** `src/ports/http-probe.ts`, `isProbeNoise`.
+- **Where:** `src/ports/http-probe.ts`, `isCheckNoise`.
 - **Why left:** it needs a TLS server announced only by its LAN address
   whose port the scans miss. The narrow match keeps real handshake errors
   from LAN clients counted.
 - **Suggested fix:** check a LAN URL on loopback when its address is one of
   this machine's own, so the line always comes from loopback.
-
-### An open check while scans keep failing mutes the command's real 404s
-
-- **What:** each check that connects mutes the command for 3 s with the
-  whole `isProbeNoise` matcher, `404` and `GET /` included, though a bare
-  connect sends no request. A port some scan saw is checked whenever scans
-  miss it, so while the scans keep failing (a Windows scan that times out
-  returns empty lists) its open checks mute about 3 s of every scan cycle,
-  and a real `… status code 404` error line goes uncounted.
-- **Where:** `src/main/port-wiring.ts` (the `checkPort` wrapper),
-  `src/ports/port-detection.ts` (`checkUnbound`).
-- **Why left:** it needs scans that keep failing while the port stays open;
-  a scan that works stops the checks.
-- **Suggested fix:** mute after an open check only when the URL is
-  `https:`, since only a TLS server logs a bare connect. A matcher for the
-  TLS line alone needs `ProbeNoise` to keep one window per matcher, so it
-  does not replace a running probe's window.
 
 ### A port another process takes over while it is still listed is checked forever
 
