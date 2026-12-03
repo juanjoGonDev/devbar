@@ -100,6 +100,22 @@ describe('renderMarkdown', () => {
     expect(html).toContain('<em>… y 3 más.</em> snake_case_name');
   });
 
+  it('keeps the number an ordered list starts at', () => {
+    const html = renderMarkdown('3. Retry\n4. Check\n\n0) zero\n\n1. one');
+    expect(html.replace(/\n/g, '')).toBe(
+      '<ol start="3"><li>Retry</li><li>Check</li></ol>' +
+        '<ol start="0"><li>zero</li></ol>' +
+        '<ol><li>one</li></ol>',
+    );
+  });
+
+  it('starts a numbered list after a bullet list at its own number', () => {
+    const html = renderMarkdown('- bullet\n2. second\n3. third');
+    expect(html.replace(/\n/g, '')).toBe(
+      '<ul><li>bullet</li></ul><ol start="2"><li>second</li><li>third</li></ol>',
+    );
+  });
+
   it('keeps an empty section when asked to, as GitHub does', () => {
     expect(
       renderMarkdown('### Vacía\n### Llena\ntexto', {

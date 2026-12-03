@@ -106,10 +106,11 @@ export function renderMarkdown(
     if (quote) emit(quoteHtml(quote));
     quote = null;
   };
-  const openList = (tag: 'ul' | 'ol'): void => {
+  // `start` is a parsed number, so the attribute never carries raw text.
+  const openList = (tag: 'ul' | 'ol', start = 1): void => {
     if (list === tag) return;
     closeBlocks();
-    emit(`<${tag}>`);
+    emit(start === 1 ? `<${tag}>` : `<${tag} start="${start}">`);
     list = tag;
   };
   const head = (chunk: string): void => {
@@ -134,7 +135,7 @@ export function renderMarkdown(
     const quoted = /^>\s?(.*)$/.exec(line);
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     const bullet = /^[*-]\s+(.*)$/.exec(line);
-    const numbered = /^\d+[.)]\s+(.*)$/.exec(line);
+    const numbered = /^(\d+)[.)]\s+(.*)$/.exec(line);
     if (open) {
       closeBlocks();
       fence = { mark: open[1] ?? '```', lines: [] };
@@ -146,9 +147,13 @@ export function renderMarkdown(
       closeBlocks();
       const level = Math.min((heading[1] ?? '#').length + 1, 6);
       head(`<h${level}>${inline(heading[2] ?? '')}</h${level}>`);
-    } else if (bullet || numbered) {
-      openList(bullet ? 'ul' : 'ol');
-      html.push(`<li>${inline((bullet ?? numbered)?.[1] ?? '')}</li>`);
+    } else if (bullet) {
+      openList('ul');
+      html.push(`<li>${inline(bullet[1] ?? '')}</li>`);
+    } else if (numbered) {
+      const start = Number.parseInt(numbered[1] ?? '1', 10);
+      openList('ol', Number.isSafeInteger(start) ? start : 1);
+      html.push(`<li>${inline(numbered[2] ?? '')}</li>`);
     } else if (line === '') {
       closeBlocks();
     } else {
