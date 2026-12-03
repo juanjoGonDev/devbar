@@ -91,7 +91,7 @@ export function renderMarkdown(
   const html: string[] = [];
   let list: 'ul' | 'ol' | null = null;
   let quote: string[] | null = null;
-  let fence: { mark: string; lines: string[] } | null = null;
+  let fence: { mark: string; indent: number; lines: string[] } | null = null;
   // A heading is held back until content follows it, so an empty wrapper
   // such as GitHub's "What's Changed" above our categories never renders.
   let pendingHeading: string | null = null;
@@ -128,17 +128,26 @@ export function renderMarkdown(
       ) {
         emit(`<pre><code>${escapeHtml(fence.lines.join('\n'))}</code></pre>`);
         fence = null;
-      } else fence.lines.push(raw);
+      } else {
+        const indent = fence.indent;
+        fence.lines.push(raw.replace(/^ +/, (spaces) => spaces.slice(indent)));
+      }
       continue;
     }
-    const open = /^(`{3,}|~{3,})[\w-]*$/.exec(line);
+    // An opening marker may sit at most three spaces in; its content loses
+    // up to that much indentation (CommonMark).
+    const open = /^( {0,3})(`{3,}|~{3,})[\w-]*$/.exec(line);
     const quoted = /^>\s?(.*)$/.exec(line);
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     const bullet = /^[*-]\s+(.*)$/.exec(line);
     const numbered = /^(\d+)[.)]\s+(.*)$/.exec(line);
     if (open) {
       closeBlocks();
-      fence = { mark: open[1] ?? '```', lines: [] };
+      fence = {
+        mark: open[2] ?? '```',
+        indent: open[1]?.length ?? 0,
+        lines: [],
+      };
     } else if (quoted) {
       if (list) html.push(`</${list}>`);
       list = null;

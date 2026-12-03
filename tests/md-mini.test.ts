@@ -80,6 +80,17 @@ describe('renderMarkdown', () => {
     );
   });
 
+  it('opens a fence indented up to three spaces and strips that indentation from its content', () => {
+    const html = renderMarkdown('  ```text\n  a\n    b\n c\nd\n  ```\nafter');
+    expect(html).toBe('<pre><code>a\n  b\nc\nd</code></pre>\n<p>after</p>');
+  });
+
+  it('does not open a fence on a marker indented four spaces or more', () => {
+    const html = renderMarkdown('    ```\n# heading\ntext');
+    expect(html).not.toContain('<pre>');
+    expect(html).toContain('<h2>heading</h2>');
+  });
+
   it("renders GitHub's alerts and plain quotes", () => {
     const html = renderMarkdown(
       '> [!WARNING]\n> Texto generado\n> por una IA\n\n> una cita',
