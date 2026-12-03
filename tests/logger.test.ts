@@ -568,6 +568,28 @@ describe('src/logger.ts', () => {
       }
     });
 
+    it('keeps logging when the listener throws an error whose message throws', async () => {
+      const file = path.join(tempDir(), 'app.log');
+      init({ filePath: file, version: '1.2.3' });
+      attachMainConsole();
+      onErrorRecorded(() => {
+        const failure = new Error('listener bug');
+        Object.defineProperty(failure, 'message', {
+          get() {
+            throw new Error('message getter failed');
+          },
+        });
+        throw failure;
+      });
+      try {
+        expect(() => console.error('getter-failure')).not.toThrow();
+        const text = await readLogUntil(file, 'getter-failure');
+        expect(text).toContain('[error] [main] getter-failure');
+      } finally {
+        onErrorRecorded(null);
+      }
+    });
+
     it('answers nothing before the logger is initialised', async () => {
       vi.resetModules();
       const fresh = await import('../src/logger.js');
