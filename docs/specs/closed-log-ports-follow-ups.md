@@ -116,3 +116,37 @@ it is, where it lives, why it was left out, and how to fix it.
   from LAN clients counted.
 - **Suggested fix:** check a LAN URL on loopback when its address is one of
   this machine's own, so the line always comes from loopback.
+
+### An open check while scans keep failing mutes the command's real 404s
+
+- **What:** each check that connects mutes the command for 3 s with the
+  whole `isProbeNoise` matcher, `404` and `GET /` included, though a bare
+  connect sends no request. A port some scan saw is checked whenever scans
+  miss it, so while the scans keep failing (a Windows scan that times out
+  returns empty lists) its open checks mute about 3 s of every scan cycle,
+  and a real `… status code 404` error line goes uncounted.
+- **Where:** `src/main/port-wiring.ts` (the `checkPort` wrapper),
+  `src/ports/port-detection.ts` (`checkUnbound`).
+- **Why left:** it needs scans that keep failing while the port stays open;
+  a scan that works stops the checks.
+- **Suggested fix:** mute after an open check only when the URL is
+  `https:`, since only a TLS server logs a bare connect. A matcher for the
+  TLS line alone needs `ProbeNoise` to keep one window per matcher, so it
+  does not replace a running probe's window.
+
+### A port another process takes over while it is still listed is checked forever
+
+- **What:** a port some scan saw is never treated as outside the process
+  tree. If its server exits and another command binds the port before the
+  next scan, every check connects to the new server, so the first command
+  keeps listing the port and checks it about every 5 s for the rest of its
+  run. A TLS server logs each check as an error under the other command,
+  which the mute does not cover since it goes to the first command.
+- **Where:** `src/ports/port-detection.ts`, `checkUnbound`;
+  `src/main/port-wiring.ts`, the mute after an open check.
+- **Why left:** it needs another command to take the port over between two
+  scans while the first keeps running. Unlike "A hidden port another
+  process takes over…", this port is never hidden.
+- **Suggested fix:** count open answers in a row for seen ports too, and
+  after `OUTSIDE_TREE_CHECKS` of them while scans keep missing it, hide the
+  port and stop asking; a scan of the command's own tree shows it again.
