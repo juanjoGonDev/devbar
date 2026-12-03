@@ -10,6 +10,9 @@ Todas las novedades relevantes de DevBar. El formato sigue
 - **El selector de puertos ya no acumula puertos cerrados.** Si un comando
   abre puertos temporales y los cierra mientras sigue en marcha, desaparecen
   de la lista en unos segundos. Si uno vuelve a abrirse, reaparece.
+- **En Windows, DevBar ve los servidores que escuchan en `localhost`.** Antes
+  solo detectaba los puertos IPv4, así que un servidor de Node, Vite o Angular
+  que escuchaba en `::1` solo aparecía si imprimía su URL en el log.
 
 ## [0.18.1] - 2026-12-02
 

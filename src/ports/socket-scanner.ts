@@ -62,9 +62,10 @@ async function listSockets(
   pids: readonly number[],
   deps: SocketScanDeps,
 ): Promise<ListenSocket[]> {
+  // No `-p tcp`: it lists IPv4 only, and `localhost` servers bind ::1.
   if (deps.platform === 'win32')
     return parseNetstat(
-      (await deps.run(windowsTool('netstat.exe'), ['-ano', '-p', 'tcp'])) ?? '',
+      (await deps.run(windowsTool('netstat.exe'), ['-ano'])) ?? '',
     );
   const lsof = await deps.run('lsof', [
     '-nP',

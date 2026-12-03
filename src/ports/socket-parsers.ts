@@ -61,9 +61,10 @@ export function parseSs(stdout: string): ListenSocket[] {
 }
 
 /**
- * `netstat -ano -p tcp`. The state column is translated on non-English
- * Windows («ESCUCHANDO», «ABHÖREN»), so a listening row is recognised by its
- * remote address instead: a listener has none, which netstat prints as port 0.
+ * `netstat -ano`. The state column is translated on non-English Windows
+ * («ESCUCHANDO», «ABHÖREN»), so a listening row is recognised by its remote
+ * address instead: a listener has none, which netstat prints as port 0. IPv6
+ * rows say `TCP` too; UDP rows are skipped.
  */
 export function parseNetstat(stdout: string): ListenSocket[] {
   const sockets: ListenSocket[] = [];
