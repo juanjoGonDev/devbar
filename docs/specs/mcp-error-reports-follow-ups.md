@@ -216,17 +216,20 @@ where it lives, why it was left out, and how to fix it.
 
 ## Temporary items
 
-### A workflow saved while a temporary group stops can lose a step
+### A service started again while its temporary group goes
 
-- **What:** the sweep reads the workflows again right before it removes a
-  temporary group, but `groups:delete` first stops the group's running
-  commands and actions. A permanent workflow that uses one of the group's
-  pre-scripts, saved while they stop, loses that step when the group goes.
-- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`),
+- **What:** before it removes a temporary group, the sweep stops the group's
+  services, reads the workflows again and only then calls `groups:delete`,
+  whose own stops then settle at once. If one of those services is started
+  again meanwhile (by the user or a schedule), or would not stop,
+  `groups:delete` waits for its stop before it writes. A permanent workflow
+  that uses one of the group's pre-scripts, saved during that wait, loses
+  that step when the group goes.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `stopServices`),
   `src/main/ipc/config-ipc.ts` (`groups:delete`).
-- **Why left:** it needs a save to land during the moments a temporary
-  group's services take to stop, and the step can be added back by editing
-  the workflow.
+- **Why left:** it needs a service of a group that is going to be started
+  again and a workflow save in the same moments, and the step can be added
+  back by editing the workflow.
 - **Suggested fix:** let `groups:delete` check the workflows itself after its
   stops, or serialize workflow saves with the sweep's removals.
 

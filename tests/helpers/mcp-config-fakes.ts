@@ -99,6 +99,8 @@ export function fakeConfigPort(runtime: FakeRuntime): FakeConfigPort {
       runtime.workflows = runtime.workflows.filter((w) => w.id !== workflowId);
       return { ok: true };
     },
+    // Nothing runs in the fake: there is nothing to stop.
+    'process:stop': () => ({ ok: true }),
     'customIcons:addRasterized': ({ name }) => ({
       ok: true,
       icon: { id: 'abc123def456', name },

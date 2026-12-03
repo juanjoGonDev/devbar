@@ -1,4 +1,5 @@
-import type { Workflow } from '../../domain-types.js';
+import { makeActionId, makeCommandId } from '../../compound-id.js';
+import type { Group, Workflow } from '../../domain-types.js';
 import type {
   TemporaryLifetime,
   TemporaryMark,
@@ -288,6 +289,17 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     arm();
   };
 
+  /** Stops a group's commands and actions as the windows do. One that will
+   *  not stop is left to groups:delete, which then keeps the group. */
+  const stopServices = async (group: Group): Promise<void> => {
+    await Promise.allSettled(
+      [
+        ...group.commands.map((command) => makeCommandId(group.id, command.id)),
+        ...group.actions.map((action) => makeActionId(group.id, action.id)),
+      ].map((id) => deps.changes.port.invoke('process:stop', id)),
+    );
+  };
+
   const remove = async (item: TemporaryItem, target: string): Promise<void> => {
     const { slice } = item;
     const [channel, payload] = removal(slice);
@@ -375,6 +387,15 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
           ),
         ),
       );
+    const runners = (
+      from: ConfigSnapshot,
+      slice: TemporarySlice,
+    ): Workflow[] =>
+      slice.kind === 'group'
+        ? users(from, slice.groupId)
+        : slice.kind === 'prescript'
+          ? users(from, slice.groupId, slice.id)
+          : [];
     const groupsLeaving = new Set(
       mine.flatMap(({ slice }) =>
         slice.kind === 'group' && users(snapshot, slice.groupId).length === 0
@@ -389,18 +410,26 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
       // stays listed if a workflow saved meanwhile keeps the group.
       if (slice.kind !== 'group' && groupsLeaving.has(slice.groupId)) continue;
       // Read right before its removal, as an earlier one's awaits may have
-      // let a workflow that runs it be saved. No await comes between this
-      // check and the handler's write: invoke calls the handler at once,
-      // preScripts:delete writes synchronously, and groups:delete awaits only
-      // its stops, which resolve at once unless something in the group runs.
-      // A save arrives as its own event (IPC, MCP), so it cannot land between.
-      const now = deps.changes.port.snapshot();
-      const runBy =
-        slice.kind === 'group'
-          ? users(now, slice.groupId)
-          : slice.kind === 'prescript'
-            ? users(now, slice.groupId, slice.id)
-            : [];
+      // let a workflow that runs it be saved.
+      let now = deps.changes.port.snapshot();
+      let runBy = runners(now, slice);
+      const leaving =
+        slice.kind === 'group' && runBy.length === 0
+          ? now.groups.find((group) => group.id === slice.groupId)
+          : undefined;
+      if (leaving) {
+        // Its services stop first and the workflows are read again: then
+        // groups:delete finds nothing running and writes without waiting.
+        await stopServices(leaving);
+        now = deps.changes.port.snapshot();
+        runBy = runners(now, slice);
+      }
+      // No await comes between this check and the handler's write: invoke
+      // calls the handler at once, preScripts:delete writes synchronously,
+      // and groups:delete only awaits stops of services no longer running,
+      // which resolve as microtasks. A save arrives as its own event (IPC,
+      // MCP), so it cannot land between, unless a service started again or
+      // would not stop meanwhile (docs/specs/mcp-error-reports-follow-ups.md).
       // Only temporary workflows run it: it goes with the last of them.
       if (runBy.length > 0 && runBy.every(isTemporary)) {
         item.deferred = true;

@@ -4,7 +4,12 @@ import type { TemporaryLifetime } from '../src/ipc-contract/mcp-api.js';
 import type { TemporarySlice } from '../src/main/mcp/temporary-items.js';
 import { ENTITY_CONFIG_TOOLS } from '../src/main/mcp/tools/config-entity-tools.js';
 import { WORKFLOW_CONFIG_TOOLS } from '../src/main/mcp/tools/config-workflow-tools.js';
-import { makeAction, makeGroup, makePreScript } from './helpers/main-fakes.js';
+import {
+  makeAction,
+  makeCommand,
+  makeGroup,
+  makePreScript,
+} from './helpers/main-fakes.js';
 import {
   fakeRuntime,
   mcpHarness,
@@ -308,7 +313,11 @@ describe('src/main/mcp/temporary-items.ts', () => {
     await temporary.sessionClosed('s1');
 
     expect(runtime.groups).toEqual([]);
-    expect(port.invocations.map((i) => i.channel)).toEqual(['groups:delete']);
+    // Its services stop first: groups:delete then finds nothing running.
+    expect(port.invocations.map((i) => i.channel)).toEqual([
+      'process:stop',
+      'groups:delete',
+    ]);
   });
 
   it("leaves another session's items alone", async () => {
@@ -478,6 +487,35 @@ describe('src/main/mcp/temporary-items.ts', () => {
         'actions:delete',
         'actions:delete',
       ]);
+    });
+
+    it('keeps the group a workflow saved while its services stop runs', async () => {
+      const runtime = fakeRuntime([
+        makeGroup({
+          id: 'tmp',
+          name: 'Tmp',
+          commands: [makeCommand({ id: 'dev' })],
+          actions: [makeAction({ id: 'a2' })],
+          preScripts: [makePreScript({ id: 'p1' })],
+        }),
+      ]);
+      const h = store(runtime, [{ slice: { kind: 'group', groupId: 'tmp' } }]);
+      const invoke = h.port.invoke.bind(h.port);
+      // The save lands while the group's services stop, whoever stops them.
+      h.port.invoke = (channel, payload) => {
+        if (channel === 'process:stop' || channel === 'groups:delete')
+          runtime.workflows = [workflowRunning('tmp', 'p1')];
+        return invoke(channel, payload);
+      };
+
+      await h.temporary.launch();
+
+      expect(runtime.groups.map((g) => g.id)).toEqual(['tmp']);
+      expect(h.port.invocations).toEqual([
+        { channel: 'process:stop', payload: 'cmd:tmp:dev' },
+        { channel: 'process:stop', payload: 'act:tmp:a2' },
+      ]);
+      expect(h.temporary.list()).toEqual([]);
     });
   });
 
