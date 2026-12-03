@@ -723,6 +723,31 @@ describe('renderer/report-modal.ts', () => {
     ).toContain('Puede que el issue se haya creado');
   });
 
+  it('keeps only the report gh could not tell about locked', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    await publishWithGh(win, opened.dlg);
+    await win.settle('reportIssue', { ok: true, ghUncertain: true });
+    opened.dlg.close();
+    // An unrelated report, from a notice: gh may publish it.
+    await win.push('onConfigGoto', 'report:s1');
+    await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'OTHER' });
+    expect(github?.disabled).toBe(false);
+    expect(statusOf(opened.dlg)).toBe('');
+    // The plain report again, its preview changed: still locked, and why.
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'REPORT, more' });
+    expect(github?.disabled).toBe(true);
+    expect(statusOf(opened.dlg)).toContain('Puede que el issue se haya creado');
+  });
+
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {
     const opened = await openReport();
     win = opened.win;

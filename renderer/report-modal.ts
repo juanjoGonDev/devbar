@@ -46,9 +46,10 @@ let createdOutcome: Outcome | null = null;
 let previewBody: string | null = null;
 let previewTitle = '';
 let createdFrom: string | null = null;
-/** gh could not tell whether it created the issue: no other may start this
- *  session — a changed preview (gh's own warning in app.log) is no proof. */
-let createdMaybe = false;
+/** The reports (by subject, a plain one undefined) gh could not tell it
+ *  created the issue of: they stay locked this session — a changed preview
+ *  (gh's own warning in app.log) is no proof. Another report may publish. */
+const createdMaybe = new Set<string | undefined>();
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
@@ -249,7 +250,7 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
     paint(dlg);
     if (
       issueCreated &&
-      !createdMaybe &&
+      !createdMaybe.has(subject) &&
       !publishing &&
       previewBody !== createdFrom
     ) {
@@ -310,6 +311,13 @@ interface ReportResult {
   url?: string;
 }
 
+/** gh could not tell whether it created the issue. */
+const MAYBE: Outcome = {
+  ok: false,
+  message:
+    'Puede que el issue se haya creado; revisa los issues de DevBar en GitHub antes de enviarlo otra vez',
+};
+
 /**
  * GitHub-path feedback. The text is ALWAYS on the clipboard, so every
  * outcome says so: the pre-filled form can still arrive short (the URL
@@ -318,12 +326,7 @@ interface ReportResult {
  * has no way back from any of that.
  */
 function githubOutcomeMessage(res: ReportResult): Outcome {
-  if (res.ghUncertain)
-    return {
-      ok: false,
-      message:
-        'Puede que el issue se haya creado; revisa los issues de DevBar en GitHub antes de enviarlo otra vez',
-    };
+  if (res.ghUncertain) return MAYBE;
   const copiedText = 'el texto está en el portapapeles';
   if (res.createdWithGh)
     return {
@@ -369,6 +372,7 @@ async function runAction(
     '.modal-actions button:not([data-back])',
   );
   buttons.forEach((b) => (b.disabled = true));
+  const about = subject; // the report this click sends
   try {
     const res = await action();
     // Created, or maybe created: either way gh does not send it again —
@@ -377,7 +381,7 @@ async function runAction(
     const outcome = success(res);
     if (res.createdWithGh || res.ghUncertain) {
       issueCreated = true;
-      createdMaybe ||= res.ghUncertain === true;
+      if (res.ghUncertain) createdMaybe.add(about);
       createdOutcome = outcome;
       createdFrom = previewBody;
     }
@@ -413,6 +417,8 @@ export function openReportModal(about?: string): void {
   if (dialog?.isConnected && dialog.open && edited(dialog))
     if (about === subject || !confirm(DISCARD)) return;
   subject = about;
+  // gh may have published this one already: locked, and says so again.
+  if (createdMaybe.has(subject)) [issueCreated, createdOutcome] = [true, MAYBE];
   /** This open's report, for every request it makes. */
   const aboutIt = subject === undefined ? {} : { subject };
   // A fresh jsdom document (tests, or a re-created window) invalidates the
