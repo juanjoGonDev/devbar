@@ -150,8 +150,9 @@ function recordProblem(level: string, origin: string, values: unknown[]): void {
     errorListener(entry);
   } catch (error: unknown) {
     // Traced, never rethrown: a warning, which the listener never hears.
+    // safeFormat, not String(): what it threw may have no string form.
     write('warn', 'main', [
-      `[logger] error listener failed: ${error instanceof Error ? error.message : String(error)}`,
+      `[logger] error listener failed: ${error instanceof Error ? error.message : safeFormat(error)}`,
     ]);
   } finally {
     inErrorListener = false;

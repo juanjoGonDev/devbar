@@ -546,6 +546,28 @@ describe('src/logger.ts', () => {
       }
     });
 
+    it('keeps logging when the listener throws a value with no string form', async () => {
+      const file = path.join(tempDir(), 'app.log');
+      init({ filePath: file, version: '1.2.3' });
+      attachMainConsole();
+      onErrorRecorded(() => {
+        // String() of a prototype-less object throws a TypeError of its own.
+        const odd: unknown = Object.create(null);
+        throw odd;
+      });
+      try {
+        expect(() => console.error('odd-failure')).not.toThrow();
+        const text = await readLogUntil(file, 'odd-failure');
+        expect(text).toContain('[error] [main] odd-failure');
+        expect(recentProblems().at(-1)).toMatchObject({
+          level: 'warn',
+          message: '[logger] error listener failed: {}',
+        });
+      } finally {
+        onErrorRecorded(null);
+      }
+    });
+
     it('answers nothing before the logger is initialised', async () => {
       vi.resetModules();
       const fresh = await import('../src/logger.js');
