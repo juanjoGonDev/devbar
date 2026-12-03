@@ -177,11 +177,13 @@ describe('src/main/mcp/temporary-items.ts', () => {
       undoToken: expect.any(String) as unknown,
     });
     const removal = h.audit.list({ limit: 1, temporary: true })[0];
-    // The backup outlives the undo token: it holds the definition.
+    // The backup outlives the undo token: it holds the definition. The
+    // group outlives the backup, for who may still see it.
     expect(removal?.temporary).toEqual({
       kind: 'command',
       until: 'session_ends',
       backup: removal?.undoToken,
+      groupId: 'back',
     });
     expect(JSON.parse(h.temporaryFile.content ?? '')).toEqual([]);
   });

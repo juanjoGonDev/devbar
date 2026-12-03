@@ -367,16 +367,6 @@ found these besides the severe ones fixed with it.
 - **Why left:** the assistant can check `list_groups` before creating it.
 - **Suggested fix:** mark or skip entries whose removal was undone.
 
-### The history skips the group check once the backup is gone
-
-- **What:** the check that hides items in groups the client can no longer see
-  reads the backup. Backups go after 30 days while the audit can keep up to
-  365, so older entries are listed whatever the group access.
-- **Where:** `src/main/mcp/tools/temporary-tools.ts` (`stillVisible` is only
-  called with a backup).
-- **Why left:** what is listed then is a name and a date, with no definition.
-- **Suggested fix:** keep the group id in the audit entry and check it there.
-
 ### The history redacts with the backup's secrets only
 
 - **What:** a definition is redacted with the secrets known when it went, not

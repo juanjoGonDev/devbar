@@ -148,6 +148,53 @@ describe('src/main/mcp/tools/temporary-tools.ts', () => {
     expect(await history(h)).toEqual([]);
   });
 
+  it('still checks the group once the backup is gone', async () => {
+    const h = await harness();
+    await removedAtLaunch(h, [{ slice: deploy }]);
+    h.port.backups.clear();
+
+    h.clients.update(clientId(h), { groups: ['front'] });
+    expect(await history(h)).toEqual([]);
+
+    h.clients.update(clientId(h), { groups: ['back'] });
+    expect(await history(h)).toEqual([
+      expect.objectContaining({ target: 'Back › Deploy', definition: null }),
+    ]);
+  });
+
+  it('shows a workflow, or an entry without its group, with no backup only to a client that sees every group', async () => {
+    const h = await harness();
+    h.runtime.workflows = [
+      {
+        id: 'w1',
+        name: 'Nightly',
+        enabled: true,
+        hidden: false,
+        trigger: { kind: 'manual', confirm: false },
+        graph: { blocks: [], edges: [] },
+      },
+    ];
+    await removedAtLaunch(h, [{ slice: { kind: 'workflow', id: 'w1' } }]);
+    // Written before the audit kept the group.
+    h.audit.record({
+      clientId: clientId(h),
+      clientName: 'Claude Code',
+      tool: 'delete_command',
+      target: 'Back › Old',
+      result: 'ok',
+      summary: 'temporal',
+      temporary: { kind: 'command', until: 'devbar_closes', backup: 'gone' },
+    });
+    h.port.backups.clear();
+
+    const targets = async () =>
+      (await history(h)).map((item) => item.target).sort();
+    expect(await targets()).toEqual(['Back › Old', 'Nightly']);
+
+    h.clients.update(clientId(h), { groups: ['back', 'front'] });
+    expect(await targets()).toEqual([]);
+  });
+
   it('describes a removed workflow and a removed group whole', async () => {
     const h = await harness();
     h.runtime.workflows = [

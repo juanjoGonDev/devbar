@@ -28,6 +28,14 @@ function stillVisible(ctx: ToolContext, { slice, snapshot }: BackupRecord) {
   return !workflow || workflowAllowed(ctx, workflow);
 }
 
+/** Whether this client may see it once its backup is gone: by the group
+ *  the entry keeps. A workflow, or an entry older than that, only when it
+ *  sees every group. */
+function visibleWithoutBackup(ctx: ToolContext, groupId: string | undefined) {
+  if (ctx.client.groups === 'all') return true;
+  return groupId !== undefined && ctx.groupAllowed(groupId);
+}
+
 /** What it was, as list_groups or list_workflows showed it; null when the
  *  backup does not have it. */
 function definitionOf(
@@ -102,7 +110,12 @@ export const TEMPORARY_TOOLS: readonly ToolDef[] = [
         const removal = entry.temporary;
         if (!removal) continue;
         const backup = ctx.changes.port.readBackup(removal.backup);
-        if (backup && !stillVisible(ctx, backup)) continue;
+        if (
+          backup
+            ? !stillVisible(ctx, backup)
+            : !visibleWithoutBackup(ctx, removal.groupId)
+        )
+          continue;
         found.push({
           removedAt: new Date(entry.at).toISOString(),
           kind: removal.kind,

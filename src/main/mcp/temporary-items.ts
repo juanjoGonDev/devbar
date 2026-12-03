@@ -320,6 +320,9 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
                 kind: slice.kind,
                 until: item.until,
                 backup: undoToken,
+                ...(slice.kind === 'workflow'
+                  ? {}
+                  : { groupId: slice.groupId }),
               },
             }),
       });

@@ -113,6 +113,9 @@ export interface McpAuditEntry {
     /** The backup taken just before, which holds its definition. Unlike
      *  `undoToken`, it stays once the removal is undone. */
     backup: string;
+    /** The group it lived in, or was, to check who may see it once the
+     *  backup is gone; none for a workflow, nor in older entries. */
+    groupId?: string;
   };
 }
 
