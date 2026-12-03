@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openConfigWindow } from './helpers/config-window.js';
 import type { RendererWindow } from './helpers/renderer-dom.js';
@@ -48,6 +48,7 @@ describe('renderer/report-modal.ts', () => {
   let win: RendererWindow | null = null;
 
   afterEach(() => {
+    vi.restoreAllMocks();
     win?.close();
     win = null;
   });
@@ -173,6 +174,60 @@ describe('renderer/report-modal.ts', () => {
         ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       expect(win.argsFor('reportPreview').at(-1)).toEqual([undefined]);
       expect(origin(opened.dlg)?.hidden).toBe(true);
+    });
+  });
+
+  describe('another report opened over this one', () => {
+    /** A plain report whose text the user edited. */
+    async function editedReport() {
+      const opened = await openReport();
+      win = opened.win;
+      await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+      const text = body(opened.dlg);
+      if (text) text.value = 'R, editado';
+      return { win: opened.win, text };
+    }
+
+    it('asks before it replaces edited text, and keeps the text on a no', async () => {
+      const { win: opened, text } = await editedReport();
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+      await opened.push('onConfigGoto', 'report:s2');
+      expect(ask).toHaveBeenCalledWith(
+        'Tienes cambios sin guardar en este reporte. ¿Abrir el otro y descartarlos?',
+      );
+      expect(opened.argsFor('reportPreview')).toEqual([[undefined]]);
+      expect(text?.value).toBe('R, editado');
+
+      ask.mockReturnValue(true);
+      await opened.push('onConfigGoto', 'report:s2');
+      expect(opened.argsFor('reportPreview').at(-1)).toEqual(['s2']);
+      expect(text?.value).toBe('');
+    });
+
+    it('keeps the edited text, without asking, when the same report is opened again', async () => {
+      const { win: opened, text } = await editedReport();
+      const ask = vi.spyOn(window, 'confirm');
+
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(opened.callCount('reportPreview')).toBe(1);
+      expect(text?.value).toBe('R, editado');
+    });
+
+    it('opens it directly when nothing was edited', async () => {
+      const opened = await openReport();
+      win = opened.win;
+      await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+      const ask = vi.spyOn(window, 'confirm');
+
+      await win.push('onConfigGoto', 'report:s2');
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(win.argsFor('reportPreview').at(-1)).toEqual(['s2']);
     });
   });
 

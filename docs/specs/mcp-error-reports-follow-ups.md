@@ -22,17 +22,6 @@ previewBody` when the answer arrives).
 - **Suggested fix:** capture the preview (and subject) when «Publicar» is
   clicked, and lock or paint only a dialog that still shows that report.
 
-### A notice clicked during the review replaces the draft
-
-- **What:** while the user edits the gh review of one report, clicking another
-  notice (or «Reportar…» in the tray) reloads the dialog with the new report.
-  The user's edits are lost.
-- **Where:** `renderer/config/sidebar-nav.ts` (`report:` goto),
-  `renderer/report-modal.ts` (`openReportModal`).
-- **Why left:** it needs a click on a second notice in the middle of a review.
-- **Suggested fix:** while the review is open with edits, keep the draft and
-  say that another report is waiting, or ask before replacing it.
-
 ### Environmental errors are offered as DevBar bugs
 
 - **What:** any `console.error` can raise a notice. That includes an offline
@@ -394,17 +383,6 @@ found these besides the severe ones fixed with it.
 - **Why left:** it needs a quit within the launch sweep, and the process exits
   right after anyway.
 - **Suggested fix:** check the phase after the sweep, before starting.
-
-### Opening another report clears an edited draft
-
-- **What:** while the report dialog holds edited text, opening another report
-  from the tray strip or a notice resets both fields without asking.
-- **Where:** `renderer/report-modal.ts` (`loadPreview`, reached from
-  `openReportModal`).
-- **Why left:** it needs a second report opened while the first one is being
-  edited; only the user's edits are lost, the report itself is still pending.
-- **Suggested fix:** when `edited(dlg)`, ask before replacing the report, and
-  open the new one directly when nothing was edited.
 
 ### A report click right after a dismissal is ignored
 

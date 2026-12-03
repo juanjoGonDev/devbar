@@ -32,6 +32,8 @@ const GITHUB_LABEL = 'Abrir en GitHub';
 const GH_LABEL = 'Publicar en GitHub';
 const GH_CHECKING = 'Comprobando gh…';
 const SENDING = 'Enviando el informe a GitHub…';
+const DISCARD =
+  'Tienes cambios sin guardar en este reporte. ¿Abrir el otro y descartarlos?';
 
 /** Whether the open dialog announced gh: only then does the click use it. */
 let viaGh = false;
@@ -406,6 +408,9 @@ function refuse(dlg: HTMLDialogElement): string | null {
 
 /** `about`: the id of the report a notice opened; none for a plain one. */
 export function openReportModal(about?: string): void {
+  // Edited text stays for the same report, and for another one on a no.
+  if (dialog?.isConnected && dialog.open && edited(dialog))
+    if (about === subject || !confirm(DISCARD)) return;
   subject = about;
   /** This open's report, for every request it makes. */
   const aboutIt = subject === undefined ? {} : { subject };
