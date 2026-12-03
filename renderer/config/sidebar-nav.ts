@@ -149,6 +149,11 @@ export function createSidebarNav(els: SidebarNavElements): SidebarNav {
       }
       if (target === 'about' || target === 'about-changelog')
         showSection('about');
+      // A «ha detectado un error/problema» notice: the report it offers.
+      if (target.startsWith('report:')) {
+        showSection('about');
+        openReportModal(target.slice('report:'.length));
+      }
       if (target === 'about-changelog') {
         const el = document.getElementById('app-version');
         openChangelog(el ? el.textContent.replace(/^v/, '') : '');

@@ -18,6 +18,8 @@ import type {
 import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
+import type { TemporaryRequest, TemporarySlice } from '../temporary-items.js';
+import type { AssistantDraft } from '../../problem-reports.js';
 
 /**
  * What every MCP tool of DevBar is made of: its scope (the permission that
@@ -86,8 +88,17 @@ export interface ToolContext {
   changes: ConfigChanges;
   /** This client's latest change that can still be undone. */
   lastUndo(): McpAuditEntry | null;
+  /** This client's temporary items DevBar removed whose target holds
+   *  `search` (ignoring case), newest first, as far back as the audit log
+   *  goes. */
+  removedTemporaries(search: string): McpAuditEntry[];
   /** Its undo was used: the audit entry stops offering it. */
   retireUndo(entryId: string): void;
+  /** Created as temporary: DevBar removes it when `lifetime` says. */
+  markTemporary(slice: TemporarySlice, lifetime: TemporaryRequest): void;
+  /** Shows the user this client's bug report to review; false when it
+   *  sent one too recently. */
+  proposeReport(draft: Omit<AssistantDraft, 'client'>): boolean;
 }
 
 export interface ToolDef<S extends Shape = Shape> {

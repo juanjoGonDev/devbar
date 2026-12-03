@@ -236,6 +236,9 @@ function buildCommandSubRow(
 ): HTMLElement {
   const subRow = document.createElement('div');
   subRow.className = 'cmd-sub-row';
+  // Which command it is: renderer/temporary-marks.ts finds it by these.
+  subRow.dataset.kind = 'command';
+  subRow.dataset.id = cmd.id;
 
   const dot = document.createElement('span');
   dot.className = `dot ${cs.color || 'stopped'}`;
@@ -355,6 +358,8 @@ function buildActionChip(
   wrap.className = 'action-chip-wrap';
 
   const chip = document.createElement('button');
+  chip.dataset.kind = 'action';
+  chip.dataset.id = act.id;
   const isRunning = actionState.status === 'running';
   const isDone = actionState.status === 'done';
 

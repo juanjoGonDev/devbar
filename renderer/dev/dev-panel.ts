@@ -3,9 +3,21 @@ import type { TrayColor } from '../../src/ipc-contract.js';
 
 /**
  * The dev-only simulation panel: one button per event that is awkward to
- * reproduce by hand. Builds its own DOM so `config.html` carries no dev markup
- * and this whole file can be dropped from packaged builds.
+ * reproduce by hand, its cards grouped into tabs. Builds its own DOM so
+ * `config.html` carries no dev markup and this whole file can be dropped from
+ * packaged builds.
  */
+
+type TabId = 'updates' | 'notices' | 'reports' | 'fixtures';
+
+const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
+  { id: 'updates', label: 'Actualizaciones' },
+  { id: 'notices', label: 'Avisos' },
+  { id: 'reports', label: 'IA' },
+  { id: 'fixtures', label: 'Datos de prueba' },
+];
+/** The tab a reopened panel lands on: the one used last. */
+const TAB_KEY = 'dev-panel-tab';
 
 interface Action {
   label: string;
@@ -15,6 +27,7 @@ interface Action {
 }
 
 interface Group {
+  tab: TabId;
   title: string;
   note: string;
   actions: Action[];
@@ -39,6 +52,7 @@ function versionInput(): HTMLInputElement {
 function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
   return [
     {
+      tab: 'updates',
       title: 'Actualización disponible',
       note: 'Pone el punto rojo en los chips de versión y en el icono de la barra, y habilita el botón de actualizar en «Acerca de». La comprobación automática no lo pisa mientras esté simulada.',
       actions: [
@@ -53,6 +67,7 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
       ],
     },
     {
+      tab: 'updates',
       title: 'Actualización real (end to end)',
       note: 'Construye una copia de ESTE bundle con la versión un minor por encima, la vuelve a firmar y la pasa por el mismo staging que una release: verificación del sello, desempaquetado y el modal que pide permiso. Después, «Reiniciar e instalar» en el modal ejecuta el intercambio real y la app vuelve con la versión nueva; si lo dejas para luego, el botón de «Acerca de» vuelve a abrir el modal, y el intercambio solo empieza al aceptarlo. Solo funciona en una app instalada; deja el bundle instalado en la versión simulada, así que reinstala con install-local:dev cuando termines.',
       actions: [
@@ -64,6 +79,7 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
       ],
     },
     {
+      tab: 'updates',
       title: 'Permiso para instalar',
       note: 'El modal que salta por encima de todo cuando una actualización termina de descargarse, como el permiso de los scripts: espera, sin cuenta atrás, hasta que respondes. Aquí es solo para verlo: no hay nada descargado, así que ninguno de los dos botones hace nada más que cerrarlo. Para el recorrido completo, «Simular actualización real».',
       actions: [
@@ -74,6 +90,7 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
       ],
     },
     {
+      tab: 'notices',
       title: 'Notificaciones',
       note: 'Los avisos siguen la ruta real: nativa de macOS cuando el sistema la acepta, banner propio si no. En un bundle empaquetado y firmado verás la nativa; en desarrollo, el banner. «Reserva» fuerza el banner propio para poder probarlo también donde la nativa funciona. El de éxito pasa por el ajuste «avisar de acciones completadas», así que sirve para comprobar si está activo.',
       actions: [
@@ -94,6 +111,7 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
       ],
     },
     {
+      tab: 'notices',
       title: 'Icono de la barra',
       note: 'Fuerza el color del icono y el contador de errores/avisos de la bandeja sin tener que arrancar procesos ni provocar errores reales. El contador se dibuja sobre el icono en Windows y Linux (como texto al lado, en macOS). «Soltar» devuelve el control al estado real de los procesos.',
       actions: [
@@ -128,6 +146,7 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
       ],
     },
     {
+      tab: 'notices',
       title: 'Diálogos y avisos',
       note: 'El modal de confirmación de pre-scripts, y los toasts internos (que salen en el desplegable de la barra de menús, no aquí).',
       actions: [
@@ -143,7 +162,109 @@ function buildGroups(version: HTMLInputElement, api = window.api): Group[] {
         },
       ],
     },
+    {
+      tab: 'reports',
+      title: 'Reportes de fallos',
+      note: 'Por la ruta real y sin esperar a los límites (un aviso por error y sesión, uno cada 30 minutos, uno por IA cada 5 minutos): el error se registra de verdad y sale «DevBar ha detectado un error»; el de la IA propone un borrador de ejemplo, con una mención y un enlace que el reporte debe mostrar solo como código. Los dos quedan en la franja del menú de la bandeja hasta que los envías o descartas, y «Reportar…»/«Revisar…» abre el reporte para revisarlo. Publicarlo crea un issue de verdad.',
+      actions: [
+        {
+          label: 'Simular error detectado',
+          run: () => api.dev.errorReport(),
+        },
+        {
+          label: 'Simular reporte de una IA',
+          run: () => api.dev.aiReport(),
+        },
+        { label: 'Vaciar la franja', run: () => api.dev.clearReports() },
+      ],
+    },
+    {
+      tab: 'reports',
+      title: 'Elementos temporales',
+      note: 'Lo que una IA crea con temporary: true se borra cuando ella elige (al cerrar DevBar, al terminar su sesión MCP, tras ejecutarse o en un plazo), y DevBar lo marca con un borde punteado en la bandeja y en Ajustes, con un aviso al pasar el ratón que dice cuándo se borrará. Esto solo pinta esas marcas, cada una con un momento distinto: el primer grupo entero (al cerrar DevBar) y, del segundo, su primer comando (10 min después de ejecutarse), acción (después de ejecutarse) y pre-script (al terminar su sesión), y el primer workflow (en dos días). No crea ni borra nada; «Quitar marcas» deja las reales.',
+      actions: [
+        {
+          label: 'Marcar como temporales',
+          run: () => api.dev.temporaryPreview(true),
+        },
+        {
+          label: 'Quitar marcas',
+          run: () => api.dev.temporaryPreview(false),
+        },
+      ],
+    },
   ];
+}
+
+function nextIndex(key: string, at: number, count: number): number | null {
+  if (key === 'Home') return 0;
+  if (key === 'End') return count - 1;
+  if (key === 'ArrowRight') return (at + 1) % count;
+  if (key === 'ArrowLeft') return at <= 0 ? count - 1 : at - 1;
+  return null;
+}
+
+function storedTab(): TabId {
+  try {
+    const id = localStorage.getItem(TAB_KEY);
+    return TABS.find((tab) => tab.id === id)?.id ?? 'updates';
+  } catch {
+    return 'updates';
+  }
+}
+
+/**
+ * The tab strip and its panels, built like the group editor's: one tab stop
+ * (roving tabindex), ←/→ wrap around, Home/End jump to the ends.
+ */
+function buildTabs(cards: ReadonlyMap<TabId, HTMLElement[]>): HTMLElement[] {
+  const list = document.createElement('div');
+  list.className = 'detail-tabs dev-tabs';
+  list.setAttribute('role', 'tablist');
+  list.setAttribute('aria-label', 'Simulaciones');
+  const tabs = TABS.map(({ id, label }) => {
+    const tab = document.createElement('button');
+    tab.type = 'button';
+    tab.className = 'detail-tab';
+    tab.id = `dev-tab-${id}`;
+    tab.textContent = label;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', `dev-panel-${id}`);
+    const panel = document.createElement('div');
+    panel.className = 'detail-panel';
+    panel.id = `dev-panel-${id}`;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+    panel.append(...(cards.get(id) ?? []));
+    list.append(tab);
+    return { id, tab, panel };
+  });
+  const select = (id: TabId): void => {
+    for (const entry of tabs) {
+      const on = entry.id === id;
+      entry.tab.setAttribute('aria-selected', String(on));
+      entry.tab.tabIndex = on ? 0 : -1;
+      entry.panel.hidden = !on;
+    }
+    try {
+      localStorage.setItem(TAB_KEY, id);
+    } catch {
+      /* the tab is only a convenience */
+    }
+  };
+  tabs.forEach(({ id, tab }, at) => {
+    tab.addEventListener('click', () => select(id));
+    tab.addEventListener('keydown', (event) => {
+      const next = nextIndex(event.key, at, tabs.length);
+      const target = next === null ? undefined : tabs[next];
+      if (!target) return;
+      event.preventDefault();
+      select(target.id);
+      target.tab.focus();
+    });
+  });
+  select(storedTab());
+  return [list, ...tabs.map(({ panel }) => panel)];
 }
 
 function buildSection(version: HTMLInputElement): HTMLElement {
@@ -162,6 +283,7 @@ function buildSection(version: HTMLInputElement): HTMLElement {
     'Solo en desarrollo. Dispara eventos difíciles de reproducir a mano para poder verlos sin esperar a que ocurran.';
   section.appendChild(intro);
 
+  const cards = new Map<TabId, HTMLElement[]>(TABS.map(({ id }) => [id, []]));
   for (const group of buildGroups(version)) {
     const card = document.createElement('section');
     card.className = 'settings-card';
@@ -199,9 +321,10 @@ function buildSection(version: HTMLInputElement): HTMLElement {
       row.appendChild(button);
     }
     card.appendChild(row);
-    section.appendChild(card);
+    cards.get(group.tab)?.push(card);
   }
-  section.appendChild(buildFixtureCard());
+  cards.get('fixtures')?.push(buildFixtureCard());
+  section.append(...buildTabs(cards));
   return section;
 }
 

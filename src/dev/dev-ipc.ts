@@ -1,7 +1,7 @@
 import { ipcMain, type IpcMainInvokeEvent } from 'electron';
 import { buildSimulatedUpdate } from './simulate-update.js';
 import type { AvailableUpdate } from '../domain-types.js';
-import type { TrayColor } from '../ipc-contract.js';
+import type { PendingReport, TrayColor } from '../ipc-contract.js';
 import { parseTrayCount } from '../tray-icon.js';
 import { createFixtureMode, type FixtureHost } from './fixture-mode.js';
 
@@ -45,6 +45,23 @@ export interface DevHooks {
    *  copy is unpacked, so a refused or failed staging leaves it as it was. */
   stageLocalUpdate(zipPath: string, update: AvailableUpdate): Promise<void>;
   toast(kind: string, message: string): void;
+  /** An error through the real logger, as one of DevBar's own would be. */
+  logError(message: string): void;
+  /** Marks sample items as temporary in every window; false shows the real
+   *  ones again. Nothing is created nor removed. */
+  previewTemporary(on: boolean): void;
+  /** The report notices (src/main/problem-reports.ts). */
+  problemReports: {
+    assistantProposed(draft: {
+      client: string;
+      title: string;
+      description: string;
+      steps?: string;
+    }): boolean;
+    pending(): Pick<PendingReport, 'id'>[];
+    settle(id: string): void;
+    resetLimits(): void;
+  };
   currentVersion(): string;
   /** What the "Grupos de prueba" overlay needs from the running app. */
   fixtures: FixtureHost;
@@ -85,6 +102,17 @@ export function nextMinor(version: string): string {
   }
   return `${major}.${minor + 1}.0`;
 }
+
+/** What a connected assistant would propose: a mention and a link included,
+ *  to check that the review and the issue show them only as code. */
+const SAMPLE_DRAFT = {
+  client: 'Claude Code (simulado)',
+  title: 'start no arranca un grupo sin comandos',
+  description:
+    'Al llamar a start sobre un grupo sin comandos, DevBar responde «Internal error» en vez de decir que no hay nada que arrancar. Lleva una mención (@alguien) y un enlace ([aquí](https://example.com)) para comprobar que en el reporte salen como código.',
+  steps:
+    '1. Crea un grupo sin comandos.\n2. Pide a la IA que lo arranque con la herramienta start.',
+};
 
 /** A simulated update with no downloadable artifact (banner/chip testing). */
 function simulatedUpdate(version: string): AvailableUpdate {
@@ -243,6 +271,35 @@ export function registerDevIpc(hooks: DevHooks): void {
       'DevBar — prueba',
       'Notificación de éxito simulada.',
     );
+    return { ok: true };
+  });
+
+  // «… ha detectado …»: the limits are reset so the notice shows now, and
+  // the error goes through the real logger, so the notice, the tray strip
+  // and the report are exactly what a user would get.
+  ipcMain.handle('dev:errorReport', () => {
+    hooks.problemReports.resetLimits();
+    hooks.logError(
+      '[dev] Error simulado: así se ve «DevBar ha detectado un error»',
+    );
+    return { ok: true };
+  });
+  ipcMain.handle('dev:aiReport', () => {
+    hooks.problemReports.resetLimits();
+    return hooks.problemReports.assistantProposed(SAMPLE_DRAFT)
+      ? { ok: true }
+      : refuse(new Error('DevBar no puede mostrar avisos ahora'));
+  });
+  ipcMain.handle(
+    'dev:temporaryPreview',
+    (_e: IpcMainInvokeEvent, payload: unknown) => {
+      hooks.previewTemporary(asRecord(payload).on === true);
+      return { ok: true };
+    },
+  );
+  ipcMain.handle('dev:clearReports', () => {
+    for (const { id } of hooks.problemReports.pending())
+      hooks.problemReports.settle(id);
     return { ok: true };
   });
 

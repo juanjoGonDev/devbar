@@ -86,6 +86,25 @@ function harness(
         return Promise.resolve();
       },
       listening: () => listening,
+      temporary: {
+        list: () => [
+          {
+            kind: 'workflow',
+            groupId: null,
+            id: 'wf1',
+            client: 'Codex',
+            until: 'devbar_closes',
+          },
+        ],
+        launch: () => {
+          calls.push('launch');
+          return Promise.resolve();
+        },
+        quit: () => {
+          calls.push('quit');
+          return Promise.resolve();
+        },
+      },
     },
     connectCommand: () => COMMANDS,
     restore: () => {
@@ -142,6 +161,94 @@ describe('src/main/mcp/mcp-control.ts', () => {
     expect(h.pushes.at(-1)).toEqual(state);
   });
 
+  it('leaves a running endpoint alone when switched on again', async () => {
+    const h = harness();
+    await h.control.setEnabled(true);
+
+    await h.control.setEnabled(true);
+
+    // A second start would open a second server.
+    expect(h.calls).toEqual(['save:true', 'start', 'save:true']);
+  });
+
+  it('starts once for overlapping switch-ons, and stops only after that start', async () => {
+    let finish = (): void => {};
+    let listening = false;
+    const calls: string[] = [];
+    const h = harness({
+      endpoint: {
+        start: () => {
+          calls.push('start');
+          return new Promise<void>((resolve) => {
+            finish = () => {
+              listening = true;
+              resolve();
+            };
+          });
+        },
+        stop: () => {
+          calls.push(`stop:${String(listening)}`);
+          listening = false;
+          return Promise.resolve();
+        },
+        listening: () => listening,
+        temporary: {
+          list: () => [],
+          launch: () => Promise.resolve(),
+          quit: () => Promise.resolve(),
+        },
+      },
+    });
+
+    // A double click on the switch, then switched off before it opened.
+    const first = h.control.setEnabled(true);
+    const second = h.control.setEnabled(true);
+    const off = h.control.setEnabled(false);
+    // The queued start runs on a later tick: let it begin before it ends.
+    for (let tick = 0; tick < 10 && !calls.includes('start'); tick++)
+      await Promise.resolve();
+    finish();
+    await Promise.all([first, second, off]);
+
+    // One server, and the stop closes it instead of leaving it behind.
+    expect(calls).toEqual(['start', 'stop:true']);
+  });
+
+  it('ends listening when switched off then on without waiting', async () => {
+    const h = harness();
+    await h.control.setEnabled(true);
+
+    const off = h.control.setEnabled(false);
+    const on = h.control.setEnabled(true);
+    await Promise.all([off, on]);
+
+    // Each switch takes its turn: the setting and the endpoint agree.
+    expect(h.calls).toEqual([
+      'save:true',
+      'start',
+      'save:false',
+      'save:true',
+      'stop',
+      'start',
+    ]);
+    expect(h.control.state()).toMatchObject({
+      settings: { enabled: true },
+      listening: true,
+    });
+  });
+
+  it('says what assistants created as temporary', () => {
+    expect(harness().control.temporary()).toEqual([
+      {
+        kind: 'workflow',
+        groupId: null,
+        id: 'wf1',
+        client: 'Codex',
+        until: 'devbar_closes',
+      },
+    ]);
+  });
+
   it('reports why the endpoint could not start, in Spanish', async () => {
     const h = harness({}, new Error('EADDRINUSE'));
 
@@ -175,14 +282,88 @@ describe('src/main/mcp/mcp-control.ts', () => {
   it('starts at boot only when the switch is on', async () => {
     const off = harness();
     await off.control.startIfEnabled();
-    expect(off.calls).toEqual([]);
+    expect(off.calls).toEqual(['launch']);
 
     const on = harness();
     await on.control.setEnabled(true);
     await on.control.setEnabled(false);
     on.calls.length = 0;
     await on.control.startIfEnabled();
-    expect(on.calls).toEqual([]);
+    expect(on.calls).toEqual(['launch']);
+  });
+
+  it('removes the leftover temporary items at boot before it listens', async () => {
+    const h = harness({
+      settings: {
+        get: () => ({
+          enabled: true,
+          transport: 'stdio',
+          auditRetentionDays: 30,
+        }),
+        save: () => undefined,
+      },
+    });
+
+    await h.control.startIfEnabled();
+
+    expect(h.calls).toEqual(['launch', 'start']);
+  });
+
+  it('opens for a switch-on during the boot sweep only once that sweep is done', async () => {
+    const calls: string[] = [];
+    let listening = false;
+    let swept = (): void => undefined;
+    const h = harness({
+      endpoint: {
+        start: () => {
+          calls.push('start');
+          listening = true;
+          return Promise.resolve();
+        },
+        stop: () => {
+          calls.push('stop');
+          listening = false;
+          return Promise.resolve();
+        },
+        listening: () => listening,
+        temporary: {
+          list: () => [],
+          launch: () =>
+            new Promise<void>((resolve) => {
+              swept = () => {
+                calls.push('swept');
+                resolve();
+              };
+            }),
+          quit: () => Promise.resolve(),
+        },
+      },
+    });
+
+    // Off at boot, switched on while the sweep still runs.
+    const booting = h.control.startIfEnabled();
+    const on = h.control.setEnabled(true);
+    for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+    expect(calls).toEqual([]);
+    swept();
+    await Promise.all([booting, on]);
+    expect(calls).toEqual(['swept', 'start']);
+
+    // Once it is done, the switch works as usual.
+    await h.control.setEnabled(false);
+    await h.control.setEnabled(true);
+    expect(calls).toEqual(['swept', 'start', 'stop', 'start']);
+  });
+
+  it('never removes temporary items when switched off and on again', async () => {
+    const h = harness();
+
+    await h.control.setEnabled(true);
+    await h.control.setEnabled(false);
+    await h.control.setEnabled(true);
+
+    expect(h.calls).not.toContain('launch');
+    expect(h.calls).not.toContain('quit');
   });
 
   it('approves, updates and revokes through the client store', () => {
@@ -276,13 +457,59 @@ describe('src/main/mcp/mcp-control.ts', () => {
     await expect(asked.outcome).resolves.toBe('rejected');
   });
 
-  it('flushes usage and closes on shutdown', async () => {
-    const h = harness();
+  it('closes on shutdown, and removes what goes with DevBar even when off', async () => {
+    const on = harness();
+    await on.control.setEnabled(true);
+    on.calls.length = 0;
+    await on.control.shutdown();
+    expect(on.calls.sort()).toEqual(['quit', 'stop']);
+
+    const off = harness();
+    await off.control.shutdown();
+    expect(off.calls).toContain('quit');
+  });
+
+  it('never opens the endpoint once DevBar quits, a boot still sweeping included', async () => {
+    const calls: string[] = [];
+    let swept = (): void => undefined;
+    const h = harness({
+      settings: {
+        get: () => ({
+          enabled: true,
+          transport: 'stdio',
+          auditRetentionDays: 30,
+        }),
+        save: () => undefined,
+      },
+      endpoint: {
+        start: () => {
+          calls.push('start');
+          return Promise.resolve();
+        },
+        stop: () => {
+          calls.push('stop');
+          return Promise.resolve();
+        },
+        listening: () => false,
+        temporary: {
+          list: () => [],
+          launch: () =>
+            new Promise<void>((resolve) => {
+              swept = resolve;
+            }),
+          quit: () => Promise.resolve(),
+        },
+      },
+    });
+
+    const booting = h.control.startIfEnabled();
+    await h.control.shutdown();
+    swept();
+    await booting;
+    // A switch-on that lands during the quit opens nothing either.
     await h.control.setEnabled(true);
 
-    await h.control.shutdown();
-
-    expect(h.calls.at(-1)).toBe('stop');
+    expect(calls).toEqual(['stop']);
   });
 
   it('pages the audit through the log, with the clients and tools it knows', () => {

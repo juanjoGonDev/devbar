@@ -1,4 +1,5 @@
 import type { IpcMainInvokeEvent } from 'electron';
+import { isReportId } from '../problem-reports.js';
 import {
   ipcConfigSection,
   ipcNumber,
@@ -104,6 +105,13 @@ export function registerWindowIpc(
       return { ok: true };
     },
   );
+  // The tray's pending-report strip: config on the report it names.
+  ipc.handle('window:openReport', (_e: IpcMainInvokeEvent, id: unknown) => {
+    if (!isReportId(id)) return { ok: true };
+    deps.appWindows.ensureConfigWindow({ goto: `report:${id}` });
+    deps.trayHost.hideIfVisible();
+    return { ok: true };
+  });
   // Tray version chip: open config on "Acerca de" with the changelog modal.
   ipc.handle(
     'window:openConfigChangelog',

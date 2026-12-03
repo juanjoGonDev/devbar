@@ -54,6 +54,7 @@ function harness() {
     setAuditRetention: record('setAuditRetention', { days: 7, deleted: 0 }),
     answerConfirm: record('answerConfirm', { ok: true as const }),
     listConfirms: record('listConfirms', []),
+    temporary: record('temporary', []),
   };
   const ipc = recordingIpc();
   registerMcpIpc(ipc, { mcp });
@@ -63,6 +64,7 @@ function harness() {
 describe('src/main/ipc/mcp-ipc.ts', () => {
   it.each<[string, unknown, unknown[]]>([
     ['mcp:getState', undefined, ['state']],
+    ['mcp:temporary', undefined, ['temporary']],
     ['mcp:setEnabled', { enabled: true }, ['setEnabled', true]],
     [
       'mcp:approveClient',

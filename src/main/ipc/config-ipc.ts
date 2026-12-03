@@ -26,6 +26,7 @@ import { saveSettings } from '../settings-save.js';
 type ConfigStore = Pick<
   typeof configStoreModule,
   | 'listGroups'
+  | 'listWorkflows'
   | 'getGroup'
   | 'saveGroup'
   | 'deleteGroup'
@@ -64,6 +65,20 @@ export interface ConfigIpcDeps {
   sendSettings: (settings: GlobalSettings) => void;
 }
 
+/** A plain id (Settings, delete_group), or `{ groupId, ifUnused: true }`
+ *  from the temporary sweep: a group a workflow uses is then kept. */
+function groupDeletion(payload: unknown): {
+  groupId: string;
+  ifUnused: boolean;
+} {
+  if (typeof payload !== 'object' || payload === null)
+    return { groupId: ipcString(payload, 'groupId'), ifUnused: false };
+  return {
+    groupId: ipcStringField(payload, 'groupId'),
+    ifUnused: ipcBooleanField(payload, 'ifUnused'),
+  };
+}
+
 export function registerConfigIpc(
   ipc: IpcRegistrar,
   deps: ConfigIpcDeps,
@@ -83,8 +98,8 @@ export function registerConfigIpc(
 
   ipc.handle(
     'groups:delete',
-    async (_e: IpcMainInvokeEvent, rawGroupId: unknown) => {
-      const groupId = ipcString(rawGroupId, 'groupId');
+    async (_e: IpcMainInvokeEvent, payload: unknown) => {
+      const { groupId, ifUnused } = groupDeletion(payload);
       const group = configStore.getGroup(groupId);
       if (group) {
         // Stop all running commands in the group. A FAILED stop means a child
@@ -114,6 +129,19 @@ export function registerConfigIpc(
           processManager.removeState(pid);
         }
       }
+      // Checked after the stops, with no await before the write: a workflow
+      // saved while they ran is seen, and none can be saved in between.
+      if (
+        ifUnused &&
+        configStore
+          .listWorkflows()
+          .some((workflow) =>
+            workflow.graph.blocks.some((block) =>
+              block.scripts.some((ref) => ref.groupId === groupId),
+            ),
+          )
+      )
+        return { ok: false, inUse: true, error: 'Un flujo usa el grupo' };
       configStore.deleteGroup(groupId);
       deps.groupErrors.delete(groupId);
       deps.syncRepoWatchers();
@@ -213,14 +241,26 @@ export function registerConfigIpc(
     return saved;
   });
 
-  ipc.handle('actions:delete', (_e: IpcMainInvokeEvent, payload: unknown) => {
-    configStore.deleteAction(
-      ipcStringField(payload, 'groupId'),
-      ipcStringField(payload, 'actionId'),
-    );
-    broadcast();
-    return { ok: true };
-  });
+  ipc.handle(
+    'actions:delete',
+    async (_e: IpcMainInvokeEvent, payload: unknown) => {
+      const groupId = ipcStringField(payload, 'groupId');
+      const actionId = ipcStringField(payload, 'actionId');
+      const pid = makeActionId(groupId, actionId);
+      // Same contract as commands:delete: a running action is stopped first,
+      // and a failed stop keeps it.
+      const stopped = await processManager.stop(pid);
+      if (!stopped.ok)
+        return {
+          ok: false,
+          error: stopped.error ?? 'No se pudo parar la acción para borrarla',
+        };
+      processManager.removeState(pid);
+      configStore.deleteAction(groupId, actionId);
+      broadcast();
+      return { ok: true };
+    },
+  );
 
   ipc.handle('actions:reorder', (_e: IpcMainInvokeEvent, payload: unknown) => {
     configStore.reorderActions(

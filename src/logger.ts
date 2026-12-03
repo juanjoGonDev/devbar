@@ -13,7 +13,11 @@ let stream: WriteStream | null = null,
   capWarned = false,
   journal: ErrorJournal | null = null,
   session = '',
-  versionTag = '';
+  versionTag = '',
+  errorListener: ((entry: ProblemEntry) => void) | null = null,
+  /** The listener is running: an error it causes is recorded, not handed
+   *  back to it (that would loop). */
+  inErrorListener = false;
 
 /** Where the run before this one left its log: `app.log` → `app.previous.log`. */
 export function previousLogPath(filePath: string): string {
@@ -56,6 +60,17 @@ export function recentProblems(): ProblemEntry[] {
 /** The id this session stamps on its problems (its start time). */
 export function currentSession(): string {
   return session;
+}
+
+/**
+ * Who hears about each error as it is recorded (one listener; null stops).
+ * It never breaks logging: what it throws is swallowed, and errors it
+ * causes itself are recorded without reaching it again.
+ */
+export function onErrorRecorded(
+  listener: ((entry: ProblemEntry) => void) | null,
+): void {
+  errorListener = listener;
 }
 
 /** Persist pending problems now: crash and exit paths cannot wait. */
@@ -124,11 +139,29 @@ export function init(options: {
 function recordProblem(level: string, origin: string, values: unknown[]): void {
   const lvl = level.trim();
   if (!journal || (lvl !== 'warn' && lvl !== 'error')) return;
-  journal.record(
+  const entry = journal.record(
     lvl,
     origin === 'main' ? 'main' : `renderer:${origin}`,
     values.map(safeFormat).join(' '),
   );
+  if (lvl !== 'error' || !errorListener || inErrorListener) return;
+  inErrorListener = true;
+  try {
+    errorListener(entry);
+  } catch (error: unknown) {
+    // Traced, never rethrown: a warning, which the listener never hears.
+    // Guarded too: what it threw may have no string form, or a `message`
+    // that throws, and neither may stop the entry reaching the log.
+    try {
+      write('warn', 'main', [
+        `[logger] error listener failed: ${error instanceof Error ? error.message : safeFormat(error)}`,
+      ]);
+    } catch {
+      write('warn', 'main', ['[logger] error listener failed']);
+    }
+  } finally {
+    inErrorListener = false;
+  }
 }
 function write(level: string, origin: string, args: unknown): void {
   // Before the stream and cap checks: a session whose app.log filled up or

@@ -28,8 +28,13 @@ const MAX_LIMIT = 500;
 /** The newest entries, optionally of one client (main's own reads). */
 interface AuditListQuery {
   clientId?: string;
-  /** At most this many (1–500). */
-  limit: number;
+  /** Only DevBar's removals of temporary items. */
+  temporary?: boolean;
+  /** Only entries whose target holds this text, ignoring case. */
+  search?: string;
+  /** At most this many (1–500), once the rest is filtered; none: every
+   *  match, for a caller that filters further before it stops. */
+  limit?: number;
 }
 
 export interface AuditLogDeps {
@@ -63,7 +68,8 @@ export interface AuditLog {
   query(query: McpAuditPageQuery, known: AuditKnown): McpAuditPage;
   /** The entry an undo token belongs to, while it still can be undone. */
   byUndoToken(token: string): McpAuditEntry | null;
-  /** This client's newest change that can still be undone. */
+  /** This client's newest change that can still be undone; DevBar's own
+   *  removals of its temporary items are not its changes. */
   latestUndoable(clientId: string): McpAuditEntry | null;
   /** How many entries a selection holds (and where, in a page query). */
   selectionInfo(
@@ -148,9 +154,17 @@ export function createAuditLog(deps: AuditLogDeps): AuditLog {
       return structuredClone(next);
     },
     list: (query) => {
-      const limit = Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
+      const limit =
+        query.limit === undefined
+          ? Number.POSITIVE_INFINITY
+          : Math.max(1, Math.min(MAX_LIMIT, Math.floor(query.limit)));
+      const needle = query.search?.toLowerCase() ?? '';
       return [...entries.values()]
         .filter((entry) => !query.clientId || entry.clientId === query.clientId)
+        .filter((entry) => !query.temporary || entry.temporary !== undefined)
+        .filter(
+          (entry) => !needle || entry.target.toLowerCase().includes(needle),
+        )
         .sort((a, b) => b.at - a.at)
         .slice(0, limit)
         .map((entry) => structuredClone(entry));
@@ -170,6 +184,7 @@ export function createAuditLog(deps: AuditLogDeps): AuditLog {
         if (
           entry.clientId === clientId &&
           entry.undoToken !== undefined &&
+          entry.temporary === undefined &&
           (!latest || entry.at >= latest.at)
         )
           latest = entry;

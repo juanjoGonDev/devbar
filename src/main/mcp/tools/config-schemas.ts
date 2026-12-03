@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { TemporaryLifetime } from '../../../ipc-contract/mcp-api.js';
 
 /**
  * The input shapes of the configuration tools. They check types and ranges so
@@ -11,6 +12,39 @@ export const reason = z
   .max(500)
   .optional()
   .describe('Why, in a few words: shown to the user next to the diff.');
+
+/** The longest `temporary_seconds`: 30 days. */
+const MAX_TEMPORARY_SECONDS = 2_592_000;
+
+/** What the create_* tools take to make an item temporary, and when it goes. */
+export const TEMPORARY_INPUT = {
+  temporary: z
+    .boolean()
+    .optional()
+    .describe(
+      'true for a throwaway/experimental item: DevBar removes it by itself (a group with everything in it) when `temporary_until` says, so never delete it yourself. Kept, and no longer temporary, if a non-temporary workflow still uses it.',
+    ),
+  temporary_until: z
+    .enum([
+      'devbar_closes',
+      'session_ends',
+      'after_run',
+      'after_time',
+    ] as const satisfies readonly TemporaryLifetime[])
+    .optional()
+    .describe(
+      'When DevBar removes it (needs `temporary: true`). `devbar_closes` (default): when DevBar quits, or at its next start after a crash — fine for a day of work, but it lingers on a machine where DevBar never quits, and unfinished work goes when the computer shuts down. `session_ends`: when this MCP session ends — scratch for this conversation only, gone if it ends or reconnects. `after_run` (commands, actions and workflows only): when a run of it ends (an action finishing, a command process stopping for any reason, a workflow run ending), or `temporary_seconds` later — good for one-shot tasks and always-on machines, but never removed if it never runs. `after_time`: `temporary_seconds` from now, surviving restarts — good for multi-day work and always-on machines, but removed when due even if still useful (a running one is stopped). Whatever DevBar removed is listed by list_removed_temporary_items while its activity history keeps it, to recreate with create_*.',
+    ),
+  temporary_seconds: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_TEMPORARY_SECONDS)
+    .optional()
+    .describe(
+      'Seconds, up to 2592000 (30 days). Required with `after_time` (how long until it goes); optional with `after_run` (how long after a run ends; a new run meanwhile restarts the wait). Not allowed with the other lifetimes.',
+    ),
+};
 
 const env = z
   .union([

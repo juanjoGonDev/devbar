@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { openConfigWindow } from './helpers/config-window.js';
 import type { RendererWindow } from './helpers/renderer-dom.js';
@@ -18,7 +18,7 @@ async function openReport(): Promise<{
   return { win, dlg };
 }
 
-/** gh's way: the report shown for review, then «Publicar en GitHub». */
+/** gh's way: this open's report in, then «Publicar en GitHub». */
 async function publishWithGh(
   win: RendererWindow,
   dlg: HTMLDialogElement,
@@ -29,10 +29,17 @@ async function publishWithGh(
     errors: 0,
     warnings: 0,
     ghBody: 'REPORT',
+    title: 'T',
   });
   dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
-  dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
 }
+
+const click = (dlg: HTMLDialogElement, selector: string): void =>
+  dlg.querySelector<HTMLElement>(selector)?.click();
+const body = (dlg: HTMLDialogElement): HTMLTextAreaElement | null =>
+  dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
+const statusOf = (dlg: HTMLDialogElement): string =>
+  dlg.querySelector('[data-status]')?.textContent ?? '';
 
 const summary = (dlg: HTMLDialogElement): string =>
   dlg.querySelector('[data-summary]')?.textContent ?? '';
@@ -41,8 +48,187 @@ describe('renderer/report-modal.ts', () => {
   let win: RendererWindow | null = null;
 
   afterEach(() => {
+    vi.restoreAllMocks();
     win?.close();
     win = null;
+  });
+
+  describe('the report a notice opens', () => {
+    async function openFromNotice(): Promise<{
+      win: RendererWindow;
+      dlg: HTMLDialogElement;
+    }> {
+      const opened = await openConfigWindow();
+      await opened.push('onConfigGoto', 'report:s1');
+      const dlg = document.querySelector(
+        'dialog.modal-report',
+      ) as HTMLDialogElement;
+      return { win: opened, dlg };
+    }
+    const origin = (dlg: HTMLDialogElement): HTMLElement | null =>
+      dlg.querySelector<HTMLElement>('[data-origin]');
+
+    it('asks main for that report and says an assistant wrote it', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      expect(opened.dlg.open).toBe(true);
+      expect(win.argsFor('reportPreview')).toEqual([['s1']]);
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        ghBody: 'R',
+        title: 'T',
+        origin: { kind: 'assistant', client: 'Claude Code' },
+      });
+      expect(origin(opened.dlg)?.hidden).toBe(false);
+      const text = origin(opened.dlg)?.textContent?.replace(/\s+/g, ' ');
+      expect(text).toContain('«Claude Code» ha detectado un problema');
+      expect(text).toContain(
+        'Su descripción la ha escrito una IA y no está verificada',
+      );
+    });
+
+    it('says DevBar detected the error it reports', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        ghBody: 'R',
+        title: 'T',
+        origin: { kind: 'error' },
+      });
+      expect(origin(opened.dlg)?.textContent).toContain(
+        'DevBar ha detectado un error',
+      );
+    });
+
+    it('publishes the title the user reviewed, with that report', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportGhAvailable', true);
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        ghBody: 'R',
+        title: 'Propuesto',
+        origin: { kind: 'error' },
+      });
+      click(opened.dlg, '[data-tab="edit"]');
+      const title =
+        opened.dlg.querySelector<HTMLInputElement>('[data-gh-title]');
+      expect(title?.value).toBe('Propuesto');
+      if (title) title.value = 'Corregido';
+      click(opened.dlg, '[data-github]');
+      expect(win.argsFor('reportIssue')).toEqual([
+        [{ viaGh: true, body: 'R', title: 'Corregido', subject: 's1' }],
+      ]);
+    });
+
+    it('publishes nothing without a title, and opens the editor on it', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportGhAvailable', true);
+      await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+      // Elsewhere, so the check below proves the refusal moved the focus.
+      opened.dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
+      click(opened.dlg, '[data-github]');
+      expect(win.callCount('reportIssue')).toBe(0);
+      expect(statusOf(opened.dlg)).toContain('El título está vacío');
+      expect(
+        opened.dlg
+          .querySelector('[data-tab="edit"]')
+          ?.getAttribute('aria-selected'),
+      ).toBe('true');
+      expect(document.activeElement).toBe(
+        opened.dlg.querySelector('[data-gh-title]'),
+      );
+    });
+
+    it('copies it, and opens GitHub on it without gh, as shown', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportGhAvailable', false);
+      await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+      click(opened.dlg, '[data-copy]');
+      await win.settle('copyReport', { ok: true });
+      click(opened.dlg, '[data-github]');
+      expect(win.argsFor('copyReport')).toEqual([['s1', 'R']]);
+      expect(win.argsFor('reportIssue')).toEqual([
+        [{ viaGh: false, body: 'R', title: 'T', subject: 's1' }],
+      ]);
+    });
+
+    it('goes back to a plain report when opened from «Reportar un fallo»', async () => {
+      const opened = await openFromNotice();
+      win = opened.win;
+      await win.settle('reportPreview', {
+        ok: true,
+        text: 'R',
+        title: 'T',
+        origin: { kind: 'error' },
+      });
+      opened.dlg.close();
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      expect(win.argsFor('reportPreview').at(-1)).toEqual([undefined]);
+      expect(origin(opened.dlg)?.hidden).toBe(true);
+    });
+  });
+
+  describe('another report opened over this one', () => {
+    /** A plain report whose text the user edited. */
+    async function editedReport() {
+      const opened = await openReport();
+      win = opened.win;
+      await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+      const text = body(opened.dlg);
+      if (text) text.value = 'R, editado';
+      return { win: opened.win, text };
+    }
+
+    it('asks before it replaces edited text, and keeps the text on a no', async () => {
+      const { win: opened, text } = await editedReport();
+      const ask = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+      await opened.push('onConfigGoto', 'report:s2');
+      expect(ask).toHaveBeenCalledWith(
+        'Tienes cambios sin guardar en este reporte. ¿Abrir el otro y descartarlos?',
+      );
+      expect(opened.argsFor('reportPreview')).toEqual([[undefined]]);
+      expect(text?.value).toBe('R, editado');
+
+      ask.mockReturnValue(true);
+      await opened.push('onConfigGoto', 'report:s2');
+      expect(opened.argsFor('reportPreview').at(-1)).toEqual(['s2']);
+      expect(text?.value).toBe('');
+    });
+
+    it('keeps the edited text, without asking, when the same report is opened again', async () => {
+      const { win: opened, text } = await editedReport();
+      const ask = vi.spyOn(window, 'confirm');
+
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(opened.callCount('reportPreview')).toBe(1);
+      expect(text?.value).toBe('R, editado');
+    });
+
+    it('opens it directly when nothing was edited', async () => {
+      const opened = await openReport();
+      win = opened.win;
+      await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+      const ask = vi.spyOn(window, 'confirm');
+
+      await win.push('onConfigGoto', 'report:s2');
+
+      expect(ask).not.toHaveBeenCalled();
+      expect(win.argsFor('reportPreview').at(-1)).toEqual(['s2']);
+    });
   });
 
   it('says how many recent errors and warnings the report carries', async () => {
@@ -86,22 +272,36 @@ describe('renderer/report-modal.ts', () => {
     expect(summary(opened.dlg)).toBe('No hay errores ni avisos recientes');
   });
 
-  it('lets the user read the report before sending it', async () => {
+  it('opens on the issue as GitHub will show it', async () => {
     const opened = await openReport();
     win = opened.win;
-    const preview = opened.dlg.querySelector('details[data-preview]');
-    expect(preview?.querySelector('summary')?.textContent).toContain(
-      'Ver el informe',
-    );
+    await win.settle('reportGhAvailable', true);
     await win.settle('reportPreview', {
       ok: true,
-      text: '### Entorno\n- DevBar: 0.10.0',
+      text: 'FULL',
+      ghBody:
+        '### ¿Qué ha pasado?\n\n(describe el problema)\n\n### Entorno\n\n- DevBar: 0.18.2\n\n```text\n<b>log</b>\n```',
+      title: 'Reporte de fallo — DevBar 0.18.2',
       errors: 0,
       warnings: 0,
     });
-    expect(preview?.querySelector('pre')?.textContent).toBe(
-      '### Entorno\n- DevBar: 0.10.0',
+    expect(
+      opened.dlg.querySelector<HTMLElement>('[data-panel="preview"]')?.hidden,
+    ).toBe(false);
+    expect(opened.dlg.querySelector('[data-issue-title]')?.textContent).toBe(
+      'Reporte de fallo — DevBar 0.18.2',
     );
+    const issue = opened.dlg.querySelector('[data-issue-body]');
+    expect(issue?.querySelector('h4')?.textContent).toBe('¿Qué ha pasado?');
+    expect(issue?.querySelector('.md-placeholder')?.textContent).toBe(
+      '(describe el problema)',
+    );
+    // What the text holds is shown, never run as markup.
+    expect(issue?.querySelector('pre')?.textContent).toBe('<b>log</b>');
+    expect(issue?.querySelector('b')).toBeNull();
+    expect(
+      opened.dlg.querySelector('[data-issue-where]')?.textContent,
+    ).toContain('con tu cuenta de gh');
   });
 
   it('stays usable when the preview cannot be built', async () => {
@@ -109,32 +309,36 @@ describe('renderer/report-modal.ts', () => {
     win = opened.win;
     await win.settle('reportPreview', { ok: false, error: 'disk gone' });
     expect(summary(opened.dlg)).toBe('');
-    expect(
-      opened.dlg.querySelector<HTMLElement>('details[data-preview]')?.hidden,
-    ).toBe(true);
-    opened.dlg.querySelector<HTMLButtonElement>('[data-copy]')?.click();
+    expect(opened.dlg.querySelector('[data-issue-title]')?.textContent).toBe(
+      'Sin título',
+    );
+    click(opened.dlg, '[data-copy]');
     await win.settle('copyReport', { ok: true });
-    expect(win.callCount('copyReport')).toBe(1);
+    // Nothing of this open to copy: main's own report goes instead.
+    expect(win.argsFor('copyReport')).toEqual([[undefined]]);
   });
 
   it('holds the GitHub button until it knows whether gh will be used', async () => {
     const opened = await openReport();
     win = opened.win;
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    const status = (): string =>
-      opened.dlg.querySelector('[data-status]')?.textContent ?? '';
     expect(github?.disabled).toBe(true);
-    expect(status()).toBe('Comprobando gh…'); // why the button waits
+    expect(statusOf(opened.dlg)).toBe('Comprobando gh…'); // why it waits
     await win.settle('reportGhAvailable', true);
-    expect(status()).toBe('');
-    expect(github?.textContent).toContain('Crear issue con gh');
-    // …and, for gh, until this open's text to review is in.
+    expect(statusOf(opened.dlg)).toBe('');
+    expect(github?.textContent).toContain('Publicar en GitHub');
+    // …and until this open's text is in.
     expect(github?.disabled).toBe(true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
     expect(github?.disabled).toBe(false);
   });
 
-  it("never offers a previous open's text for review", async () => {
+  it("never sends a previous open's text", async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
@@ -145,59 +349,60 @@ describe('renderer/report-modal.ts', () => {
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await win.settleNewest('reportGhAvailable', true);
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
     expect(github?.disabled).toBe(true);
     github?.click();
-    expect(review?.hidden).toBe(true);
+    expect(win.callCount('reportIssue')).toBe(0);
     await win.settleNewest('reportPreview', {
       ok: true,
       text: 'NEW',
       ghBody: 'NEW',
+      title: 'T',
     });
     github?.click();
-    expect(
-      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value,
-    ).toBe('NEW');
+    expect(win.argsFor('reportIssue')).toEqual([
+      [{ viaGh: true, body: 'NEW', title: 'T' }],
+    ]);
   });
 
-  it('keeps the browser flow when gh cannot create the issue', async () => {
+  it('opens the form with the text shown when gh cannot create the issue', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', false);
+    await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    expect(github?.textContent).toContain('Reportar bug en GitHub');
+    expect(github?.textContent).toContain('Abrir en GitHub');
     expect(
-      opened.dlg.querySelector<HTMLElement>('[data-gh-note]')?.hidden,
-    ).toBe(true);
+      opened.dlg.querySelector('[data-issue-where]')?.textContent,
+    ).toContain('se abrirá el formulario de GitHub');
     github?.click();
-    expect(win.argsFor('reportIssue')).toEqual([[{ viaGh: false }]]);
+    expect(win.argsFor('reportIssue')).toEqual([
+      [{ viaGh: false, body: 'R', title: 'T' }],
+    ]);
   });
 
-  it('warns before the click that gh publishes the issue directly', async () => {
+  it("says before the click that gh publishes with the user's account", async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
     const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    expect(github?.textContent).toContain('Crear issue con gh');
-    const note = opened.dlg.querySelector<HTMLElement>('[data-gh-note]');
-    expect(note?.hidden).toBe(false);
-    expect(note?.textContent).toContain('tu cuenta');
-    expect(note?.textContent).toContain('revisar');
+    expect(github?.textContent).toContain('Publicar en GitHub');
     await publishWithGh(win, opened.dlg);
+    expect(
+      opened.dlg.querySelector('[data-issue-where]')?.textContent,
+    ).toContain('lo publicarás tú, con tu cuenta de gh');
     expect(win.argsFor('reportIssue')).toEqual([
-      [{ viaGh: true, body: 'REPORT' }],
+      [{ viaGh: true, body: 'REPORT', title: 'T' }],
     ]);
     await win.settle('reportIssue', {
       ok: true,
       bodyIncluded: true,
       createdWithGh: true,
     });
-    const status = opened.dlg.querySelector('[data-status]')?.textContent ?? '';
-    expect(status).toContain('Issue creado en GitHub');
-    expect(status).toContain('el texto revisado está en el portapapeles');
+    expect(statusOf(opened.dlg)).toContain('Issue creado en GitHub');
+    expect(statusOf(opened.dlg)).toContain('el texto está en el portapapeles');
   });
 
-  it('shows exactly what gh will publish, editable, and sends nothing until «Publicar»', async () => {
+  it('publishes the text as edited, and nothing before the click', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
@@ -207,74 +412,100 @@ describe('renderer/report-modal.ts', () => {
       errors: 0,
       warnings: 0,
       ghBody: 'FITTED REPORT',
+      title: 'T',
     });
-    const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
-    expect(review?.hidden).toBe(true);
-    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
-    expect(review?.hidden).toBe(false);
     // The redaction catches known shapes, not everything: the user checks.
-    const note = review?.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(note).toContain(
-      'Antes de publicar se vuelven a quitar credenciales y rutas personales',
+    expect(opened.dlg.textContent?.replace(/\s+/g, ' ')).toContain(
+      'se quitan al prepararlo y otra vez al publicar',
     );
-    expect(note).not.toContain('exactamente');
-    const body =
-      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-    expect(body?.value).toBe('FITTED REPORT');
+    click(opened.dlg, '[data-tab="edit"]');
+    expect(body(opened.dlg)?.value).toBe('FITTED REPORT');
+    const edited = body(opened.dlg);
+    if (edited) edited.value = 'FITTED REPORT, sin la línea privada';
+    click(opened.dlg, '[data-tab="preview"]');
+    expect(
+      opened.dlg.querySelector('[data-issue-body]')?.textContent,
+    ).toContain('sin la línea privada');
     expect(win.callCount('reportIssue')).toBe(0);
-    // «Cancelar»: nothing sent, back to the dialog.
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.click();
-    expect(review?.hidden).toBe(true);
-    expect(win.callCount('reportIssue')).toBe(0);
-    // Edited, then published: that edited text is what gh gets.
-    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
-    if (body) body.value = 'FITTED REPORT, sin la línea privada';
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    click(opened.dlg, '[data-github]');
     expect(win.argsFor('reportIssue')).toEqual([
-      [{ viaGh: true, body: 'FITTED REPORT, sin la línea privada' }],
+      [
+        {
+          viaGh: true,
+          body: 'FITTED REPORT, sin la línea privada',
+          title: 'T',
+        },
+      ],
     ]);
-    expect(review?.hidden).toBe(true);
   });
 
   it('publishes nothing empty', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
-    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
-    const body =
-      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-    if (body) body.value = '   ';
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
+    const text = body(opened.dlg);
+    if (text) text.value = '   ';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
+    click(opened.dlg, '[data-github]');
     expect(win.callCount('reportIssue')).toBe(0);
-    expect(
-      opened.dlg.querySelector('[data-status]')?.textContent ?? '',
-    ).toContain('El texto está vacío');
+    // The field at fault takes the focus.
+    expect(document.activeElement).toBe(text);
+    expect(statusOf(opened.dlg)).toContain('El texto está vacío');
   });
 
-  it('holds the review to what GitHub accepts, and says why', async () => {
+  it('copies nothing empty, and opens the editor on it, whatever the title', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportPreview', { ok: true, text: 'R', title: 'T' });
+    const text = body(opened.dlg);
+    if (text) text.value = '   ';
+    opened.dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
+    click(opened.dlg, '[data-copy]');
+    expect(win.callCount('copyReport')).toBe(0);
+    expect(document.activeElement).toBe(text);
+    expect(statusOf(opened.dlg)).toContain('El texto está vacío');
+    // The title is not copied: an empty one does not stop it.
+    const title = opened.dlg.querySelector<HTMLInputElement>('[data-gh-title]');
+    if (title) title.value = '';
+    if (text) text.value = 'R, editado';
+    click(opened.dlg, '[data-copy]');
+    expect(win.argsFor('copyReport')).toEqual([[undefined, 'R, editado']]);
+  });
+
+  it('holds the text to what GitHub accepts, and says why', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
-    const body =
-      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-    expect(body?.maxLength).toBe(65_024);
-    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
-    if (body) body.value = 'x'.repeat(70_000); // pasted past the limit
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
+    const text = body(opened.dlg);
+    expect(text?.maxLength).toBe(65_024);
+    if (text) text.value = 'x'.repeat(70_000); // pasted past the limit
+    click(opened.dlg, '[data-github]');
     expect(win.callCount('reportIssue')).toBe(0);
-    const status = (): string =>
-      opened.dlg.querySelector('[data-status]')?.textContent ?? '';
-    expect(status()).toContain('El texto supera el límite de GitHub');
+    expect(statusOf(opened.dlg)).toContain(
+      'El texto supera el límite de GitHub',
+    );
     // Main judges it the same way, and the dialog says the same.
-    if (body) body.value = 'fits';
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    if (text) text.value = 'fits';
+    click(opened.dlg, '[data-github]');
     await win.settle('reportIssue', {
       ok: false,
       error: 'El texto supera el límite de GitHub',
     });
-    expect(status()).toContain('El texto supera el límite de GitHub');
+    expect(statusOf(opened.dlg)).toContain(
+      'El texto supera el límite de GitHub',
+    );
   });
 
   it('says the report is on its way and hands the focus to «Volver»', async () => {
@@ -290,58 +521,61 @@ describe('renderer/report-modal.ts', () => {
     expect(document.activeElement).toBe(back);
   });
 
-  it('keeps the dialog open on a click outside while the review shows', async () => {
+  it('keeps the dialog open on a click outside once the text was edited', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
-    opened.dlg.querySelector<HTMLButtonElement>('[data-github]')?.click();
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
+    const text = body(opened.dlg);
+    if (text) text.value = 'R, editado';
     opened.dlg.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     opened.dlg.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(opened.dlg.open).toBe(true);
   });
 
-  it('closes only the review on Escape, keeping the edits', async () => {
+  it('keeps edited text on Escape, and closes as usual without edits', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
-    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    const body =
-      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-    const review = opened.dlg.querySelector<HTMLElement>('[data-gh-review]');
-    github?.click();
-    if (body) body.value = 'R, editado';
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
+    const untouched = new Event('cancel', { cancelable: true });
+    opened.dlg.dispatchEvent(untouched);
+    expect(untouched.defaultPrevented).toBe(false);
+    const text = body(opened.dlg);
+    if (text) text.value = 'R, editado';
     const escape = new Event('cancel', { cancelable: true });
     opened.dlg.dispatchEvent(escape);
     expect(escape.defaultPrevented).toBe(true);
-    expect(review?.hidden).toBe(true);
     expect(opened.dlg.open).toBe(true);
-    expect(document.activeElement).toBe(github);
-    github?.click();
-    expect(body?.value).toBe('R, editado');
-    // With no review open, Escape closes the dialog as usual.
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.click();
-    const again = new Event('cancel', { cancelable: true });
-    opened.dlg.dispatchEvent(again);
-    expect(again.defaultPrevented).toBe(false);
   });
 
-  it('keeps the edits across «Cancelar» and hands the focus back', async () => {
+  it('keeps the edits across the tabs, and hands the focus to «Volver» once sent', async () => {
     const opened = await openReport();
     win = opened.win;
     await win.settle('reportGhAvailable', true);
-    await win.settle('reportPreview', { ok: true, text: 'R', ghBody: 'R' });
-    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
-    const body =
-      opened.dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-    github?.click();
-    if (body) body.value = 'R, editado';
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]')?.click();
-    expect(document.activeElement).toBe(github);
-    github?.click();
-    expect(body?.value).toBe('R, editado');
-    opened.dlg.querySelector<HTMLButtonElement>('[data-gh-publish]')?.click();
+    await win.settle('reportPreview', {
+      ok: true,
+      text: 'R',
+      ghBody: 'R',
+      title: 'T',
+    });
+    click(opened.dlg, '[data-tab="edit"]');
+    const text = body(opened.dlg);
+    if (text) text.value = 'R, editado';
+    click(opened.dlg, '[data-tab="preview"]');
+    click(opened.dlg, '[data-tab="edit"]');
+    expect(text?.value).toBe('R, editado');
+    click(opened.dlg, '[data-github]');
     await win.settle('reportIssue', {
       ok: true,
       bodyIncluded: true,
@@ -489,6 +723,105 @@ describe('renderer/report-modal.ts', () => {
     ).toContain('Puede que el issue se haya creado');
   });
 
+  it('keeps only the report gh could not tell about locked', async () => {
+    const opened = await openReport();
+    win = opened.win;
+    await win.settle('reportGhAvailable', true);
+    const github = opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+    await publishWithGh(win, opened.dlg);
+    await win.settle('reportIssue', { ok: true, ghUncertain: true });
+    opened.dlg.close();
+    // An unrelated report, from a notice: gh may publish it.
+    await win.push('onConfigGoto', 'report:s1');
+    await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'OTHER' });
+    expect(github?.disabled).toBe(false);
+    expect(statusOf(opened.dlg)).toBe('');
+    // The plain report again, its preview changed: still locked, and why.
+    opened.dlg.close();
+    document
+      .getElementById('report-issue')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await win.settleNewest('reportGhAvailable', true);
+    await win.settleNewest('reportPreview', { ok: true, text: 'REPORT, more' });
+    expect(github?.disabled).toBe(true);
+    expect(statusOf(opened.dlg)).toContain('Puede que el issue se haya creado');
+  });
+
+  describe('a report gh created, opened again after another', () => {
+    /** Reopens the plain report and answers this open's two questions. */
+    async function reopenPlain(
+      opened: RendererWindow,
+      dlg: HTMLDialogElement,
+      text: string,
+    ): Promise<void> {
+      dlg.close();
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await opened.settleNewest('reportGhAvailable', true);
+      await opened.settleNewest('reportPreview', { ok: true, text });
+    }
+
+    it("keeps a notice's report locked and says so, whatever its text says next", async () => {
+      const opened = await openReport();
+      win = opened.win;
+      const github =
+        opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+      opened.dlg.close();
+      await win.push('onConfigGoto', 'report:s1');
+      await win.settleNewest('reportGhAvailable', true);
+      await win.settleNewest('reportPreview', {
+        ok: true,
+        text: 'S1',
+        title: 'T',
+      });
+      github?.click();
+      await win.settle('reportIssue', { ok: true, createdWithGh: true });
+      // Another report: gh may publish it.
+      await reopenPlain(win, opened.dlg, 'OTHER');
+      expect(github?.disabled).toBe(false);
+      expect(statusOf(opened.dlg)).toBe('');
+      // The notice's report again, its log grown meanwhile: locked, and why.
+      opened.dlg.close();
+      await win.push('onConfigGoto', 'report:s1');
+      expect(github?.disabled).toBe(true);
+      expect(statusOf(opened.dlg)).toContain('Issue creado');
+      await win.settleNewest('reportGhAvailable', true);
+      await win.settleNewest('reportPreview', {
+        ok: true,
+        text: 'S1, more',
+        title: 'T',
+      });
+      expect(github?.disabled).toBe(true);
+      expect(statusOf(opened.dlg)).toContain('Issue creado');
+      github?.click();
+      expect(win.callCount('reportIssue')).toBe(1);
+    });
+
+    it('keeps the plain report locked while its text is the one gh published', async () => {
+      const opened = await openReport();
+      win = opened.win;
+      await win.settle('reportGhAvailable', true);
+      const github =
+        opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+      await publishWithGh(win, opened.dlg); // the report was 'REPORT'
+      await win.settle('reportIssue', { ok: true, createdWithGh: true });
+      opened.dlg.close();
+      await win.push('onConfigGoto', 'report:s1');
+      await win.settleNewest('reportGhAvailable', true);
+      await win.settleNewest('reportPreview', { ok: true, text: 'OTHER' });
+      expect(github?.disabled).toBe(false);
+      await reopenPlain(win, opened.dlg, 'REPORT');
+      expect(github?.disabled).toBe(true);
+      expect(statusOf(opened.dlg)).toContain('Issue creado');
+      // A plain report with other text is a new one.
+      await reopenPlain(win, opened.dlg, 'REPORT, with a new error');
+      expect(github?.disabled).toBe(false);
+      expect(statusOf(opened.dlg)).toBe('');
+    });
+  });
+
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {
     const opened = await openReport();
     win = opened.win;
@@ -519,7 +852,7 @@ describe('renderer/report-modal.ts', () => {
     const status = opened.dlg.querySelector('[data-status]')?.textContent ?? '';
     expect(status).toContain('gh no pudo crear el issue');
     expect(status).toContain('Formulario preparado');
-    expect(status).toContain('el texto revisado está en el portapapeles');
+    expect(status).toContain('el texto está en el portapapeles');
   });
 
   it('ignores a rejected preview', async () => {

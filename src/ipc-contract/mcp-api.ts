@@ -105,6 +105,18 @@ export interface McpAuditEntry {
   diff?: McpDiffLine[];
   /** Present while the change can still be undone (`undoMcpChange`). */
   undoToken?: string;
+  /** DevBar removed by itself what an assistant created as temporary. */
+  temporary?: {
+    kind: TemporaryMark['kind'];
+    /** Why it went: the lifetime it was created with. */
+    until: TemporaryLifetime;
+    /** The backup taken just before, which holds its definition. Unlike
+     *  `undoToken`, it stays once the removal is undone. */
+    backup: string;
+    /** The group it lived in, or was, to check who may see it once the
+     *  backup is gone; none for a workflow, nor in older entries. */
+    groupId?: string;
+  };
 }
 
 /** A column of the «Actividad» table, as it sorts. */
@@ -289,9 +301,44 @@ export interface McpState {
 export type McpMutationResult =
   { ok: true; state: McpState } | { ok: false; error: string };
 
+/**
+ * When DevBar removes what an assistant created as temporary: when DevBar
+ * quits, when its MCP session ends, after it runs, or at a deadline
+ * (src/main/mcp/temporary-items.ts).
+ */
+export type TemporaryLifetime =
+  'devbar_closes' | 'session_ends' | 'after_run' | 'after_time';
+
 /** The MCP calls of the window API (part of `DevBarApi`). */
+/**
+ * Something an assistant created as temporary: DevBar removes it by itself,
+ * and the windows mark it as such.
+ */
+export interface TemporaryMark {
+  kind: 'group' | 'command' | 'action' | 'prescript' | 'workflow';
+  /** The group it belongs to, or is; null for a workflow. */
+  groupId: string | null;
+  /** Its own id (a group's is its group id). */
+  id: string;
+  /** The assistant that created it, by the name the user approved. */
+  client: string;
+  /** When DevBar removes it. */
+  until: TemporaryLifetime;
+  /** `after_run`: how long after a run ends it goes (none: right away). */
+  seconds?: number;
+  /** When it goes, epoch ms, once that is set: `after_time`'s deadline, or
+   *  the countdown since an `after_run` item's last run ended. */
+  dueAt?: number;
+  /** Its time came while only temporary workflows still ran it (a
+   *  pre-script, or its group): it goes with the last of them. */
+  deferred?: true;
+}
+
 export interface McpApi {
   getMcpState(): Promise<McpState>;
+  /** What assistants created as temporary, and its changes. */
+  getMcpTemporary(): Promise<TemporaryMark[]>;
+  onMcpTemporary(callback: (marks: TemporaryMark[]) => void): () => void;
   /** Persists the switch and starts/stops the local endpoint. */
   setMcpEnabled(enabled: boolean): Promise<McpState>;
   /** Lets a pending (or revoked) client in, with these scopes on the defaults. */

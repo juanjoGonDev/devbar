@@ -4,7 +4,13 @@ import {
   makeCommandId,
   makePreScriptId,
 } from '../../../compound-id.js';
-import type { Group, LogEntry } from '../../../domain-types.js';
+import type {
+  Action,
+  Command,
+  Group,
+  LogEntry,
+  PreScript,
+} from '../../../domain-types.js';
 import type { GroupState } from '../../../ipc-contract.js';
 import { findGroup, ToolError, type ToolContext } from './tool-kit.js';
 
@@ -13,13 +19,62 @@ import { findGroup, ToolError, type ToolContext } from './tool-kit.js';
  * client's redactor), live status, log lines, and the shared log filters.
  */
 
-export function groupView(ctx: ToolContext, group: Group): unknown {
-  const env = (entries: Group['env']) =>
-    ctx.redact.env(entries).map((entry) => ({
-      key: entry.key,
-      value: entry.value,
-      enabled: entry.enabled,
-    }));
+/** What a view needs to hide secrets: the client's redactor. */
+type Redacting = Pick<ToolContext, 'redact'>;
+type View = Record<string, unknown>;
+
+const envView = (ctx: Redacting, entries: Group['env']) =>
+  ctx.redact.env(entries).map((entry) => ({
+    key: entry.key,
+    value: entry.value,
+    enabled: entry.enabled,
+  }));
+
+export function commandView(ctx: Redacting, command: Command): View {
+  return {
+    id: command.id,
+    name: command.name,
+    icon: command.icon,
+    iconColor: command.iconColor,
+    command: ctx.redact.text(command.command),
+    args: command.args.map((arg) => ctx.redact.text(arg)),
+    cwd: command.cwd,
+    env: envView(ctx, command.env),
+    autoStart: command.autoStart,
+    confirm: command.confirm,
+    schedule: command.schedule,
+    link: command.link ?? { mode: 'auto' },
+  };
+}
+
+export function actionView(ctx: Redacting, action: Action): View {
+  return {
+    id: action.id,
+    name: action.name,
+    icon: action.icon,
+    iconColor: action.iconColor,
+    command: ctx.redact.text(action.command),
+    args: action.args.map((arg) => ctx.redact.text(arg)),
+    env: envView(ctx, action.env),
+    inheritGroupEnv: action.inheritGroupEnv,
+    confirm: action.confirm,
+    schedule: action.schedule,
+  };
+}
+
+export function preScriptView(ctx: Redacting, script: PreScript): View {
+  return {
+    id: script.id,
+    name: script.name,
+    command: ctx.redact.text(script.command),
+    args: script.args.map((arg) => ctx.redact.text(arg)),
+    env: envView(ctx, script.env),
+    inheritGroupEnv: script.inheritGroupEnv,
+    timeoutMs: script.timeoutMs,
+  };
+}
+
+export function groupView(ctx: Redacting, group: Group): View {
   return {
     id: group.id,
     name: group.name,
@@ -28,42 +83,10 @@ export function groupView(ctx: ToolContext, group: Group): unknown {
     folder: group.path,
     mode: group.mode,
     hiddenInTray: group.hiddenInTray,
-    env: env(group.env),
-    commands: group.commands.map((command) => ({
-      id: command.id,
-      name: command.name,
-      icon: command.icon,
-      iconColor: command.iconColor,
-      command: ctx.redact.text(command.command),
-      args: command.args.map((arg) => ctx.redact.text(arg)),
-      cwd: command.cwd,
-      env: env(command.env),
-      autoStart: command.autoStart,
-      confirm: command.confirm,
-      schedule: command.schedule,
-      link: command.link ?? { mode: 'auto' },
-    })),
-    actions: group.actions.map((action) => ({
-      id: action.id,
-      name: action.name,
-      icon: action.icon,
-      iconColor: action.iconColor,
-      command: ctx.redact.text(action.command),
-      args: action.args.map((arg) => ctx.redact.text(arg)),
-      env: env(action.env),
-      inheritGroupEnv: action.inheritGroupEnv,
-      confirm: action.confirm,
-      schedule: action.schedule,
-    })),
-    preScripts: group.preScripts.map((script) => ({
-      id: script.id,
-      name: script.name,
-      command: ctx.redact.text(script.command),
-      args: script.args.map((arg) => ctx.redact.text(arg)),
-      env: env(script.env),
-      inheritGroupEnv: script.inheritGroupEnv,
-      timeoutMs: script.timeoutMs,
-    })),
+    env: envView(ctx, group.env),
+    commands: group.commands.map((command) => commandView(ctx, command)),
+    actions: group.actions.map((action) => actionView(ctx, action)),
+    preScripts: group.preScripts.map((script) => preScriptView(ctx, script)),
   };
 }
 

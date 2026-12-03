@@ -4,45 +4,55 @@ import {
   GH_BODY_EMPTY,
   GH_BODY_MAX,
   GH_BODY_TOO_LONG,
+  GH_TITLE_MAX,
   ghBodyError,
+  ghTitleError,
 } from '../src/gh-body.js';
+import type { ReportOrigin } from '../src/ipc-contract.js';
+import { paintIssuePreview } from './report-preview.js';
 
 /**
- * The «Reportar fallo» dialog: explains what is about to happen (the
- * report template is copied to the clipboard, then GitHub opens with the
- * form pre-filled when the URL budget allows it) and offers a copy-only
- * path for whoever prefers to paste the report themselves. With the gh CLI
- * installed and logged in, the GitHub button first shows the text gh will
- * publish, editable; only «Publicar en GitHub» creates the issue.
+ * The «Reportar fallo» dialog. It opens on a preview of the issue as GitHub
+ * will show it, the template's sections filled in; «Editar» changes its
+ * title and Markdown. With the gh CLI installed and logged in, «Publicar en
+ * GitHub» creates the issue with the user's account; without it, «Abrir en
+ * GitHub» opens the form pre-filled (as much as the URL allows) with the
+ * whole text on the clipboard. Main redacts the text again either way.
  *
- * The dialog STAYS OPEN after either action: the status line under the
- * buttons is the feedback, and the user may want to copy again or go
- * back. Only Volver, the × button or a backdrop click dismiss it.
+ * The dialog STAYS OPEN after an action: the status line is the feedback.
+ * Volver and × dismiss it; so do a click outside and Escape, unless the
+ * user edited the text.
  */
 
 let dialog: HTMLDialogElement | null = null;
+/** The report a notice opened (its id, main keeps the text), or none. */
+let subject: string | undefined;
 
-const GITHUB_LABEL = 'Reportar bug en GitHub';
-const GH_LABEL = 'Crear issue con gh';
+const GITHUB_LABEL = 'Abrir en GitHub';
+const GH_LABEL = 'Publicar en GitHub';
 const GH_CHECKING = 'Comprobando gh…';
 const SENDING = 'Enviando el informe a GitHub…';
+const DISCARD =
+  'Tienes cambios sin guardar en este reporte. ¿Abrir el otro y descartarlos?';
 
 /** Whether the open dialog announced gh: only then does the click use it. */
 let viaGh = false;
 /** gh already created this report's issue (even if its page never opened). */
 let issueCreated = false;
-/** What the dialog said about that issue: a reopen says it again. */
-let createdOutcome: Outcome | null = null;
-/** The report text this open previewed, and the one that issue came from:
- *  only a reopen with a different report may start a new issue. */
+/** The report text this open loaded. */
 let previewBody: string | null = null;
-let createdFrom: string | null = null;
-/** gh could not tell whether it created the issue: no other may start this
- *  session — a changed preview (gh's own warning in app.log) is no proof. */
-let createdMaybe = false;
+let previewTitle = '';
+/** Each report gh created, or may have (by subject, a plain one undefined):
+ *  what the dialog said, and the text the click's open had loaded. A reopen
+ *  says it again and stays locked, even after another report opened. Only a
+ *  plain report with other text is a new one, and not when gh could not
+ *  tell (MAYBE): its own warning in app.log changes the text, no proof. */
+const created = new Map<string | undefined, [Outcome, string | null]>();
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
+
+type Tab = 'preview' | 'edit';
 
 function build(): HTMLDialogElement {
   const next = document.createElement('dialog');
@@ -54,58 +64,105 @@ function build(): HTMLDialogElement {
       <button type="button" class="modal-close" data-close aria-label="Cerrar"><span class="icon" data-icon="x"></span></button>
     </header>
     <div class="modal-body">
-      <p>
-        Al continuar se copia al portapapeles la plantilla del informe
-        (versión, sistema, errores y avisos recientes y últimas líneas de
-        <code>app.log</code>), ya limpia de credenciales, y se abre GitHub
-        con el formulario pre-relleno cuando la URL no es demasiado larga.
-      </p>
-      <p class="small" data-gh-note hidden>
-        Tienes la CLI <code>gh</code> con la sesión iniciada: el issue se
-        creará en GitHub con tu cuenta. Antes podrás revisar (y editar) el
-        texto que se publicará.
-      </p>
-      <p class="small" data-summary></p>
-      <details data-preview hidden>
-        <summary class="small">Ver el informe</summary>
-        <pre class="small report-preview"></pre>
-      </details>
-      <div class="report-gh-review" data-gh-review hidden>
-        <p class="small">
-          Esto es lo que se publicará en GitHub con tu cuenta de
-          <code>gh</code>; puedes editarlo. Antes de publicar se vuelven a
-          quitar credenciales y rutas personales: revisa que no quede ningún
-          otro dato privado.
-        </p>
-        <textarea class="report-preview" data-gh-body rows="12" maxlength="${String(GH_BODY_MAX)}" spellcheck="false" aria-label="Texto del issue"></textarea>
-        <div class="report-gh-actions">
-          <button type="button" class="small-btn" data-gh-cancel>Cancelar</button>
-          <button type="button" class="small-btn primary" data-gh-publish>Publicar en GitHub</button>
-        </div>
+      <p class="report-origin" data-origin role="note" hidden></p>
+      <div class="detail-tabs report-tabs" role="tablist" aria-label="Reporte">
+        <button type="button" class="detail-tab" role="tab" id="report-tab-preview" aria-controls="report-panel-preview" data-tab="preview">Vista previa</button>
+        <button type="button" class="detail-tab" role="tab" id="report-tab-edit" aria-controls="report-panel-edit" data-tab="edit">Editar</button>
       </div>
+      <div class="detail-panel" role="tabpanel" id="report-panel-preview" aria-labelledby="report-tab-preview" data-panel="preview">
+        <article class="issue-preview">
+          <header class="issue-preview-head">
+            <h3 class="issue-preview-title" data-issue-title></h3>
+            <p class="issue-preview-meta"><span class="issue-state">Abierto</span><span class="issue-label">bug</span><span data-issue-where></span></p>
+          </header>
+          <div class="issue-preview-body" data-issue-body></div>
+        </article>
+      </div>
+      <div class="detail-panel report-edit" role="tabpanel" id="report-panel-edit" aria-labelledby="report-tab-edit" data-panel="edit" hidden>
+        <label class="report-field">Título
+          <input type="text" data-gh-title maxlength="${String(GH_TITLE_MAX)}" spellcheck="false">
+        </label>
+        <label class="report-field">Texto, en Markdown como en GitHub
+          <textarea data-gh-body rows="14" maxlength="${String(GH_BODY_MAX)}" spellcheck="false"></textarea>
+        </label>
+      </div>
+      <p class="muted small" data-summary></p>
+      <p class="muted small">Sin credenciales ni rutas personales: se quitan al prepararlo y otra vez al publicar. Revisa que no quede ningún otro dato privado.</p>
       <p class="muted small" data-status role="status"></p>
     </div>
     <div class="modal-actions">
-      <button type="button" class="small-btn with-icon" data-copy><span class="icon" data-icon="copy"></span> Copiar reporte</button>
+      <button type="button" class="small-btn with-icon" data-copy><span class="icon" data-icon="copy"></span> Copiar markdown</button>
       <button type="button" class="small-btn" data-back>Volver</button>
       <button type="button" class="small-btn primary" data-github>${GITHUB_LABEL}</button>
     </div>`;
   hydrateIcons(next);
   document.body.appendChild(next);
-  // A stray click outside must not throw away the text under review.
-  wireModal(next, {
-    keepOpen: () =>
-      next.querySelector<HTMLElement>('[data-gh-review]')?.hidden === false,
-  });
-  // Escape over the review closes the review alone, like «Cancelar».
+  // A stray click outside, or Escape, must not throw away edited text.
+  wireModal(next, { keepOpen: () => edited(next) });
   next.addEventListener('cancel', (event) => {
-    if (next.querySelector<HTMLElement>('[data-gh-review]')?.hidden !== false)
-      return;
-    event.preventDefault();
-    showReview(next, false);
-    focusGithub(next);
+    if (edited(next)) event.preventDefault();
   });
+  for (const tab of next.querySelectorAll<HTMLButtonElement>('[data-tab]'))
+    tab.addEventListener('click', () => selectTab(next, tabOf(tab)));
+  next
+    .querySelector('[role="tablist"]')
+    ?.addEventListener('keydown', (event) => {
+      const key = (event as KeyboardEvent).key;
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return;
+      event.preventDefault();
+      const tab: Tab =
+        key === 'Home' || (key !== 'End' && selectedTab(next) === 'edit')
+          ? 'preview'
+          : 'edit';
+      selectTab(next, tab);
+      next.querySelector<HTMLElement>(`[data-tab="${tab}"]`)?.focus();
+    });
+  // A link in the preview leads nowhere: it is only how GitHub will show it.
+  next
+    .querySelector('[data-issue-body]')
+    ?.addEventListener('click', (event) => {
+      if ((event.target as Element).closest('a')) event.preventDefault();
+    });
   return next;
+}
+
+const tabOf = (button: HTMLElement): Tab =>
+  button.dataset.tab === 'edit' ? 'edit' : 'preview';
+
+function selectedTab(dlg: HTMLDialogElement): Tab {
+  const on = dlg.querySelector<HTMLElement>('[data-tab][aria-selected="true"]');
+  return on ? tabOf(on) : 'preview';
+}
+
+const field = <T extends HTMLElement>(dlg: HTMLDialogElement, name: string) =>
+  dlg.querySelector<T>(`[data-gh-${name}]`);
+const titleOf = (dlg: HTMLDialogElement): string =>
+  field<HTMLInputElement>(dlg, 'title')?.value ?? '';
+const bodyOf = (dlg: HTMLDialogElement): string =>
+  field<HTMLTextAreaElement>(dlg, 'body')?.value ?? '';
+
+/** The user changed what this open loaded: the dialog keeps it open. */
+function edited(dlg: HTMLDialogElement): boolean {
+  return (
+    previewBody !== null &&
+    (bodyOf(dlg) !== previewBody || titleOf(dlg) !== previewTitle)
+  );
+}
+
+function paint(dlg: HTMLDialogElement): void {
+  paintIssuePreview(dlg, titleOf(dlg), bodyOf(dlg), viaGh);
+}
+
+/** Preview or edit; the preview is painted from what the editor holds. */
+function selectTab(dlg: HTMLDialogElement, tab: Tab): void {
+  for (const button of dlg.querySelectorAll<HTMLButtonElement>('[data-tab]')) {
+    const on = tabOf(button) === tab;
+    button.setAttribute('aria-selected', String(on));
+    button.tabIndex = on ? 0 : -1;
+  }
+  for (const panel of dlg.querySelectorAll<HTMLElement>('[data-panel]'))
+    panel.hidden = panel.dataset.panel !== tab;
+  if (tab === 'preview') paint(dlg);
 }
 
 /** A leading check icon marks the outcomes that did what was asked. */
@@ -133,55 +190,71 @@ function summaryText(errors: number, warnings: number): string {
   return `Se incluirán ${plural(errors, 'error', 'errores')} y ${plural(warnings, 'aviso', 'avisos')} recientes`;
 }
 
+/** Who detected what the report is about: said before anything else. */
+function originText(origin: ReportOrigin): string {
+  return origin.kind === 'error'
+    ? 'DevBar ha detectado un error y te propone reportarlo. Si sabes qué estabas haciendo, añádelo antes de publicar.'
+    : `«${origin.client}» ha detectado un problema y te propone reportarlo. Su descripción la ha escrito una IA y no está verificada: revísala antes de publicar.`;
+}
+
 /** Each open asks again; only the newest answer may paint the dialog. */
 let previewGeneration = 0;
-/** This open's preview answered: until then the review has nothing to show. */
+/** This open's preview answered: until then there is nothing to send. */
 let previewAnswered = false;
 /** This open learnt whether gh will be used. */
 let ghAnswered = false;
 
 /**
  * The GitHub button waits for both answers (its label must not change under
- * a pointer, and gh's review needs this open's text), and stays locked while
- * a report is on its way or once its issue exists.
+ * a pointer, and it sends this open's text), and stays locked while a
+ * report is on its way or once its issue exists.
  */
 function lockGithub(dlg: HTMLDialogElement): void {
   const button = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (button)
     button.disabled =
-      publishing || issueCreated || !ghAnswered || (viaGh && !previewAnswered);
+      publishing || issueCreated || !ghAnswered || !previewAnswered;
 }
 
 async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
   const generation = ++previewGeneration;
   previewBody = null;
-  // What gh would publish, from THIS open's preview: the review starts
-  // there, and keeps the user's edits until the dialog is opened again.
-  const ghBody = dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]');
-  if (ghBody) ghBody.value = '';
+  previewTitle = '';
+  // This open's report: the editor starts there, and keeps the user's
+  // edits until the dialog is opened again.
+  const body = field<HTMLTextAreaElement>(dlg, 'body');
+  const title = field<HTMLInputElement>(dlg, 'title');
+  if (body) body.value = '';
+  if (title) title.value = '';
+  const origin = dlg.querySelector<HTMLElement>('[data-origin]');
+  if (origin) origin.hidden = true;
   previewAnswered = false;
   const summary = dlg.querySelector<HTMLElement>('[data-summary]');
-  const details = dlg.querySelector<HTMLElement>('[data-preview]');
-  const pre = details?.querySelector('pre');
   if (summary) summary.textContent = '';
-  if (details) details.hidden = true;
+  paint(dlg);
   try {
-    const res = await window.api.reportPreview();
+    const res = await window.api.reportPreview(subject);
     if (generation !== previewGeneration || !res.ok) return;
+    if (origin && res.origin) {
+      origin.textContent = originText(res.origin);
+      origin.hidden = false;
+    }
+    previewTitle = res.title ?? '';
+    if (title) title.value = previewTitle;
     if (summary)
       summary.textContent = summaryText(res.errors ?? 0, res.warnings ?? 0);
-    if (pre) pre.textContent = res.text ?? '';
-    if (details) details.hidden = false;
     previewBody = res.ghBody ?? res.text ?? '';
-    if (ghBody) ghBody.value = previewBody;
-    if (
-      issueCreated &&
-      !createdMaybe &&
-      !publishing &&
-      previewBody !== createdFrom
-    ) {
-      issueCreated = false; // a new report: gh may publish it
-      createdOutcome = null;
+    if (body) body.value = previewBody;
+    paint(dlg);
+    // Not a report gh created (another's answer came while this one showed),
+    // or a plain one with other text: a new report, gh may publish it.
+    const known = created.get(subject);
+    const renewed =
+      !known ||
+      (subject === undefined && known[0] !== MAYBE && previewBody !== known[1]);
+    if (issueCreated && !publishing && renewed) {
+      issueCreated = false;
+      created.delete(subject);
       setStatus(dlg, null);
     }
   } catch {
@@ -201,8 +274,7 @@ function showGitHubPath(dlg: HTMLDialogElement, gh: boolean): void {
   viaGh = gh;
   const button = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (button) button.textContent = gh ? GH_LABEL : GITHUB_LABEL;
-  const note = dlg.querySelector<HTMLElement>('[data-gh-note]');
-  if (note) note.hidden = !gh;
+  paint(dlg);
 }
 
 async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
@@ -227,14 +299,7 @@ async function loadGhAvailability(dlg: HTMLDialogElement): Promise<void> {
   }
 }
 
-/**
- * GitHub-path feedback. The report is ALWAYS on the clipboard, so every
- * outcome says so: the pre-filled form can still arrive short (the URL
- * budget trims the log excerpt) or not arrive at all (GitHub answers an
- * error page, the browser never opens), and a user who was never told
- * about the clipboard has no way back from any of that.
- */
-function githubOutcomeMessage(res: {
+interface ReportResult {
   ok: boolean;
   error?: string;
   bodyIncluded?: boolean;
@@ -243,18 +308,25 @@ function githubOutcomeMessage(res: {
   ghFailed?: boolean;
   ghUncertain?: boolean;
   url?: string;
-}): Outcome {
-  if (res.ghUncertain)
-    return {
-      ok: false,
-      message:
-        'Puede que el issue se haya creado; revisa los issues de DevBar en GitHub antes de enviarlo otra vez',
-    };
-  // gh's path copied the text the user reviewed, not the whole report.
-  const copiedText =
-    res.createdWithGh || res.ghFailed
-      ? 'el texto revisado está en el portapapeles'
-      : 'el informe completo sigue en el portapapeles';
+}
+
+/** gh could not tell whether it created the issue. */
+const MAYBE: Outcome = {
+  ok: false,
+  message:
+    'Puede que el issue se haya creado; revisa los issues de DevBar en GitHub antes de enviarlo otra vez',
+};
+
+/**
+ * GitHub-path feedback. The text is ALWAYS on the clipboard, so every
+ * outcome says so: the pre-filled form can still arrive short (the URL
+ * budget trims it) or not arrive at all (GitHub answers an error page, the
+ * browser never opens), and a user who was never told about the clipboard
+ * has no way back from any of that.
+ */
+function githubOutcomeMessage(res: ReportResult): Outcome {
+  if (res.ghUncertain) return MAYBE;
+  const copiedText = 'el texto está en el portapapeles';
   if (res.createdWithGh)
     return {
       ok: true,
@@ -280,7 +352,7 @@ function githubOutcomeMessage(res: {
       }
     : {
         ok: false,
-        // Main judged the reviewed text with the same rule as the dialog.
+        // Main judged the text with the same rule as the dialog.
         message:
           res.error === GH_BODY_EMPTY || res.error === GH_BODY_TOO_LONG
             ? res.error
@@ -290,26 +362,8 @@ function githubOutcomeMessage(res: {
 
 async function runAction(
   dlg: HTMLDialogElement,
-  action: () => Promise<{
-    ok: boolean;
-    bodyIncluded?: boolean;
-    copied?: boolean;
-    createdWithGh?: boolean;
-    ghFailed?: boolean;
-    ghUncertain?: boolean;
-    url?: string;
-    error?: string;
-  }>,
-  success: (res: {
-    ok: boolean;
-    error?: string;
-    bodyIncluded?: boolean;
-    copied?: boolean;
-    createdWithGh?: boolean;
-    ghFailed?: boolean;
-    ghUncertain?: boolean;
-    url?: string;
-  }) => Outcome,
+  action: () => Promise<ReportResult>,
+  success: (res: ReportResult) => Outcome,
   failure: string,
 ): Promise<void> {
   // «Volver» stays: closing never stops what is already on its way.
@@ -317,6 +371,7 @@ async function runAction(
     '.modal-actions button:not([data-back])',
   );
   buttons.forEach((b) => (b.disabled = true));
+  const [about, from] = [subject, previewBody]; // the report this click sends
   try {
     const res = await action();
     // Created, or maybe created: either way gh does not send it again —
@@ -325,9 +380,7 @@ async function runAction(
     const outcome = success(res);
     if (res.createdWithGh || res.ghUncertain) {
       issueCreated = true;
-      createdMaybe ||= res.ghUncertain === true;
-      createdOutcome = outcome;
-      createdFrom = previewBody;
+      created.set(about, [outcome, from]);
     }
     setStatus(dlg, outcome);
   } catch {
@@ -340,22 +393,32 @@ async function runAction(
 }
 
 /**
- * The review of what gh will publish. Closing it hands the focus back to
- * the GitHub button, or to «Volver» while that one is locked.
+ * Why the text cannot be sent, said in the editor with the focus on the
+ * field at fault; null when it can. The title first, unless it does not go
+ * (a copy): it is what GitHub lists the issue by, and a notice's title may
+ * come from an assistant.
  */
-function showReview(dlg: HTMLDialogElement, open: boolean): void {
-  const review = dlg.querySelector<HTMLElement>('[data-gh-review]');
-  if (review) review.hidden = !open;
-  if (open) dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.focus();
+function refuse(dlg: HTMLDialogElement, title = true): string | null {
+  const badTitle = title ? ghTitleError(titleOf(dlg)) : null;
+  const invalid = badTitle ?? ghBodyError(bodyOf(dlg));
+  if (!invalid) return null;
+  setStatus(dlg, { ok: false, message: invalid });
+  selectTab(dlg, 'edit');
+  field(dlg, badTitle ? 'title' : 'body')?.focus();
+  return invalid;
 }
 
-function focusGithub(dlg: HTMLDialogElement): void {
-  const github = dlg.querySelector<HTMLButtonElement>('[data-github]');
-  if (github && !github.disabled) github.focus();
-  else dlg.querySelector<HTMLButtonElement>('[data-back]')?.focus();
-}
-
-export function openReportModal(): void {
+/** `about`: the id of the report a notice opened; none for a plain one. */
+export function openReportModal(about?: string): void {
+  // Edited text stays for the same report, and for another one on a no.
+  if (dialog?.isConnected && dialog.open && edited(dialog))
+    if (about === subject || !confirm(DISCARD)) return;
+  subject = about;
+  // gh created this one, or may have: locked, and says so again.
+  const known = created.get(subject);
+  issueCreated = known !== undefined;
+  /** This open's report, for every request it makes. */
+  const aboutIt = subject === undefined ? {} : { subject };
   // A fresh jsdom document (tests, or a re-created window) invalidates the
   // cached element: rebuild rather than resurrect a node from a dead tree.
   if (dialog && !dialog.isConnected) dialog = null;
@@ -365,13 +428,9 @@ export function openReportModal(): void {
   // so does one whose issue exists, or may: until a new report starts.
   setStatus(
     dlg,
-    publishing
-      ? { ok: false, message: SENDING }
-      : issueCreated
-        ? createdOutcome
-        : null,
+    publishing ? { ok: false, message: SENDING } : (known?.[0] ?? null),
   );
-  showReview(dlg, false);
+  selectTab(dlg, 'preview');
   void loadPreview(dlg);
   void loadGhAvailability(dlg);
   lockGithub(dlg);
@@ -381,37 +440,29 @@ export function openReportModal(): void {
   const github = dlg.querySelector<HTMLButtonElement>('[data-github]');
   if (github)
     github.onclick = () => {
-      if (github.disabled) return;
-      // gh publishes at once: the text is shown for review first.
-      if (viaGh) {
-        showReview(dlg, true);
+      if (github.disabled || issueCreated || publishing) return;
+      // Without a preview there is no text of this open: main's own report
+      // goes instead, to the form (gh never publishes what nobody saw).
+      if (previewBody === null && !viaGh) {
+        void runAction(
+          dlg,
+          () => window.api.reportIssue({ viaGh: false, ...aboutIt }),
+          githubOutcomeMessage,
+          'No se pudo preparar',
+        );
         return;
       }
-      void runAction(
-        dlg,
-        () => window.api.reportIssue({ viaGh }),
-        (res) => githubOutcomeMessage(res),
-        'No se pudo preparar',
-      );
-    };
-  const cancel = dlg.querySelector<HTMLButtonElement>('[data-gh-cancel]');
-  if (cancel)
-    cancel.onclick = () => {
-      showReview(dlg, false);
-      focusGithub(dlg);
-    };
-  const publish = dlg.querySelector<HTMLButtonElement>('[data-gh-publish]');
-  if (publish)
-    publish.onclick = () => {
-      if (issueCreated || publishing) return;
-      const body =
-        dlg.querySelector<HTMLTextAreaElement>('[data-gh-body]')?.value ?? '';
-      const invalid = ghBodyError(body);
-      if (invalid) {
-        setStatus(dlg, { ok: false, message: invalid });
+      if (refuse(dlg)) return;
+      const text = { body: bodyOf(dlg), title: titleOf(dlg), ...aboutIt };
+      if (!viaGh) {
+        void runAction(
+          dlg,
+          () => window.api.reportIssue({ viaGh: false, ...text }),
+          githubOutcomeMessage,
+          'No se pudo preparar',
+        );
         return;
       }
-      showReview(dlg, false);
       publishing = true;
       setStatus(dlg, { ok: false, message: SENDING });
       // The GitHub button is locked meanwhile: «Volver» stays usable.
@@ -419,22 +470,29 @@ export function openReportModal(): void {
       void runAction(
         dlg,
         () =>
-          window.api.reportIssue({ viaGh: true, body }).finally(() => {
+          window.api.reportIssue({ viaGh: true, ...text }).finally(() => {
             publishing = false;
           }),
-        (res) => githubOutcomeMessage(res),
+        githubOutcomeMessage,
         'No se pudo preparar',
       );
     };
   const copy = dlg.querySelector<HTMLButtonElement>('[data-copy]');
   if (copy)
     copy.onclick = () => {
+      // What the editor holds, once there is something (GitHub must take
+      // it; no title goes); else main's report.
+      const body = previewBody === null ? undefined : bodyOf(dlg);
+      if (body !== undefined && refuse(dlg, false)) return;
       void runAction(
         dlg,
-        () => window.api.copyReport(),
+        () =>
+          body === undefined
+            ? window.api.copyReport(subject)
+            : window.api.copyReport(subject, body),
         (res) =>
           res.ok
-            ? { ok: true, message: 'Informe copiado al portapapeles' }
+            ? { ok: true, message: 'Markdown copiado al portapapeles' }
             : { ok: false, message: 'No se pudo copiar' },
         'No se pudo copiar el informe',
       );

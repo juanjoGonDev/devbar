@@ -72,6 +72,9 @@ interface Recorded {
   toasts: { kind: string; message: string }[];
   overlays: (number | null)[];
   stops: string[];
+  loggedErrors: string[];
+  reports: string[];
+  previews: boolean[];
 }
 
 let recorded: Recorded;
@@ -80,6 +83,8 @@ let bundle: string | null;
 let refusal: string | null;
 /** Why the install modal could not open, when it cannot. */
 let promptFailure: Error | null;
+/** Whether DevBar may show a notice right now. */
+let reportsOpen: boolean;
 
 function makeHooks(): DevHooks {
   return {
@@ -111,6 +116,17 @@ function makeHooks(): DevHooks {
       return Promise.resolve();
     },
     toast: (kind, message) => void recorded.toasts.push({ kind, message }),
+    logError: (message) => void recorded.loggedErrors.push(message),
+    previewTemporary: (on) => void recorded.previews.push(on),
+    problemReports: {
+      resetLimits: () => void recorded.reports.push('reset'),
+      assistantProposed: (draft) => {
+        recorded.reports.push(`propose:${draft.client}`);
+        return reportsOpen;
+      },
+      pending: () => [{ id: 'a' }, { id: 'b' }],
+      settle: (id) => void recorded.reports.push(`settle:${id}`),
+    },
     currentVersion: () => '0.9.2',
     fixtures: {
       environment: () => ({
@@ -149,6 +165,7 @@ describe('src/dev/dev-ipc.ts', () => {
     bundle = '/Applications/DevBar.app';
     refusal = null;
     promptFailure = null;
+    reportsOpen = true;
     recorded = {
       simulatedUpdate: [],
       trayColor: [],
@@ -162,6 +179,9 @@ describe('src/dev/dev-ipc.ts', () => {
       toasts: [],
       overlays: [],
       stops: [],
+      loggedErrors: [],
+      reports: [],
+      previews: [],
     };
     registerDevIpc(makeHooks());
   });
@@ -188,7 +208,10 @@ describe('src/dev/dev-ipc.ts', () => {
   describe('registration', () => {
     it('claims exactly the dev channels the preload bridge invokes', () => {
       expect([...registry.keys()].sort()).toEqual([
+        'dev:aiReport',
+        'dev:clearReports',
         'dev:clearUpdate',
+        'dev:errorReport',
         'dev:fixtureGroupsStatus',
         'dev:setFixtureGroups',
         'dev:simulateBanner',
@@ -201,6 +224,7 @@ describe('src/dev/dev-ipc.ts', () => {
         'dev:simulateTrayColor',
         'dev:simulateTrayCount',
         'dev:simulateUpdate',
+        'dev:temporaryPreview',
       ]);
     });
   });
@@ -431,6 +455,43 @@ describe('src/dev/dev-ipc.ts', () => {
 
       expect(result).toEqual({ ok: true, version: '0.10.0' });
       expect(recorded.installPrompts).toEqual(['0.10.0']);
+    });
+  });
+
+  describe('report notices', () => {
+    it('logs a real error, with the limits reset so its notice shows now', async () => {
+      await expect(fire('dev:errorReport')).resolves.toEqual({
+        ok: true,
+      });
+      expect(recorded.reports).toEqual(['reset']);
+      expect(recorded.loggedErrors).toEqual([
+        expect.stringContaining('DevBar ha detectado un error'),
+      ]);
+    });
+
+    it("proposes an assistant's report, and says when none can show", async () => {
+      await expect(fire('dev:aiReport')).resolves.toEqual({
+        ok: true,
+      });
+      expect(recorded.reports).toEqual([
+        'reset',
+        'propose:Claude Code (simulado)',
+      ]);
+      reportsOpen = false;
+      await expect(fire('dev:aiReport')).resolves.toMatchObject({ ok: false });
+      expect(recorded.toasts.at(-1)?.kind).toBe('error');
+    });
+
+    it('marks sample items as temporary, and takes the marks away', async () => {
+      await fire('dev:temporaryPreview', { on: true });
+      await fire('dev:temporaryPreview', { on: false });
+      await fire('dev:temporaryPreview', 'yes');
+      expect(recorded.previews).toEqual([true, false, false]);
+    });
+
+    it('empties the tray strip', async () => {
+      await fire('dev:clearReports');
+      expect(recorded.reports).toEqual(['settle:a', 'settle:b']);
     });
   });
 

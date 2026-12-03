@@ -18,3 +18,14 @@ export function ghBodyError(body: unknown): string | null {
   if (typeof body !== 'string' || !body.trim()) return GH_BODY_EMPTY;
   return body.length > GH_BODY_MAX ? GH_BODY_TOO_LONG : null;
 }
+
+/** GitHub refuses an issue title over 256 characters. */
+export const GH_TITLE_MAX = 256;
+const GH_TITLE_EMPTY = 'El título está vacío';
+const GH_TITLE_TOO_LONG = 'El título supera el límite de GitHub';
+
+/** Why gh may not publish `title`, or null when it may. */
+export function ghTitleError(title: unknown): string | null {
+  if (typeof title !== 'string' || !title.trim()) return GH_TITLE_EMPTY;
+  return title.length > GH_TITLE_MAX ? GH_TITLE_TOO_LONG : null;
+}

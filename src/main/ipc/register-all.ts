@@ -96,6 +96,7 @@ export interface RegisterAllDeps {
   remote: RemoteIpcDeps['remote'];
   mcp: McpIpcDeps['mcp'];
   portsOf: PortsIpcDeps['portsOf'];
+  problemReports: AppIpcDeps['problemReports'];
 }
 
 export function registerAllIpc(ipc: IpcRegistrar, deps: RegisterAllDeps): void {

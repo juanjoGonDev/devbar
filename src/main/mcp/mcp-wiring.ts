@@ -26,6 +26,7 @@ import {
 import { localEndpoint } from './local-endpoint.js';
 import { mcpRuntime, type McpRuntimeWiring } from './runtime.js';
 import { MCP_TOOLS } from './tools/catalog.js';
+import type { ProblemReports } from '../problem-reports.js';
 
 /**
  * The MCP server wired to the real collaborators: the config store, the disk,
@@ -80,7 +81,7 @@ const timers = {
 /** What a local endpoint is built from. */
 export type McpCore = Omit<McpParts, 'control'>;
 
-/** The app's MCP folder (socket, token, audit, backups). */
+/** The app's MCP folder (socket, token, audit, backups, temporary items). */
 function mcpHome(appHomeDir: string): string {
   return path.join(appHomeDir, 'mcp');
 }
@@ -184,6 +185,8 @@ interface McpAppWiring extends McpRuntimeWiring {
     ensureConfigWindow(options?: { goto?: string; urgent?: boolean }): void;
   };
   notifications: { showBannerNotification: McpWiring['showBanner'] };
+  /** A bug report an assistant proposes: a notice for the user. */
+  problemReports: Pick<ProblemReports, 'assistantProposed'>;
 }
 
 /** The MCP control surface, plus the tap its config tools write through. */
@@ -226,7 +229,17 @@ export function mcpFor(app: McpAppWiring): McpApp {
     },
     {
       endpointFor: (core) =>
-        localEndpoint({ ...core, changes }, runtime, app.host.appVersion()),
+        localEndpoint(
+          {
+            ...core,
+            changes,
+            proposeReport: app.problemReports.assistantProposed,
+            temporaryChanged: (marks) =>
+              sendToRenderers(app.registry, 'mcp:temporary', marks),
+          },
+          runtime,
+          app.host.appVersion(),
+        ),
       restore: (entry) =>
         entry.undoToken
           ? changes.restore(entry.undoToken)
@@ -239,15 +252,16 @@ export function mcpFor(app: McpAppWiring): McpApp {
   return Object.assign(parts.control, { tapIpc: tap.tap });
 }
 
-/** «Control remoto»'s close, with the MCP endpoint closing alongside. */
+/** «Control remoto»'s close, with the MCP endpoint closing alongside: done
+ *  once what assistants made temporary until DevBar closes is gone. */
 export function withMcpShutdown(
   remote: { close(): void },
   control: Pick<McpControl, 'shutdown'>,
-): { close(): void } {
+): { close(): Promise<void> } {
   return {
     close: () => {
       remote.close();
-      void control.shutdown();
+      return control.shutdown();
     },
   };
 }

@@ -244,6 +244,9 @@ const FORWARDS: readonly Forward[] = [
     'dev:simulateToast',
     [{ kind: 'error' }],
   ],
+  ['dev.clearReports', (api) => api.dev.clearReports(), 'dev:clearReports', []],
+  ['dev.errorReport', (api) => api.dev.errorReport(), 'dev:errorReport', []],
+  ['dev.aiReport', (api) => api.dev.aiReport(), 'dev:aiReport', []],
   [
     'dev.fixtureGroupsStatus',
     (api) => api.dev.fixtureGroupsStatus(),
@@ -268,6 +271,10 @@ const FORWARDS: readonly Forward[] = [
     'window:openConfigChangelog',
     [],
   ],
+  ['openReport', (api) => api.openReport('a1'), 'window:openReport', ['a1']],
+  ['pendingReports', (api) => api.pendingReports(), 'reports:list', []],
+  ['getMcpTemporary', (api) => api.getMcpTemporary(), 'mcp:temporary', []],
+  ['dismissReport', (api) => api.dismissReport('a'), 'reports:dismiss', ['a']],
   ['hideTray', (api) => api.hideTray(), 'window:hideTray', []],
   [
     'openLogs',
@@ -545,7 +552,7 @@ const FORWARDS: readonly Forward[] = [
     'app:reportGhAvailable',
     [],
   ],
-  ['copyReport', (api) => api.copyReport(), 'app:copyReport', []],
+  ['copyReport', (api) => api.copyReport('s1'), 'app:copyReport', ['s1']],
   ['reportPreview', (api) => api.reportPreview(), 'app:reportPreview', []],
   [
     'openNotificationSettings',
@@ -650,6 +657,8 @@ const SUBSCRIPTIONS: readonly SubscriptionCase[] = [
   ['onConfigGoto', (api, cb) => api.onConfigGoto(cb), 'config:goto'],
   ['onUpdateStatus', (api, cb) => api.onUpdateStatus(cb), 'updates:status'],
   ['onUpdatePhase', (api, cb) => api.onUpdatePhase(cb), 'updates:phase'],
+  ['onPendingReports', (api, cb) => api.onPendingReports(cb), 'reports:list'],
+  ['onMcpTemporary', (api, cb) => api.onMcpTemporary(cb), 'mcp:temporary'],
   [
     'onWorkflowsUpdate',
     (api, cb) => api.onWorkflowsUpdate(cb),

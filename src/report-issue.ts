@@ -78,6 +78,22 @@ interface BodySections {
   previousLogTail?: string;
 }
 
+/**
+ * What a report is about beyond the user's own words: an error DevBar
+ * recorded, or a problem a connected assistant (MCP) found. An assistant's
+ * text is untrusted: it is redacted like the log, only ever rendered as
+ * code, and published only when the user does it from DevBar.
+ */
+export type ReportSubject =
+  | { kind: 'error'; problem: ProblemEntry }
+  | {
+      kind: 'assistant';
+      client: string;
+      title: string;
+      description: string;
+      steps?: string | undefined;
+    };
+
 interface IssueContext {
   version: string;
   platform: string;
@@ -85,10 +101,31 @@ interface IssueContext {
   electron: string;
   node: string;
   osRelease: string;
+  subject?: ReportSubject | undefined;
+  /** The title the user reviewed: it wins over the derived one. */
+  title?: string | undefined;
+}
+
+const SUBJECT_TITLE_CHARS = 100;
+const ERROR_TITLE_CHARS = 80;
+const CLIENT_NAME_CHARS = 60;
+
+/** One line, no control characters, at most `max` chars. */
+export function oneLine(text: string, max: number): string {
+  const flat = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/u, '')}…`;
 }
 
 export function issueTitle(ctx: IssueContext): string {
-  return `Reporte de fallo — DevBar ${ctx.version} (${ctx.platform}-${ctx.arch})`;
+  if (ctx.title) return ctx.title;
+  const where = `DevBar ${ctx.version} (${ctx.platform}-${ctx.arch})`;
+  const subject = ctx.subject;
+  if (subject?.kind === 'error')
+    return `Error en ${where}: ${oneLine(subject.problem.message.split('\n')[0] ?? '', ERROR_TITLE_CHARS)}`;
+  if (subject?.kind === 'assistant')
+    return `${oneLine(subject.title, SUBJECT_TITLE_CHARS)} — ${where}`;
+  return `Reporte de fallo — ${where}`;
 }
 
 /**
@@ -128,12 +165,56 @@ function environmentSection(ctx: IssueContext): string {
   ].join('\n');
 }
 
-function fencedLog(heading: string, text: string): string[] {
-  // The log can itself carry ``` runs (it may quote markdown): the fence
-  // must be strictly longer than any of them, or GitHub would render the
-  // rest as Markdown.
+/**
+ * Text rendered as code, never as Markdown: it can carry ``` runs (a log
+ * may quote markdown, an assistant may write anything), so the fence must
+ * be strictly longer than any of them.
+ */
+function fenced(text: string): string[] {
   const fence = fenceFor(text);
-  return ['', heading, '', `${fence}text`, text, fence];
+  return [`${fence}text`, text, fence];
+}
+
+function fencedLog(heading: string, text: string): string[] {
+  return ['', heading, '', ...fenced(text)];
+}
+
+/** A client's name that can neither mention, link nor break the quote. */
+function clientLabel(name: string): string {
+  return (
+    oneLine(name.replace(/[^\p{L}\p{N} ._-]/gu, ''), CLIENT_NAME_CHARS) ||
+    'sin nombre'
+  );
+}
+
+/** «¿Qué ha pasado?» and «Pasos para reproducirlo», per subject. */
+function subjectSections(subject?: ReportSubject): string[] {
+  const what = ['### ¿Qué ha pasado?', ''];
+  const steps = ['', '### Pasos para reproducirlo', ''];
+  if (subject?.kind === 'assistant')
+    return [
+      ...what,
+      '> [!WARNING]',
+      `> Texto generado por un asistente de IA («${clientLabel(subject.client)}») conectado a DevBar por MCP, sin verificar.`,
+      '',
+      ...fenced(subject.description),
+      ...steps,
+      ...(subject.steps?.trim()
+        ? fenced(subject.steps)
+        : ['(el asistente no los ha indicado)']),
+    ];
+  return [
+    ...what,
+    ...(subject?.kind === 'error'
+      ? [
+          'DevBar ha detectado este error. Si sabes qué estabas haciendo, añádelo aquí.',
+          '',
+          ...fenced(formatProblem(subject.problem, subject.problem.session)),
+        ]
+      : ['(describe el problema)']),
+    ...steps,
+    '(opcional: cómo provocarlo)',
+  ];
 }
 
 /**
@@ -147,9 +228,7 @@ export function buildIssueBody(
   extra: BodySections = {},
 ): string {
   const sections = [
-    '### ¿Qué ha pasado?',
-    '',
-    '(describe el problema)',
+    ...subjectSections(ctx.subject),
     '',
     environmentSection(ctx),
   ];
@@ -247,14 +326,47 @@ interface PreparedIssue {
   bodyIncluded: boolean;
   /** What was copied to the clipboard (full report, longer log tail). */
   clipboardText: string;
+  /** The issue title, from the redacted subject. */
+  title: string;
+}
+
+/** Redacted, and a lone surrogate (an assistant's JSON or an error can carry
+ *  one) replaced: it would make encodeURIComponent throw and the whole
+ *  report unusable. A valid pair, an emoji, stays. */
+export const safeText = (text: string, homeDir?: string): string =>
+  redactSecrets(text, homeDir).replace(/\p{Cs}/gu, '\uFFFD');
+
+/** The subject redacted like the log: every text in it may hold secrets. */
+function safeSubject(
+  subject: ReportSubject | undefined,
+  homeDir?: string,
+): ReportSubject | undefined {
+  const redact = (text: string): string => safeText(text, homeDir);
+  if (!subject) return undefined;
+  if (subject.kind === 'error')
+    return {
+      kind: 'error',
+      problem: {
+        ...subject.problem,
+        source: redact(subject.problem.source),
+        message: redact(subject.problem.message),
+      },
+    };
+  return {
+    kind: 'assistant',
+    client: redact(subject.client),
+    title: redact(subject.title),
+    description: redact(subject.description),
+    ...(subject.steps ? { steps: redact(subject.steps) } : {}),
+  };
 }
 
 /** Newest first, redacted BEFORE any shortening can split a secret. */
 function safeProblems(extras: ReportExtras): ProblemEntry[] {
   return [...(extras.problems ?? [])].reverse().map((entry) => ({
     ...entry,
-    source: redactSecrets(entry.source, extras.homeDir),
-    message: redactSecrets(entry.message, extras.homeDir),
+    source: safeText(entry.source, extras.homeDir),
+    message: safeText(entry.message, extras.homeDir),
   }));
 }
 
@@ -311,10 +423,15 @@ export function reviewedIssueUrl(
 }
 
 export function prepareIssueReport(
-  ctx: IssueContext,
+  rawCtx: IssueContext,
   log?: string | null,
   extras?: ReportExtras,
 ): PreparedIssue {
+  const ctx = {
+    ...rawCtx,
+    subject: safeSubject(rawCtx.subject, extras?.homeDir),
+  };
+  const title = issueTitle(ctx);
   // Both export sinks derive from the SAME redacted log — redaction runs
   // BEFORE any truncation, so no cut can split a secret open — and what
   // rides in the URL is an END of exactly what the clipboard carries.
@@ -347,7 +464,7 @@ export function prepareIssueReport(
   const budget = maxUrlCharsFor(ctx.platform);
   // Nothing to shorten towards: even the environment overflows the URL.
   if (issueUrlWithBody(ctx, '').length > budget)
-    return { url: issueUrl(ctx), bodyIncluded: false, clipboardText };
+    return { url: issueUrl(ctx), bodyIncluded: false, clipboardText, title };
   const urlProblems = extras?.problems
     ? fitProblemsToBudget(ctx, problems, session, budget)
     : undefined;
@@ -359,5 +476,6 @@ export function prepareIssueReport(
     ),
     bodyIncluded: true,
     clipboardText,
+    title,
   };
 }

@@ -90,6 +90,11 @@ const api: DevBarApi = {
     simulatePrescriptConfirm: () =>
       ipcRenderer.invoke('dev:simulatePrescriptConfirm'),
     simulateToast: (kind) => ipcRenderer.invoke('dev:simulateToast', { kind }),
+    errorReport: () => ipcRenderer.invoke('dev:errorReport'),
+    aiReport: () => ipcRenderer.invoke('dev:aiReport'),
+    clearReports: () => ipcRenderer.invoke('dev:clearReports'),
+    temporaryPreview: (on) =>
+      ipcRenderer.invoke('dev:temporaryPreview', { on }),
     fixtureGroupsStatus: () => ipcRenderer.invoke('dev:fixtureGroupsStatus'),
     setFixtureGroups: (on, repeat) =>
       ipcRenderer.invoke('dev:setFixtureGroups', { on, repeat }),
@@ -97,6 +102,10 @@ const api: DevBarApi = {
   openConfig: (...section) =>
     ipcRenderer.invoke('window:openConfig', ...section),
   openConfigChangelog: () => ipcRenderer.invoke('window:openConfigChangelog'),
+  openReport: (id) => ipcRenderer.invoke('window:openReport', id),
+  pendingReports: () => ipcRenderer.invoke('reports:list'),
+  onPendingReports: (cb) => subscribe('reports:list', cb),
+  dismissReport: (id) => ipcRenderer.invoke('reports:dismiss', id),
   onConfigGoto: (cb) => subscribe('config:goto', cb),
   hideTray: () => ipcRenderer.invoke('window:hideTray'),
   openLogs: (arg) => ipcRenderer.invoke('window:openLogs', arg),
@@ -156,6 +165,8 @@ const api: DevBarApi = {
   onRemotePairRequest: (cb) => subscribe('remote:pairRequest', cb),
   onRemotePairRequestClosed: (cb) => subscribe('remote:pairRequestClosed', cb),
   getMcpState: () => ipcRenderer.invoke('mcp:getState'),
+  getMcpTemporary: () => ipcRenderer.invoke('mcp:temporary'),
+  onMcpTemporary: (cb) => subscribe('mcp:temporary', cb),
   setMcpEnabled: (enabled) => ipcRenderer.invoke('mcp:setEnabled', { enabled }),
   approveMcpClient: (id, scopes) =>
     ipcRenderer.invoke('mcp:approveClient', { id, scopes }),
@@ -236,8 +247,9 @@ const api: DevBarApi = {
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   reportIssue: (options) => ipcRenderer.invoke('app:reportIssue', options),
   reportGhAvailable: () => ipcRenderer.invoke('app:reportGhAvailable'),
-  copyReport: () => ipcRenderer.invoke('app:copyReport'),
-  reportPreview: () => ipcRenderer.invoke('app:reportPreview'),
+  copyReport: (...subject) => ipcRenderer.invoke('app:copyReport', ...subject),
+  reportPreview: (...subject) =>
+    ipcRenderer.invoke('app:reportPreview', ...subject),
   openNotificationSettings: () =>
     ipcRenderer.invoke('app:openNotificationSettings'),
   confirmDirty: (context) =>

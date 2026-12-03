@@ -68,6 +68,7 @@ export interface Calls {
 export function createCalls(
   deps: SessionDeps,
   current: () => McpClient | null,
+  sessionId: string,
 ): Calls {
   const allowed = isAllowed;
   const contextFor = (
@@ -158,8 +159,24 @@ export function createCalls(
       sleep: (ms) => deps.sleep(ms),
       changes: deps.changes,
       lastUndo: () => deps.audit.latestUndoable(client.id),
+      // Every match: the tool leaves out what this client may not see, and
+      // only then stops at the limit it was asked for.
+      removedTemporaries: (search) =>
+        deps.audit.list({ clientId: client.id, temporary: true, search }),
       retireUndo: (entryId) => {
         deps.audit.update(entryId, { undoToken: undefined });
+      },
+      // The name the user approved it under, never one the draft claims.
+      proposeReport: (draft) =>
+        deps.proposeReport({ ...draft, client: client.name }),
+      markTemporary: (slice, lifetime) => {
+        deps.temporary.add({
+          slice,
+          session: sessionId,
+          clientId: client.id,
+          clientName: client.name,
+          ...lifetime,
+        });
       },
     };
   };

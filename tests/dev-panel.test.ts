@@ -35,6 +35,10 @@ const DEV_METHODS = [
   'simulateSuccess',
   'simulatePrescriptConfirm',
   'simulateToast',
+  'errorReport',
+  'aiReport',
+  'clearReports',
+  'temporaryPreview',
 ] as const;
 
 function installApi(): void {
@@ -135,6 +139,8 @@ describe('renderer/dev/dev-panel.ts', () => {
         'Notificaciones',
         'Icono de la barra',
         'Diálogos y avisos',
+        'Reportes de fallos',
+        'Elementos temporales',
         'Grupos y workflows de prueba',
       ]);
     });
@@ -149,6 +155,70 @@ describe('renderer/dev/dev-panel.ts', () => {
         'Actualización disponible',
       );
       expect(inputs[0]?.getAttribute('aria-label')).toBe('Versión a simular');
+    });
+  });
+
+  describe('the tabs', () => {
+    const tabs = (section: HTMLElement): HTMLButtonElement[] => [
+      ...section.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    ];
+    const visibleCards = (section: HTMLElement): (string | null)[] =>
+      [...section.querySelectorAll<HTMLElement>('[role="tabpanel"]')]
+        .filter((panel) => !panel.hidden)
+        .flatMap((panel) =>
+          [...panel.querySelectorAll('.settings-card h2')].map(
+            (heading) => heading.textContent,
+          ),
+        );
+
+    beforeEach(() => {
+      localStorage.clear();
+    });
+
+    it('groups the cards into tabs, the first one open', () => {
+      const { section } = mount();
+      expect(tabs(section).map((tab) => tab.textContent)).toEqual([
+        'Actualizaciones',
+        'Avisos',
+        'IA',
+        'Datos de prueba',
+      ]);
+      expect(tabs(section).map((tab) => tab.ariaSelected)).toEqual([
+        'true',
+        'false',
+        'false',
+        'false',
+      ]);
+      expect(visibleCards(section)).toEqual([
+        'Actualización disponible',
+        'Actualización real (end to end)',
+        'Permiso para instalar',
+      ]);
+    });
+
+    it('opens a tab on click and moves with the arrow keys', () => {
+      const { section } = mount();
+      tabs(section)[2]?.click();
+      expect(visibleCards(section)).toEqual([
+        'Reportes de fallos',
+        'Elementos temporales',
+      ]);
+      tabs(section)[2]?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+      );
+      expect(visibleCards(section)).toEqual(['Grupos y workflows de prueba']);
+      expect(document.activeElement).toBe(tabs(section)[3]);
+      expect(tabs(section).map((tab) => tab.tabIndex)).toEqual([-1, -1, -1, 0]);
+    });
+
+    it('reopens on the tab used last', () => {
+      tabs(mount().section)[1]?.click();
+      document.body.innerHTML = '';
+      expect(visibleCards(mount().section)).toEqual([
+        'Notificaciones',
+        'Icono de la barra',
+        'Diálogos y avisos',
+      ]);
     });
   });
 
@@ -172,6 +242,11 @@ describe('renderer/dev/dev-panel.ts', () => {
       ['Confirmación de pre-script', 'simulatePrescriptConfirm', []],
       ['Toast correcto', 'simulateToast', ['ok']],
       ['Toast de error', 'simulateToast', ['error']],
+      ['Simular error detectado', 'errorReport', []],
+      ['Simular reporte de una IA', 'aiReport', []],
+      ['Vaciar la franja', 'clearReports', []],
+      ['Marcar como temporales', 'temporaryPreview', [true]],
+      ['Quitar marcas', 'temporaryPreview', [false]],
     ])('«%s» triggers its own simulation', async (label, method, args) => {
       const { section } = mount();
 

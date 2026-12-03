@@ -7,6 +7,8 @@ type GitAnswer = { ok: boolean; branch?: string; error?: string };
 
 function harness(git: GitAnswer = { ok: false, error: 'not a repo' }) {
   const calls: string[] = [];
+  const stateListeners: ((state: { id: string; status: string }) => void)[] =
+    [];
   const group = makeGroup({ commands: [makeCommand()] });
   const registry = createWindowRegistry(() => null);
   const wiring: McpRuntimeWiring = {
@@ -25,6 +27,7 @@ function harness(git: GitAnswer = { ok: false, error: 'not a repo' }) {
       },
       getState: (id) => makeState({ id, lastExitCode: 3 }),
       getLogs: () => [{ ts: 1, stream: 'stdout', level: null, line: 'hi' }],
+      on: (_event, listener) => stateListeners.push(listener),
     },
     workflowRunner: {
       run: (id) => {
@@ -53,7 +56,11 @@ function harness(git: GitAnswer = { ok: false, error: 'not a repo' }) {
     },
     registry,
   };
-  return { runtime: mcpRuntime(wiring), registry, calls };
+  /** A process manager 'change', as the real one emits it. */
+  const processChanged = (id: string, status: string): void => {
+    for (const listener of stateListeners) listener({ id, status });
+  };
+  return { runtime: mcpRuntime(wiring), registry, calls, processChanged };
 }
 
 describe('src/main/mcp/runtime.ts', () => {
@@ -108,5 +115,50 @@ describe('src/main/mcp/runtime.ts', () => {
     );
     await expect(noRepo.runtime.currentBranch('g1')).resolves.toBeNull();
     await expect(onBranch.runtime.currentBranch('missing')).resolves.toBeNull();
+  });
+
+  it('says when a command, action or workflow run starts and ends, once each', () => {
+    const h = harness();
+    const runs: unknown[] = [];
+    const stop = h.runtime.onRun((run) => runs.push(run));
+    const [bus] = [...h.registry.listeners];
+
+    h.processChanged('cmd:g1:c1', 'starting');
+    h.processChanged('cmd:g1:c1', 'running');
+    h.processChanged('cmd:g1:c1', 'stopping');
+    h.processChanged('cmd:g1:c1', 'stopped');
+    h.processChanged('act:g1:a1', 'running');
+    h.processChanged('act:g1:a1', 'done');
+    // A pre-script runs inside a workflow: never a run of its own.
+    h.processChanged('pre:g1:p1', 'running');
+    bus?.send('workflows:runState', { workflowId: 'w1', status: 'running' });
+    bus?.send('workflows:runState', { workflowId: 'w1', status: 'running' });
+    bus?.send('workflows:runState', { workflowId: 'w1', status: 'cancelled' });
+    stop();
+    h.processChanged('cmd:g1:c1', 'running');
+
+    expect(runs).toEqual([
+      { kind: 'command', groupId: 'g1', id: 'c1', running: true },
+      { kind: 'command', groupId: 'g1', id: 'c1', running: false },
+      { kind: 'action', groupId: 'g1', id: 'a1', running: true },
+      { kind: 'action', groupId: 'g1', id: 'a1', running: false },
+      { kind: 'workflow', id: 'w1', running: true },
+      { kind: 'workflow', id: 'w1', running: false },
+    ]);
+  });
+
+  it('counts a process that failed to start as ended, never as started twice', () => {
+    const h = harness();
+    const runs: unknown[] = [];
+    h.runtime.onRun((run) => runs.push(run));
+
+    h.processChanged('cmd:g1:c1', 'running');
+    h.processChanged('cmd:g1:c1', 'error');
+    h.processChanged('cmd:g1:c1', 'stopped');
+
+    expect(runs).toEqual([
+      { kind: 'command', groupId: 'g1', id: 'c1', running: true },
+      { kind: 'command', groupId: 'g1', id: 'c1', running: false },
+    ]);
   });
 });

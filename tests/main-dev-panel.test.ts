@@ -8,6 +8,14 @@ import {
   type DevPanelDeps,
 } from '../src/main/dev-panel.js';
 import type { DevHooks } from '../src/dev/dev-ipc.js';
+import { createWindowRegistry } from '../src/main/renderer-bus.js';
+import {
+  makeAction,
+  makeCommand,
+  makeGroup,
+  makePreScript,
+} from './helpers/main-fakes.js';
+import { workflow } from './helpers/workflows.js';
 import type { AvailableUpdate } from '../src/domain-types.js';
 
 const fixtures: DevPanelDeps['fixtures'] = {
@@ -60,6 +68,12 @@ function deps(overrides: Partial<DevPanelDeps> = {}) {
       },
     },
     toast: () => calls.push('toast'),
+    problemReports: {
+      assistantProposed: () => true,
+      pending: () => [],
+      settle: () => undefined,
+      resetLimits: () => undefined,
+    },
     installedBundle: () => '/Applications/DevBar.app',
     updatesDir: () => '/home/updates',
     stageFromZip: (_zip, update) => {
@@ -70,6 +84,9 @@ function deps(overrides: Partial<DevPanelDeps> = {}) {
     stagedVersion: () => '1.2.0',
     pruneStagedUpdates: (keep) => calls.push(`prune:${keep}`),
     fixtures,
+    registry: createWindowRegistry(() => null),
+    configStore: { listGroups: () => [], listWorkflows: () => [] },
+    temporaryMarks: () => [],
     ...overrides,
   };
   return { base, calls };
@@ -77,6 +94,93 @@ function deps(overrides: Partial<DevPanelDeps> = {}) {
 
 describe('src/main/dev-panel.ts', () => {
   describe('createDevHooks', () => {
+    it('marks sample items as temporary, then shows the real ones again', () => {
+      const registry = createWindowRegistry(() => null);
+      const sent: unknown[][] = [];
+      registry.listeners.add({
+        send: (channel: string, payload: unknown) =>
+          void sent.push([channel, payload]),
+      });
+      const real = [
+        {
+          kind: 'workflow' as const,
+          groupId: null,
+          id: 'w9',
+          client: 'Codex',
+          until: 'devbar_closes' as const,
+        },
+      ];
+      const d = deps({
+        registry,
+        temporaryMarks: () => real,
+        configStore: {
+          listGroups: () => [
+            makeGroup({ id: 'g1' }),
+            makeGroup({
+              id: 'g2',
+              commands: [makeCommand({ id: 'c1' })],
+              actions: [makeAction({ id: 'a1' })],
+              preScripts: [makePreScript({ id: 'p1' })],
+            }),
+          ],
+          listWorkflows: () => [
+            workflow('w1', { kind: 'manual', confirm: false }),
+          ],
+        },
+      });
+      const hooks = createDevHooks(d.base);
+      hooks.previewTemporary(true);
+      hooks.previewTemporary(false);
+      const client = 'Claude Code (simulado)';
+      // Each with another lifetime, so every wording of the tooltip shows.
+      expect(sent).toEqual([
+        [
+          'mcp:temporary',
+          [
+            {
+              kind: 'group',
+              groupId: 'g1',
+              id: 'g1',
+              client,
+              until: 'devbar_closes',
+            },
+            {
+              kind: 'command',
+              groupId: 'g2',
+              id: 'c1',
+              client,
+              until: 'after_run',
+              seconds: 600,
+            },
+            {
+              kind: 'action',
+              groupId: 'g2',
+              id: 'a1',
+              client,
+              until: 'session_ends',
+            },
+            {
+              kind: 'prescript',
+              groupId: 'g2',
+              id: 'p1',
+              client,
+              until: 'session_ends',
+              deferred: true,
+            },
+            {
+              kind: 'workflow',
+              groupId: null,
+              id: 'w1',
+              client,
+              until: 'after_time',
+              dueAt: expect.any(Number) as unknown,
+            },
+          ],
+        ],
+        ['mcp:temporary', real],
+      ]);
+    });
+
     it('repaints the tray and re-broadcasts after a simulated update', () => {
       const d = deps();
       createDevHooks(d.base).setSimulatedUpdate(null);

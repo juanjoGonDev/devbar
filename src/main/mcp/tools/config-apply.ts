@@ -1,5 +1,7 @@
+import type { TemporaryLifetime } from '../../../ipc-contract/mcp-api.js';
 import type { EntityDiff } from '../config-diff.js';
 import type { UndoSlice } from '../config-changes.js';
+import type { TemporaryRequest, TemporarySlice } from '../temporary-items.js';
 import { prepareIcon } from './images.js';
 import type { ImageInput } from './config-schemas.js';
 import { ToolError, type ToolContext, type ToolOutcome } from './tool-kit.js';
@@ -21,6 +23,8 @@ export interface ChangeRequest {
   change: EntityDiff;
   reason?: string | undefined;
   slice: UndoSlice;
+  /** Created with `temporary: true`: when DevBar removes it. */
+  temporary?: TemporaryRequest | undefined;
   /** Runs once confirmed; answers an error to report, or null. */
   write(): Promise<string | null>;
   /** What the assistant reads back on success. */
@@ -47,6 +51,8 @@ export async function applyChange(
   const undoToken = ctx.changes.backup(request.slice);
   const error = await request.write();
   if (error) throw new ToolError(error, 'error', request.target);
+  if (request.temporary && request.slice.kind !== 'all')
+    ctx.markTemporary(request.slice, request.temporary);
   return {
     data: {
       ok: true,
@@ -58,6 +64,46 @@ export async function applyChange(
     diff: request.change.diff,
     undoToken,
   };
+}
+
+/** The `temporary*` arguments of a create_* tool (TEMPORARY_INPUT). */
+interface TemporaryArgs {
+  temporary?: boolean | undefined;
+  temporary_until?: TemporaryLifetime | undefined;
+  temporary_seconds?: number | undefined;
+}
+
+/**
+ * When a created item goes, or undefined when it is not temporary. Refused
+ * before anything is asked: arguments that make no sense together, or a
+ * lifetime the item cannot have.
+ */
+export function temporaryRequest(
+  kind: TemporarySlice['kind'],
+  args: TemporaryArgs,
+): TemporaryRequest | undefined {
+  const until = args.temporary_until ?? 'devbar_closes';
+  const seconds = args.temporary_seconds;
+  if (!args.temporary) {
+    if (args.temporary_until !== undefined || seconds !== undefined)
+      throw new ToolError(
+        'temporary_until y temporary_seconds solo valen con temporary: true',
+      );
+    return undefined;
+  }
+  if (until === 'after_run' && (kind === 'group' || kind === 'prescript'))
+    throw new ToolError(
+      `temporary_until "after_run" es para comandos, acciones y workflows: ${kind === 'group' ? 'un grupo' : 'un pre-script'} no se ejecuta por sí solo`,
+    );
+  if (until === 'after_time' && seconds === undefined)
+    throw new ToolError(
+      'temporary_until "after_time" necesita temporary_seconds: los segundos que faltan para borrarlo',
+    );
+  if (seconds !== undefined && until !== 'after_time' && until !== 'after_run')
+    throw new ToolError(
+      `temporary_seconds no vale con temporary_until "${until}": solo con "after_time" (el plazo) o "after_run" (la espera tras ejecutarse)`,
+    );
+  return seconds === undefined ? { until } : { until, seconds };
 }
 
 /** An `image` becomes the icon, stored only when the change is applied. */

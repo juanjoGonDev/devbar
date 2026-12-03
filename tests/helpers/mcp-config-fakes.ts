@@ -40,10 +40,20 @@ export function fakeConfigPort(runtime: FakeRuntime): FakeConfigPort {
       upsert(runtime.groups, structuredClone(payload) as unknown as Group);
       return payload;
     },
+    // A plain id, or { groupId, ifUnused }: kept while a workflow uses it.
     'groups:delete': (payload) => {
-      runtime.groups = runtime.groups.filter(
-        (g) => g.id !== (payload as unknown),
+      const { groupId, ifUnused } =
+        typeof payload === 'object'
+          ? payload
+          : { groupId: payload as unknown, ifUnused: false };
+      const used = runtime.workflows.some((w) =>
+        w.graph.blocks.some((b) =>
+          b.scripts.some((r) => r.groupId === groupId),
+        ),
       );
+      if (ifUnused === true && used)
+        return { ok: false, inUse: true, error: 'Un flujo usa el grupo' };
+      runtime.groups = runtime.groups.filter((g) => g.id !== groupId);
       return { ok: true };
     },
     'commands:save': ({ groupId, commandData }) => {

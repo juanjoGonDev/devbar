@@ -45,6 +45,13 @@ body {
   --badge-info-bg: rgba(0, 122, 255, 0.12);
   --badge-warn-fg: #c93400;
   --badge-warn-bg: rgba(255, 149, 0, 0.16);
+  /* The tray strip of reports waiting to be sent: a yellow wash that
+     stands out from the update strip above it. */
+  --report-wash: rgba(255, 214, 10, 0.2);
+  /* What an assistant created as temporary (renderer/temporary-marks.ts). */
+  --temporary-outline: rgba(0, 122, 255, 0.75);
+  /* GitHub's «Open» state, in the issue preview of «Reportar fallo». */
+  --issue-open: #1f883d;
   /* Bezeled button surfaces (macOS-style depth) */
   --btn-bg: linear-gradient(180deg, #ffffff, #f2f2f4);
   --btn-bg-primary: linear-gradient(180deg, #3d93ff, #0a7bff);
@@ -73,6 +80,9 @@ body {
   --badge-info-bg: rgba(10, 132, 255, 0.2);
   --badge-warn-fg: #ffa94d;
   --badge-warn-bg: rgba(255, 159, 10, 0.2);
+  --report-wash: rgba(255, 214, 10, 0.13);
+  --temporary-outline: rgba(10, 132, 255, 0.85);
+  --issue-open: #238636;
   --btn-bg: linear-gradient(180deg, #4b4b4e, #3a3a3d);
   --btn-shadow:
     0 1px 1.5px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -1796,26 +1806,148 @@ dialog h2 {
   border-top: 1px solid var(--border);
   background: var(--bg-card-strong);
 }
-/* «Reportar fallo»: the report text, readable before it is sent. */
-.report-preview {
-  max-height: 40vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
+/* «Reportar fallo»: wider, so the issue reads as it will on GitHub. */
+.modal.modal-report {
+  width: min(680px, calc(100vw - 48px));
 }
-/* What gh will publish, for review (and editing) before it is sent. */
-.report-gh-review textarea {
+.report-tabs {
+  margin-top: 4px;
+  border-bottom: 1px solid var(--border);
+}
+/* The issue as GitHub will show it: title, state and label, then the body
+   rendered from the Markdown that will be published. */
+.issue-preview {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-card-strong);
+}
+.issue-preview-head {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.issue-preview-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.issue-preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.issue-state {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--issue-open);
+  color: #fff;
+  font-weight: 500;
+}
+.issue-label {
+  padding: 0 7px;
+  border: 1px solid var(--badge-error-fg);
+  border-radius: 999px;
+  color: var(--badge-error-fg);
+  font-weight: 500;
+}
+.issue-preview-body {
+  max-height: 46vh;
+  overflow: auto;
+  padding: 4px 14px 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.issue-preview-body h4 {
+  margin: 18px 0 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+}
+.issue-preview-body p {
+  margin: 0 0 10px;
+}
+.issue-preview-body ul,
+.issue-preview-body ol {
+  margin: 0 0 10px;
+  padding-left: 22px;
+}
+.issue-preview-body pre {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--bg-row-hover);
+  font: 11px/1.45 var(--font-mono);
+  white-space: pre;
+}
+.issue-preview-body code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.issue-preview-body blockquote {
+  margin: 0 0 10px;
+  padding: 0 10px;
+  border-left: 3px solid var(--border-strong);
+  color: var(--muted);
+}
+/* GitHub's alerts: [!WARNING] marks an assistant's unverified text. */
+.md-alert {
+  margin: 0 0 10px;
+  padding: 4px 10px;
+  border-left: 3px solid var(--badge-info-fg);
+}
+.md-alert-title {
+  margin: 0 0 2px;
+  color: var(--badge-info-fg);
+  font-weight: 600;
+}
+.md-alert-warning,
+.md-alert-caution {
+  border-left-color: var(--badge-warn-fg);
+}
+.md-alert-warning .md-alert-title,
+.md-alert-caution .md-alert-title {
+  color: var(--badge-warn-fg);
+}
+/* A template prompt nobody answered yet: «(describe el problema)». */
+.md-placeholder {
+  color: var(--muted);
+  font-style: italic;
+}
+.report-edit {
+  display: grid;
+  gap: 10px;
+}
+.report-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.report-field input,
+.report-field textarea {
   box-sizing: border-box;
   width: 100%;
+}
+.report-field textarea {
   font-family: var(--font-mono);
   font-size: 11px;
   resize: vertical;
 }
-.report-gh-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 6px;
+/* Who detected what a notice's report is about: said before anything else,
+   and set apart when an assistant wrote it. */
+.report-origin {
+  margin-top: 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warn);
+  background: var(--bg-card-strong);
 }
 /* «¿Salir de DevBar?» (renderer/tray/quit-confirm.ts): the shared modal,
    sized for the tray popover instead of a settings window. */
@@ -5148,6 +5280,19 @@ dialog form {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Created by an assistant as temporary (MCP): DevBar removes it when that
+   assistant's session ends. Its tooltip and description say so. */
+.is-temporary {
+  outline: 1.5px dotted var(--temporary-outline);
+  outline-offset: -1.5px;
+}
+/* Reports waiting to be sent (renderer/tray/report-strip.ts). */
+#report-strip {
+  background: var(--report-wash);
+}
+#report-strip .strip-title {
+  font-weight: 600;
+}
 .tray-strip .strip-spacer {
   flex: 1 1 auto;
   min-width: 4px;
@@ -5389,6 +5534,11 @@ body.prescript-confirm {
    ================================================================ */
 
 /* ── Dev simulation panel (development builds only) ──────────────────── */
+/* The dev panel's tabs: the group editor's, on a rule of their own. */
+.dev-tabs {
+  border-bottom: 1px solid var(--border);
+  margin: 12px 0 0;
+}
 .dev-actions {
   display: flex;
   flex-wrap: wrap;

@@ -5,6 +5,47 @@ Todas las novedades relevantes de DevBar. El formato sigue
 
 ## [0.18.2] - 2026-12-03
 
+### Añadido
+
+- **DevBar te avisa cuando detecta un error.** Si DevBar registra un error,
+  aparece la notificación «DevBar ha detectado un error»; «Reportar…» abre
+  «Reportar un fallo» con un informe sobre ese error que puedes revisar y
+  editar, título incluido, antes de publicarlo. Cada error se ofrece una sola
+  vez por sesión y, como mucho, verás un aviso cada 30 minutos.
+- **Los fallos detectados esperan en la bandeja.** Lo que DevBar o tu IA
+  proponen reportar se queda en una franja del menú de la bandeja, con
+  «Reportar…» y «Descartar», hasta que lo envías o lo descartas, mientras
+  DevBar siga abierto. Se guardan los 20 más recientes de cada tipo.
+- **Tu IA puede proponerte reportar un fallo de DevBar.** Un asistente
+  conectado por MCP que detecte un fallo de DevBar puede proponer el reporte:
+  verás «<asistente> ha detectado un problema» y, al revisarlo, su texto
+  aparece marcado como generado por IA y sin verificar. No se publica nada
+  hasta que lo hagas tú. Como mucho, un reporte por asistente cada 5 minutos.
+- **Elementos temporales para la IA.** Un asistente puede crear grupos,
+  comandos, acciones, pre-scripts y workflows temporales, y DevBar los borra
+  solo, sin pedirte otra aprobación y con la opción de deshacerlo. Por
+  defecto se borran al cerrar DevBar (o al volver a abrirlo, si se cerró de
+  golpe), pero la IA puede elegir otro momento: al terminar su sesión MCP,
+  después de ejecutarse (al acabar una acción o un workflow, o al pararse un
+  comando, ya sea en el acto o pasado un rato) o tras un plazo, que se
+  cumple aunque DevBar haya estado cerrado entre medias. Un pre-script que
+  aún use un workflow permanente se conserva. Mientras existen, se ven con
+  un borde punteado en el menú de la bandeja y en Ajustes, y al pasar el
+  ratón dicen qué IA los creó y cuándo se borrarán. La IA puede consultar
+  qué le borró DevBar, con su definición, para volver a crearlo si aún lo
+  necesita.
+- **Formulario para reportar fallos en GitHub.** Quien reporte un fallo
+  directamente en GitHub rellena las mismas secciones que el reporte de
+  DevBar y el que propone la IA.
+
+### Cambiado
+
+- **«Reportar un fallo» enseña el issue como lo verás en GitHub.** Se abre
+  con la vista previa: el título, la etiqueta y las secciones de la plantilla
+  ya rellenas. «Editar» cambia el título y el texto, y eso es lo que se
+  publica con `gh`, lo que se abre en el formulario de GitHub y lo que copia
+  «Copiar markdown».
+
 ### Corregido
 
 - **El selector de puertos ya no acumula puertos cerrados.** Si un comando

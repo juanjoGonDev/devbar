@@ -22,6 +22,8 @@ const electron = vi.hoisted(() => ({
   ghHangs: false,
   /** The PATH gh is looked up on: a dir holding a stand-in gh file. */
   ghPath: '',
+  /** The arguments of every gh run. */
+  ghArgs: [] as string[][],
 }));
 
 // gh is found on every machine, CI included, as a stand-in file.
@@ -39,6 +41,7 @@ vi.mock('node:child_process', async (importActual) => {
       if (!/[\\/]gh(\.exe)?$/u.test(file))
         return (actual.execFile as (...a: unknown[]) => unknown)(file, ...rest);
       const callback = rest.at(-1) as (error: Error, stdout: string) => void;
+      electron.ghArgs.push(rest[0] as string[]);
       const { signal } = rest[1] as { signal?: AbortSignal };
       if (electron.ghHangs)
         signal?.addEventListener('abort', () =>
@@ -153,6 +156,15 @@ const { createElectronHost } = await import('../src/main/electron-host.js');
 
 let dir: string;
 
+const HOME = os.homedir();
+/** What a notice offered to report, as main keeps it. */
+const assistantSubject = {
+  kind: 'assistant' as const,
+  client: 'Claude Code',
+  title: `start falla en ${HOME}/app`,
+  description: 'Responde un error interno.',
+};
+
 function host(overrides: { dialogOwner?: () => never } = {}) {
   return createElectronHost({
     dirname: dir,
@@ -160,6 +172,14 @@ function host(overrides: { dialogOwner?: () => never } = {}) {
     dialogOwner: overrides.dialogOwner ?? (() => null),
   });
 }
+
+/** The title gh was asked to publish last. */
+const ghTitle = (): string | undefined => {
+  const args = [...electron.ghArgs]
+    .reverse()
+    .find((a) => a.includes('--title'));
+  return args?.[args.indexOf('--title') + 1];
+};
 
 describe('src/main/electron-host.ts', () => {
   beforeAll(() => {
@@ -523,6 +543,72 @@ describe('src/main/electron-host.ts', () => {
       expect(preview).toMatchObject({ errors: 0, warnings: 0 });
       // What gh would publish: the same report, fitted to GitHub's limit.
       expect(preview.ghBody).toBe(preview.text);
+    });
+
+    it("previews a notice's report with its title and where it came from", () => {
+      const preview = host().reportPreview(assistantSubject);
+      expect(preview.text).toContain('generado por un asistente de IA');
+      expect(preview.title).toBe(
+        `start falla en ~/app — DevBar 1.2.0 (${process.platform}-${process.arch})`,
+      );
+      expect(preview.origin).toEqual({
+        kind: 'assistant',
+        client: 'Claude Code',
+      });
+    });
+
+    it('previews a plain report without a notice', () => {
+      const preview = host().reportPreview();
+      expect(preview.title).toMatch(/^Reporte de fallo — DevBar /);
+      expect(preview.origin).toBeUndefined();
+    });
+
+    it("opens GitHub on a notice's report, its title redacted", async () => {
+      electron.calls.length = 0;
+      const report = await host().reportIssue(false, undefined, {
+        subject: assistantSubject,
+      });
+      expect(electron.calls[0]).toContain('Responde un error interno.');
+      expect(new URL(report.url).searchParams.get('title')).toMatch(
+        /^start falla en ~\/app — DevBar /,
+      );
+    });
+
+    it('publishes the title the user reviewed, redacted and on one line', async () => {
+      electron.ghArgs.length = 0;
+      const report = await host().reportIssue(true, 'Revisado', {
+        subject: assistantSubject,
+        title: `Mi título\nen ${HOME}/x`,
+      });
+      expect(ghTitle()).toBe('Mi título en ~/x');
+      // gh failed (the fake): the form opens with that same title.
+      expect(new URL(report.url).searchParams.get('title')).toBe(
+        'Mi título en ~/x',
+      );
+    });
+
+    it("publishes a notice's own title, redacted, when none was reviewed", async () => {
+      electron.ghArgs.length = 0;
+      const report = await host().reportIssue(true, 'Revisado', {
+        subject: assistantSubject,
+      });
+      expect(ghTitle()).toMatch(/^start falla en ~\/app — DevBar /);
+      expect(new URL(report.url).searchParams.get('title')).toBe(ghTitle());
+    });
+
+    it('copies the text the dialog shows, redacted again', async () => {
+      electron.calls.length = 0;
+      const token = `ghp_${'a'.repeat(36)}`;
+      await host().copyReport(undefined, `pegado: ${token}`);
+      expect(electron.calls).toHaveLength(1);
+      expect(electron.calls[0]).toContain('pegado:');
+      expect(electron.calls[0]).not.toContain(token);
+    });
+
+    it("copies a notice's report alone", async () => {
+      electron.calls.length = 0;
+      await host().copyReport(assistantSubject);
+      expect(electron.calls[0]).toContain('Responde un error interno.');
     });
 
     it('copies the report before answering the issue URL to open', async () => {

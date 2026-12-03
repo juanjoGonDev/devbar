@@ -478,6 +478,42 @@ describe('renderer/tray/group-row.ts', () => {
     });
   });
 
+  describe('temporary marks', () => {
+    it('names each command and action, so a temporary one can be marked', async () => {
+      const { paintTemporary } = await import('../renderer/temporary-marks.js');
+      const state = groupState({
+        group: {
+          ...groupState().group,
+          commands: [command()],
+          actions: [action()],
+        },
+        commands: [commandState()],
+        actions: [actionState()],
+      });
+      mount(state);
+      click(q(mount(state), '.caret-btn'));
+      const el = mount(state);
+      paintTemporary(el, [
+        {
+          kind: 'command',
+          groupId: 'g1',
+          id: 'c1',
+          client: 'Codex',
+          until: 'devbar_closes',
+        },
+        {
+          kind: 'action',
+          groupId: 'g1',
+          id: 'a1',
+          client: 'Codex',
+          until: 'devbar_closes',
+        },
+      ]);
+      expect(q(el, '.cmd-sub-row').classList).toContain('is-temporary');
+      expect(q(el, '.action-chip').classList).toContain('is-temporary');
+    });
+  });
+
   describe('action chips', () => {
     function expandedWith(state: GroupState): HTMLElement {
       mount(state);

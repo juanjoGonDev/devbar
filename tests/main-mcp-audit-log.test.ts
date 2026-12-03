@@ -91,12 +91,50 @@ describe('src/main/mcp/audit-log.ts', () => {
     expect(h.log.list({ limit: 1 }).map((e) => e.tool)).toEqual(['second']);
   });
 
+  it('lists every match, newest first, when no limit is given', () => {
+    const h = harness();
+    for (let i = 0; i < 501; i++) {
+      h.advance(1000);
+      h.log.record(draft({ tool: `call${String(i)}` }));
+    }
+
+    const all = h.log.list({ clientId: 'c1' });
+    expect(all).toHaveLength(501);
+    expect(all.at(-1)?.tool).toBe('call0');
+  });
+
   it('keeps only the entries of the client asked for', () => {
     const h = harness();
     h.log.record(draft());
     h.log.record(draft({ clientId: 'c2' }));
 
     expect(h.log.list({ limit: 10, clientId: 'c2' })).toHaveLength(1);
+  });
+
+  it('keeps only the removals of temporary items when asked', () => {
+    const h = harness();
+    h.log.record(draft({ tool: 'delete_command' }));
+    h.log.record(
+      draft({
+        tool: 'delete_command',
+        temporary: { kind: 'command', until: 'after_run', backup: 'b1' },
+      }),
+    );
+
+    expect(
+      h.log.list({ limit: 10, temporary: true }).map((e) => e.temporary),
+    ).toEqual([{ kind: 'command', until: 'after_run', backup: 'b1' }]);
+  });
+
+  it('searches the targets, ignoring case, before capping by the limit', () => {
+    const h = harness();
+    h.log.record(draft({ target: 'Back › Deploy' }));
+    h.advance(1000);
+    h.log.record(draft({ target: 'Back › Vite' }));
+
+    expect(
+      h.log.list({ limit: 1, search: 'DEPLOY' }).map((e) => e.target),
+    ).toEqual(['Back › Deploy']);
   });
 
   it('settles an entry under the same id; the last line wins on reload', () => {
@@ -140,6 +178,21 @@ describe('src/main/mcp/audit-log.ts', () => {
     h.log.update(newest.id, { undoToken: undefined });
     expect(h.log.latestUndoable('c1')?.undoToken).toBe('old');
     expect(h.log.latestUndoable('nobody')).toBeNull();
+  });
+
+  it("never answers DevBar's own removal of a temporary item as the client's change", () => {
+    const h = harness();
+    const own = h.log.record(draft({ undoToken: 'own', diff: DIFF }));
+    h.advance(1000);
+    h.log.record(
+      draft({
+        tool: 'delete_command',
+        undoToken: 'removal',
+        temporary: { kind: 'command', until: 'after_time', backup: 'removal' },
+      }),
+    );
+
+    expect(h.log.latestUndoable('c1')?.id).toBe(own.id);
   });
 
   it('forgets entries older than 30 days when it loads', () => {

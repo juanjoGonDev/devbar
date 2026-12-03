@@ -5,6 +5,9 @@ import type { FixtureEnvironment } from '../dev/fixture-groups.js';
 import type { AvailableUpdate } from '../domain-types.js';
 import type { ConfirmQueue } from './confirm-queue.js';
 import type { TrayColor } from '../ipc-contract.js';
+import type { TemporaryMark } from '../ipc-contract/mcp-api.js';
+import type { Group, Workflow } from '../domain-types.js';
+import { sendToRenderers, type WindowRegistry } from './renderer-bus.js';
 
 /**
  * The bridge the development-only simulation panel reaches the running app
@@ -45,6 +48,61 @@ export interface DevPanelDeps {
   stagedVersion: () => string | null;
   pruneStagedUpdates: (keep: string) => void;
   fixtures: DevHooks['fixtures'];
+  problemReports: DevHooks['problemReports'];
+  /** Where the sample temporary marks come from, and go to. */
+  configStore: { listGroups(): Group[]; listWorkflows(): Workflow[] };
+  registry: WindowRegistry;
+  /** The real temporary marks, shown again after the sample. */
+  temporaryMarks: () => TemporaryMark[];
+}
+
+const SAMPLE_CLIENT = 'Claude Code (simulado)';
+const TWO_DAYS_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** The first group as a whole, the second group's first command, action
+ *  and pre-script, and the first workflow: one mark of each kind, each
+ *  going at another moment so every tooltip wording shows (the pre-script
+ *  waiting for a temporary workflow that runs it). */
+function sampleMarks(deps: DevPanelDeps): TemporaryMark[] {
+  const [first, second] = deps.configStore.listGroups();
+  const marks: TemporaryMark[] = [];
+  const client = SAMPLE_CLIENT;
+  if (first)
+    marks.push({
+      kind: 'group',
+      groupId: first.id,
+      id: first.id,
+      client,
+      until: 'devbar_closes',
+    });
+  for (const [kind, item, lifetime] of [
+    ['command', second?.commands?.[0], { until: 'after_run', seconds: 600 }],
+    ['action', second?.actions?.[0], { until: 'session_ends' }],
+    [
+      'prescript',
+      second?.preScripts?.[0],
+      { until: 'session_ends', deferred: true },
+    ],
+  ] as const)
+    if (second && item)
+      marks.push({
+        kind,
+        groupId: second.id,
+        id: item.id,
+        client,
+        ...lifetime,
+      });
+  const workflow = deps.configStore.listWorkflows()[0];
+  if (workflow)
+    marks.push({
+      kind: 'workflow',
+      groupId: null,
+      id: workflow.id,
+      client,
+      until: 'after_time',
+      dueAt: Date.now() + TWO_DAYS_MS,
+    });
+  return marks;
 }
 
 /**
@@ -165,6 +223,14 @@ export function createDevHooks(deps: DevPanelDeps): DevHooks {
         null,
       ),
     toast: (kind, message) => deps.toast(kind, message),
+    logError: (message) => console.error(message),
+    previewTemporary: (on) =>
+      sendToRenderers(
+        deps.registry,
+        'mcp:temporary',
+        on ? sampleMarks(deps) : deps.temporaryMarks(),
+      ),
+    problemReports: deps.problemReports,
     fixtures: deps.fixtures,
     // Not process.execPath: unpackaged that resolves to Electron's own bundle,
     // which passes the guard and then fails deep inside the copy.
