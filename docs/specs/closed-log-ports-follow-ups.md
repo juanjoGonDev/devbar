@@ -119,3 +119,32 @@ it is, where it lives, why it was left out, and how to fix it.
 - **Suggested fix:** count open answers in a row for seen ports too, and
   after `OUTSIDE_TREE_CHECKS` of them while scans keep missing it, hide the
   port and stop asking; a scan of the command's own tree shows it again.
+
+### A container's TLS port still logs the check as an error
+
+- **What:** a port no scan sees, such as one Docker publishes, gets two
+  checks. Both reach the server through Docker's proxy, so a Go TLS server
+  inside logs `TLS handshake error from 172.18.0.1:…`, the bridge address.
+  `isCheckNoise` only accepts loopback peers, so each line counts as an
+  error, twice per run.
+- **Where:** `src/ports/http-probe.ts`, `isCheckNoise`;
+  `src/main/port-wiring.ts`, the mute after an open check.
+- **Why left:** it needs a TLS server in a container whose URL is in the
+  log; the two checks of a port outside the process tree are the floor.
+- **Suggested fix:** after an open check of a port no scan has seen, mute a
+  handshake error from any peer for that same short window.
+
+### A real loopback client's TLS failure can go uncounted after a check
+
+- **What:** for 3 s after a check that connected, a TLS handshake error
+  from `127.0.0.1` or `[::1]` gets no level. A real client reaching the
+  server through a local tunnel or proxy (`ssh -L`, cloudflared) shows up
+  from loopback too, so its failure in that window does not turn the group
+  red. A port some scan saw is checked whenever scans miss it.
+- **Where:** `src/ports/http-probe.ts`, `isCheckNoise`;
+  `src/main/port-wiring.ts`, the mute after an open check.
+- **Why left:** it needs a failed client handshake inside the 3 s after a
+  check; the line stays in the log.
+- **Suggested fix:** return the check socket's local port from
+  `checkPort` and mute only the handshake error from that port. Each check
+  then has its own matcher, so `ProbeNoise` must drop expired windows.
