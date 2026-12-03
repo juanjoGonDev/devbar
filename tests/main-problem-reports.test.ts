@@ -12,6 +12,8 @@ function harness() {
   let clock = 1_000_000;
   let ids = 0;
   const open = { value: true };
+  /** The banner fails to show, as a notification that throws. */
+  const failing = { value: false };
   const pushes: PendingReport[][] = [];
   const notices: {
     title: string;
@@ -25,12 +27,16 @@ function harness() {
     homeDir: '/home/ana',
     canNotify: () => open.value,
     changed: (pending) => pushes.push(pending),
-    notify: (notice) => notices.push(notice),
+    notify: (notice) => {
+      if (failing.value) throw new Error('no banner');
+      notices.push(notice);
+    },
   });
   return {
     reports,
     notices,
     open,
+    failing,
     pushes,
     tick: (ms: number) => {
       clock += ms;
@@ -116,6 +122,17 @@ describe('src/main/problem-reports.ts', () => {
       ]);
     });
 
+    it('notifies the next time, with no gap to wait, after a notice failed to show', () => {
+      const { reports, notices, failing } = harness();
+      failing.value = true;
+      expect(() => reports.errorRecorded(error('boom'))).toThrow('no banner');
+      expect(reports.pending().map((report) => report.id)).toEqual(['id1']);
+
+      failing.value = false;
+      reports.errorRecorded(error('boom'));
+      expect(notices.map((n) => n.action)).toEqual(['report:id1']);
+    });
+
     it('tells the same message from different windows apart', () => {
       const { reports, notices, tick } = harness();
       reports.errorRecorded(error('boom', 'renderer:tray'));
@@ -159,6 +176,17 @@ describe('src/main/problem-reports.ts', () => {
       tick(1);
       expect(reports.assistantProposed(draft)).toBe(true);
       expect(notices).toHaveLength(3);
+    });
+
+    it('takes the next report at once after its notice failed to show', () => {
+      const { reports, notices, failing } = harness();
+      failing.value = true;
+      expect(() => reports.assistantProposed(draft)).toThrow('no banner');
+      expect(reports.pending().map((report) => report.id)).toEqual(['id1']);
+
+      failing.value = false;
+      expect(reports.assistantProposed(draft)).toBe(true);
+      expect(notices).toHaveLength(1);
     });
 
     it("does not let an assistant's notices hold back DevBar's own", () => {

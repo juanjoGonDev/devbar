@@ -143,14 +143,13 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         offered.set(key, seen);
         offeredKey.set(seen.id, key);
       }
+      const now = deps.now();
       if (
         seen.notified ||
         !pending.has(seen.id) ||
-        deps.now() - lastErrorNotice < ERROR_NOTICE_GAP_MS
+        now - lastErrorNotice < ERROR_NOTICE_GAP_MS
       )
         return;
-      seen.notified = true;
-      lastErrorNotice = deps.now();
       const ask = '¿Quieres reportarlo?';
       deps.notify({
         title: 'DevBar ha detectado un error',
@@ -162,15 +161,19 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         cta: 'Reportar…',
         action: `report:${seen.id}`,
       });
+      // Only once it showed: a notice that failed (it threw) is tried again
+      // the next time, still pending, with no gap to wait.
+      seen.notified = true;
+      lastErrorNotice = now;
     },
     assistantProposed: (draft) => {
+      const now = deps.now();
       const last = lastByClient.get(draft.client);
       if (
         !deps.canNotify() ||
-        (last !== undefined && deps.now() - last < ASSISTANT_NOTICE_GAP_MS)
+        (last !== undefined && now - last < ASSISTANT_NOTICE_GAP_MS)
       )
         return false;
-      lastByClient.set(draft.client, deps.now());
       // Only the name the user approved it under, and no format characters
       // (a right-to-left override could make it read as DevBar's own): the
       // assistant's own text waits in the report, labelled and reviewed.
@@ -183,6 +186,8 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         cta: 'Revisar…',
         action: `report:${offer({ kind: 'assistant', ...draft, client }, '')}`,
       });
+      // Only once it showed, as for an error; the report stays pending.
+      lastByClient.set(draft.client, now);
       return true;
     },
     subject: (id) => (isReportId(id) ? subjects.get(id) : undefined),
