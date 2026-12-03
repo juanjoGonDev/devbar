@@ -361,8 +361,12 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
           item.slice.kind === 'workflow' &&
           item.slice.id === workflow.id,
       );
-    const users = (groupId: string, scriptId?: string): Workflow[] =>
-      snapshot.workflows.filter((w) =>
+    const users = (
+      from: ConfigSnapshot,
+      groupId: string,
+      scriptId?: string,
+    ): Workflow[] =>
+      from.workflows.filter((w) =>
         w.graph.blocks.some((block) =>
           block.scripts.some(
             (ref) =>
@@ -371,21 +375,31 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
           ),
         ),
       );
-    const used = (groupId: string, scriptId?: string): boolean =>
-      users(groupId, scriptId).length > 0;
     const groupsLeaving = new Set(
       mine.flatMap(({ slice }) =>
-        slice.kind === 'group' && !used(slice.groupId) ? slice.groupId : [],
+        slice.kind === 'group' && users(snapshot, slice.groupId).length === 0
+          ? slice.groupId
+          : [],
       ),
     );
     for (const item of ordered) {
       const { slice } = item;
       if (slice.kind === 'workflow' || !picked(item)) continue;
+      // It goes with its group, and is forgotten once the group is gone; it
+      // stays listed if a workflow saved meanwhile keeps the group.
+      if (slice.kind !== 'group' && groupsLeaving.has(slice.groupId)) continue;
+      // Read right before its removal, as an earlier one's awaits may have
+      // let a workflow that runs it be saved. No await comes between this
+      // check and the handler's write: invoke calls the handler at once,
+      // preScripts:delete writes synchronously, and groups:delete awaits only
+      // its stops, which resolve at once unless something in the group runs.
+      // A save arrives as its own event (IPC, MCP), so it cannot land between.
+      const now = deps.changes.port.snapshot();
       const runBy =
         slice.kind === 'group'
-          ? users(slice.groupId)
+          ? users(now, slice.groupId)
           : slice.kind === 'prescript'
-            ? users(slice.groupId, slice.id)
+            ? users(now, slice.groupId, slice.id)
             : [];
       // Only temporary workflows run it: it goes with the last of them.
       if (runBy.length > 0 && runBy.every(isTemporary)) {
@@ -394,15 +408,9 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
         continue;
       }
       done.add(item);
-      const target = targetOf(slice, snapshot);
-      // Skipped: kept because a workflow left uses it, or leaving with its
-      // group anyway.
-      const skip =
-        slice.kind === 'group'
-          ? !groupsLeaving.has(slice.groupId)
-          : groupsLeaving.has(slice.groupId) ||
-            (slice.kind === 'prescript' && used(slice.groupId, slice.id));
-      if (target !== null && !skip) await remove(item, target);
+      const target = targetOf(slice, now);
+      // A workflow that stays runs it: kept, and no longer temporary.
+      if (target !== null && runBy.length === 0) await remove(item, target);
     }
     // Gone meanwhile, with its group or by hand: nothing left to remove.
     const after = deps.changes.port.snapshot();

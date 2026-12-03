@@ -216,17 +216,19 @@ where it lives, why it was left out, and how to fix it.
 
 ## Temporary items
 
-### A workflow saved during a sweep can lose a pre-script step
+### A workflow saved while a temporary group stops can lose a step
 
-- **What:** the sweep decides from one snapshot, read after its workflow
-  removals, whether a temporary pre-script is still used. If a permanent
-  workflow that uses it is saved while the sweep's other removals are awaited,
-  deleting the pre-script prunes that step silently.
-- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`, `users`).
-- **Why left:** it needs a save to land during a sweep's awaits,
-  and the step can be added back by editing the workflow.
-- **Suggested fix:** re-read the workflows right before each pre-script
-  deletion.
+- **What:** the sweep reads the workflows again right before it removes a
+  temporary group, but `groups:delete` first stops the group's running
+  commands and actions. A permanent workflow that uses one of the group's
+  pre-scripts, saved while they stop, loses that step when the group goes.
+- **Where:** `src/main/mcp/temporary-items.ts` (`sweepNow`),
+  `src/main/ipc/config-ipc.ts` (`groups:delete`).
+- **Why left:** it needs a save to land during the moments a temporary
+  group's services take to stop, and the step can be added back by editing
+  the workflow.
+- **Suggested fix:** let `groups:delete` check the workflows itself after its
+  stops, or serialize workflow saves with the sweep's removals.
 
 ## Temporary item lifetimes
 

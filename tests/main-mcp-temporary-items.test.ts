@@ -411,6 +411,76 @@ describe('src/main/mcp/temporary-items.ts', () => {
     expect(runtime.groups[0]?.preScripts).toEqual([]);
   });
 
+  describe('a workflow saved while the sweep removes something else', () => {
+    /** Group «tmp» (pre-script p1, action a2), and an action elsewhere:
+     *  while the sweep removes that one, a non-temporary workflow that runs
+     *  p1 is saved. */
+    function savedMeanwhile(...leftover: TemporarySlice[]) {
+      const runtime = fakeRuntime([
+        makeGroup({
+          id: 'other',
+          name: 'Other',
+          actions: [makeAction({ id: 'a1' })],
+        }),
+        makeGroup({
+          id: 'tmp',
+          name: 'Tmp',
+          actions: [makeAction({ id: 'a2' })],
+          preScripts: [makePreScript({ id: 'p1' })],
+        }),
+      ]);
+      const h = store(runtime, [
+        { slice: { kind: 'action', groupId: 'other', id: 'a1' } },
+        ...leftover.map((slice) => ({ slice })),
+      ]);
+      const invoke = h.port.invoke.bind(h.port);
+      h.port.invoke = (channel, payload) => {
+        if (channel === 'actions:delete')
+          runtime.workflows = [workflowRunning('tmp', 'p1')];
+        return invoke(channel, payload);
+      };
+      return { runtime, ...h };
+    }
+
+    it.each([
+      ['group', { kind: 'group', groupId: 'tmp' }],
+      ['pre-script', { kind: 'prescript', groupId: 'tmp', id: 'p1' }],
+    ] satisfies [string, TemporarySlice][])(
+      'keeps the %s that workflow runs, for good',
+      async (_what, slice) => {
+        const { runtime, temporary, port } = savedMeanwhile(slice);
+
+        await temporary.launch();
+
+        const tmp = runtime.groups.find((g) => g.id === 'tmp');
+        expect(tmp?.preScripts.map((p) => p.id)).toEqual(['p1']);
+        expect(port.invocations.map((i) => i.channel)).toEqual([
+          'actions:delete',
+        ]);
+        expect(temporary.list()).toEqual([]);
+      },
+    );
+
+    it('keeps listing what was to go with the group, and removes it later', async () => {
+      const { runtime, temporary, port } = savedMeanwhile(
+        { kind: 'group', groupId: 'tmp' },
+        { kind: 'action', groupId: 'tmp', id: 'a2' },
+      );
+
+      await temporary.launch();
+
+      expect(temporary.list().map((mark) => mark.id)).toEqual(['a2']);
+      await temporary.quit();
+      const tmp = runtime.groups.find((g) => g.id === 'tmp');
+      expect(tmp?.actions).toEqual([]);
+      expect(tmp?.preScripts.map((p) => p.id)).toEqual(['p1']);
+      expect(port.invocations.map((i) => i.channel)).toEqual([
+        'actions:delete',
+        'actions:delete',
+      ]);
+    });
+  });
+
   describe('a pre-script or group only temporary workflows use', () => {
     it('waits, at its own deadline, for the workflow that uses it', async () => {
       const runtime = usedPreScript();
