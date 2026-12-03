@@ -163,6 +163,19 @@ describe('src/report-problems.ts', () => {
       expect(urlBody(report)).not.toContain('line from the crashed run');
     });
 
+    it('keeps a lone surrogate in an entry from breaking the URL, and a pair whole', () => {
+      const report = prepareIssueReport(ctx, '', {
+        problems: [entry({ source: 'main\udc00', message: 'boom\ud800 😀' })],
+        session: 'NOW',
+      });
+      expect(() => decodeURIComponent(report.url)).not.toThrow();
+      expect(report.bodyIncluded).toBe(true);
+      for (const body of [report.clipboardText, urlBody(report)]) {
+        expect(body).toContain('main�');
+        expect(body).toContain('boom� 😀');
+      }
+    });
+
     it('keeps an entry full of fences inside its code block', () => {
       const report = prepareIssueReport(ctx, '', {
         problems: [entry({ message: 'quoted ``` fence' })],

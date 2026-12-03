@@ -330,15 +330,18 @@ interface PreparedIssue {
   title: string;
 }
 
+/** Redacted, and a lone surrogate (an assistant's JSON or an error can carry
+ *  one) replaced: it would make encodeURIComponent throw and the whole
+ *  report unusable. A valid pair, an emoji, stays. */
+const safeText = (text: string, homeDir?: string): string =>
+  redactSecrets(text, homeDir).replace(/\p{Cs}/gu, '\uFFFD');
+
 /** The subject redacted like the log: every text in it may hold secrets. */
 function safeSubject(
   subject: ReportSubject | undefined,
   homeDir?: string,
 ): ReportSubject | undefined {
-  // A lone surrogate (an assistant's JSON can carry one) would make
-  // encodeURIComponent throw and the whole report unusable.
-  const redact = (text: string): string =>
-    redactSecrets(text, homeDir).replace(/\p{Cs}/gu, '\uFFFD');
+  const redact = (text: string): string => safeText(text, homeDir);
   if (!subject) return undefined;
   if (subject.kind === 'error')
     return {
@@ -362,8 +365,8 @@ function safeSubject(
 function safeProblems(extras: ReportExtras): ProblemEntry[] {
   return [...(extras.problems ?? [])].reverse().map((entry) => ({
     ...entry,
-    source: redactSecrets(entry.source, extras.homeDir),
-    message: redactSecrets(entry.message, extras.homeDir),
+    source: safeText(entry.source, extras.homeDir),
+    message: safeText(entry.message, extras.homeDir),
   }));
 }
 
