@@ -748,6 +748,80 @@ describe('renderer/report-modal.ts', () => {
     expect(statusOf(opened.dlg)).toContain('Puede que el issue se haya creado');
   });
 
+  describe('a report gh created, opened again after another', () => {
+    /** Reopens the plain report and answers this open's two questions. */
+    async function reopenPlain(
+      opened: RendererWindow,
+      dlg: HTMLDialogElement,
+      text: string,
+    ): Promise<void> {
+      dlg.close();
+      document
+        .getElementById('report-issue')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await opened.settleNewest('reportGhAvailable', true);
+      await opened.settleNewest('reportPreview', { ok: true, text });
+    }
+
+    it("keeps a notice's report locked and says so, whatever its text says next", async () => {
+      const opened = await openReport();
+      win = opened.win;
+      const github =
+        opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+      opened.dlg.close();
+      await win.push('onConfigGoto', 'report:s1');
+      await win.settleNewest('reportGhAvailable', true);
+      await win.settleNewest('reportPreview', {
+        ok: true,
+        text: 'S1',
+        title: 'T',
+      });
+      github?.click();
+      await win.settle('reportIssue', { ok: true, createdWithGh: true });
+      // Another report: gh may publish it.
+      await reopenPlain(win, opened.dlg, 'OTHER');
+      expect(github?.disabled).toBe(false);
+      expect(statusOf(opened.dlg)).toBe('');
+      // The notice's report again, its log grown meanwhile: locked, and why.
+      opened.dlg.close();
+      await win.push('onConfigGoto', 'report:s1');
+      expect(github?.disabled).toBe(true);
+      expect(statusOf(opened.dlg)).toContain('Issue creado');
+      await win.settleNewest('reportGhAvailable', true);
+      await win.settleNewest('reportPreview', {
+        ok: true,
+        text: 'S1, more',
+        title: 'T',
+      });
+      expect(github?.disabled).toBe(true);
+      expect(statusOf(opened.dlg)).toContain('Issue creado');
+      github?.click();
+      expect(win.callCount('reportIssue')).toBe(1);
+    });
+
+    it('keeps the plain report locked while its text is the one gh published', async () => {
+      const opened = await openReport();
+      win = opened.win;
+      await win.settle('reportGhAvailable', true);
+      const github =
+        opened.dlg.querySelector<HTMLButtonElement>('[data-github]');
+      await publishWithGh(win, opened.dlg); // the report was 'REPORT'
+      await win.settle('reportIssue', { ok: true, createdWithGh: true });
+      opened.dlg.close();
+      await win.push('onConfigGoto', 'report:s1');
+      await win.settleNewest('reportGhAvailable', true);
+      await win.settleNewest('reportPreview', { ok: true, text: 'OTHER' });
+      expect(github?.disabled).toBe(false);
+      await reopenPlain(win, opened.dlg, 'REPORT');
+      expect(github?.disabled).toBe(true);
+      expect(statusOf(opened.dlg)).toContain('Issue creado');
+      // A plain report with other text is a new one.
+      await reopenPlain(win, opened.dlg, 'REPORT, with a new error');
+      expect(github?.disabled).toBe(false);
+      expect(statusOf(opened.dlg)).toBe('');
+    });
+  });
+
   it('says the issue may exist when gh could not tell, and sends no second one', async () => {
     const opened = await openReport();
     win = opened.win;

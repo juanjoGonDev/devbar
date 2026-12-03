@@ -11,16 +11,17 @@ where it lives, why it was left out, and how to fix it.
 
 - **What:** gh is publishing report A. The user opens another report B, from a
   notice or from «Reportar un fallo». When gh answers, «Issue creado…» is shown
-  on B and B's GitHub button stays locked.
-- **Where:** `renderer/report-modal.ts` (`runAction` sets `createdFrom =
-previewBody` when the answer arrives).
+  on B and B's GitHub button stays locked until B is opened again.
+- **Where:** `renderer/report-modal.ts` (`runAction` sets `issueCreated` and
+  paints the outcome whichever report the dialog shows when the answer
+  arrives).
 - **Why left:** it needs a second report opened during the seconds gh takes.
   The issue that was created is the right one; only the dialog's status is wrong.
   The same holds across a config window closed and reopened while gh runs: the
   new window's second publication shares the first one's result
   (`src/main/ipc/report-ipc.ts`, `ghReport`).
-- **Suggested fix:** capture the preview (and subject) when «Publicar» is
-  clicked, and lock or paint only a dialog that still shows that report.
+- **Suggested fix:** lock or paint only a dialog that still shows that report
+  (the click already captures its subject and preview).
 
 ### Environmental errors are offered as DevBar bugs
 

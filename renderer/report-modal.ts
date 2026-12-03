@@ -39,17 +39,15 @@ const DISCARD =
 let viaGh = false;
 /** gh already created this report's issue (even if its page never opened). */
 let issueCreated = false;
-/** What the dialog said about that issue: a reopen says it again. */
-let createdOutcome: Outcome | null = null;
-/** The report text this open loaded, and the one that issue came from:
- *  only a reopen with a different report may start a new issue. */
+/** The report text this open loaded. */
 let previewBody: string | null = null;
 let previewTitle = '';
-let createdFrom: string | null = null;
-/** The reports (by subject, a plain one undefined) gh could not tell it
- *  created the issue of: they stay locked this session — a changed preview
- *  (gh's own warning in app.log) is no proof. Another report may publish. */
-const createdMaybe = new Set<string | undefined>();
+/** Each report gh created, or may have (by subject, a plain one undefined):
+ *  what the dialog said, and the text the click's open had loaded. A reopen
+ *  says it again and stays locked, even after another report opened. Only a
+ *  plain report with other text is a new one, and not when gh could not
+ *  tell (MAYBE): its own warning in app.log changes the text, no proof. */
+const created = new Map<string | undefined, [Outcome, string | null]>();
 /** A GitHub report is on its way: it outlives a close of the dialog, and no
  *  second one may start (gh would publish a duplicate issue). */
 let publishing = false;
@@ -248,14 +246,15 @@ async function loadPreview(dlg: HTMLDialogElement): Promise<void> {
     previewBody = res.ghBody ?? res.text ?? '';
     if (body) body.value = previewBody;
     paint(dlg);
-    if (
-      issueCreated &&
-      !createdMaybe.has(subject) &&
-      !publishing &&
-      previewBody !== createdFrom
-    ) {
-      issueCreated = false; // a new report: gh may publish it
-      createdOutcome = null;
+    // Not a report gh created (another's answer came while this one showed),
+    // or a plain one with other text: a new report, gh may publish it.
+    const known = created.get(subject);
+    const renewed =
+      !known ||
+      (subject === undefined && known[0] !== MAYBE && previewBody !== known[1]);
+    if (issueCreated && !publishing && renewed) {
+      issueCreated = false;
+      created.delete(subject);
       setStatus(dlg, null);
     }
   } catch {
@@ -372,7 +371,7 @@ async function runAction(
     '.modal-actions button:not([data-back])',
   );
   buttons.forEach((b) => (b.disabled = true));
-  const about = subject; // the report this click sends
+  const [about, from] = [subject, previewBody]; // the report this click sends
   try {
     const res = await action();
     // Created, or maybe created: either way gh does not send it again —
@@ -381,9 +380,7 @@ async function runAction(
     const outcome = success(res);
     if (res.createdWithGh || res.ghUncertain) {
       issueCreated = true;
-      if (res.ghUncertain) createdMaybe.add(about);
-      createdOutcome = outcome;
-      createdFrom = previewBody;
+      created.set(about, [outcome, from]);
     }
     setStatus(dlg, outcome);
   } catch {
@@ -417,8 +414,9 @@ export function openReportModal(about?: string): void {
   if (dialog?.isConnected && dialog.open && edited(dialog))
     if (about === subject || !confirm(DISCARD)) return;
   subject = about;
-  // gh may have published this one already: locked, and says so again.
-  if (createdMaybe.has(subject)) [issueCreated, createdOutcome] = [true, MAYBE];
+  // gh created this one, or may have: locked, and says so again.
+  const known = created.get(subject);
+  issueCreated = known !== undefined;
   /** This open's report, for every request it makes. */
   const aboutIt = subject === undefined ? {} : { subject };
   // A fresh jsdom document (tests, or a re-created window) invalidates the
@@ -430,11 +428,7 @@ export function openReportModal(about?: string): void {
   // so does one whose issue exists, or may: until a new report starts.
   setStatus(
     dlg,
-    publishing
-      ? { ok: false, message: SENDING }
-      : issueCreated
-        ? createdOutcome
-        : null,
+    publishing ? { ok: false, message: SENDING } : (known?.[0] ?? null),
   );
   selectTab(dlg, 'preview');
   void loadPreview(dlg);
