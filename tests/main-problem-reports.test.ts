@@ -195,7 +195,7 @@ describe('src/main/problem-reports.ts', () => {
       expect(notices).toHaveLength(3);
     });
 
-    it('takes the next report at once after its notice failed to show', () => {
+    it('retries at once, on the same report, after its notice failed to show', () => {
       const { reports, notices, failing } = harness();
       failing.value = true;
       expect(() => reports.assistantProposed(draft)).toThrow('no banner');
@@ -203,7 +203,41 @@ describe('src/main/problem-reports.ts', () => {
 
       failing.value = false;
       expect(reports.assistantProposed(draft)).toBe(true);
-      expect(notices).toHaveLength(1);
+      expect(notices.map((n) => n.action)).toEqual(['report:id1']);
+      expect(reports.pending().map((report) => report.id)).toEqual(['id1']);
+    });
+
+    it('retries on the same report after the push of the pending list failed', () => {
+      const { reports, notices, pushFailing } = harness();
+      pushFailing.value = true;
+      expect(() => reports.assistantProposed(draft)).toThrow('no push');
+
+      pushFailing.value = false;
+      expect(reports.assistantProposed(draft)).toBe(true);
+      expect(notices.map((n) => n.action)).toEqual(['report:id1']);
+      expect(reports.pending().map((report) => report.id)).toEqual(['id1']);
+    });
+
+    it('takes a new report once the gap passed after a notice failed to show', () => {
+      const { reports, notices, failing, tick } = harness();
+      failing.value = true;
+      expect(() => reports.assistantProposed(draft)).toThrow('no banner');
+
+      failing.value = false;
+      tick(ASSISTANT_NOTICE_GAP_MS);
+      expect(reports.assistantProposed(draft)).toBe(true);
+      expect(notices.map((n) => n.action)).toEqual(['report:id2']);
+    });
+
+    it('takes a new report when the user already dealt with the one whose notice failed', () => {
+      const { reports, notices, failing } = harness();
+      failing.value = true;
+      expect(() => reports.assistantProposed(draft)).toThrow('no banner');
+      reports.settle('id1');
+
+      failing.value = false;
+      expect(reports.assistantProposed(draft)).toBe(true);
+      expect(notices.map((n) => n.action)).toEqual(['report:id2']);
     });
 
     it("does not let an assistant's notices hold back DevBar's own", () => {

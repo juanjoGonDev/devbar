@@ -97,6 +97,9 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
   const offeredKey = new Map<string, string>();
   let lastErrorNotice = Number.NEGATIVE_INFINITY;
   const lastByClient = new Map<string, number>();
+  /** Per assistant, the report whose notice failed to show, and when: its
+   *  retry within the gap opens that report instead of another one. */
+  const unshown = new Map<string, { id: string; at: number }>();
 
   const list = (): PendingReport[] => [...pending.values()].reverse();
 
@@ -181,8 +184,19 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
       const client =
         oneLine(draft.client.replace(/\p{Cf}/gu, ''), CLIENT_NAME_CHARS) ||
         'Un asistente';
-      const id = offer({ kind: 'assistant', ...draft, client }, '');
-      deps.changed(list());
+      const failed = unshown.get(draft.client);
+      const retried =
+        failed &&
+        pending.has(failed.id) &&
+        now - failed.at < ASSISTANT_NOTICE_GAP_MS
+          ? failed.id
+          : undefined;
+      const id = retried ?? offer({ kind: 'assistant', ...draft, client }, '');
+      if (!retried) {
+        // Before the push: a push that throws is retried on this report too.
+        unshown.set(draft.client, { id, at: now });
+        deps.changed(list());
+      }
       deps.notify({
         title: `«${client}» ha detectado un problema`,
         body: 'Propone reportar un fallo de DevBar. Revisa su informe antes de publicarlo.',
@@ -190,6 +204,7 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
         action: `report:${id}`,
       });
       // Only once it showed, as for an error; the report stays pending.
+      unshown.delete(draft.client);
       lastByClient.set(draft.client, now);
       return true;
     },
@@ -202,6 +217,7 @@ export function createProblemReports(deps: ProblemReportsDeps): ProblemReports {
       offered.clear();
       offeredKey.clear();
       lastByClient.clear();
+      unshown.clear();
       lastErrorNotice = Number.NEGATIVE_INFINITY;
     },
   };
