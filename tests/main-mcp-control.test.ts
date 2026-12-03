@@ -423,6 +423,49 @@ describe('src/main/mcp/mcp-control.ts', () => {
     expect(off.calls).toContain('quit');
   });
 
+  it('never opens the endpoint once DevBar quits, a boot still sweeping included', async () => {
+    const calls: string[] = [];
+    let swept = (): void => undefined;
+    const h = harness({
+      settings: {
+        get: () => ({
+          enabled: true,
+          transport: 'stdio',
+          auditRetentionDays: 30,
+        }),
+        save: () => undefined,
+      },
+      endpoint: {
+        start: () => {
+          calls.push('start');
+          return Promise.resolve();
+        },
+        stop: () => {
+          calls.push('stop');
+          return Promise.resolve();
+        },
+        listening: () => false,
+        temporary: {
+          list: () => [],
+          launch: () =>
+            new Promise<void>((resolve) => {
+              swept = resolve;
+            }),
+          quit: () => Promise.resolve(),
+        },
+      },
+    });
+
+    const booting = h.control.startIfEnabled();
+    await h.control.shutdown();
+    swept();
+    await booting;
+    // A switch-on that lands during the quit opens nothing either.
+    await h.control.setEnabled(true);
+
+    expect(calls).toEqual(['stop']);
+  });
+
   it('pages the audit through the log, with the clients and tools it knows', () => {
     const h = harness();
     h.audit.record({

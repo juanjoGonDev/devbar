@@ -365,15 +365,6 @@ found these besides the severe ones fixed with it.
 - **Suggested fix:** keep the backups of temporary removals as long as the
   audit keeps their entries.
 
-### The MCP server can open after a quit
-
-- **What:** `startIfEnabled` awaits the launch sweep before starting MCP. A
-  quit that lands while that sweep runs stops nothing, and MCP starts after.
-- **Where:** `src/main/mcp/mcp-control.ts` (`startIfEnabled`, `shutdown`).
-- **Why left:** it needs a quit within the launch sweep, and the process exits
-  right after anyway.
-- **Suggested fix:** check the phase after the sweep, before starting.
-
 ### A report click right after a dismissal is ignored
 
 - **What:** the strip's double-click guard is shared by both buttons, so a

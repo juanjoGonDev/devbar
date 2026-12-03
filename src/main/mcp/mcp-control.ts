@@ -67,7 +67,7 @@ export interface McpControl {
   temporary(): TemporaryMark[];
   setEnabled(enabled: boolean): Promise<McpState>;
   /** Boot, once: removes what a previous run left temporary, then brings
-   *  the endpoint up when the switch is on. */
+   *  the endpoint up when the switch is on, unless DevBar quits by then. */
   startIfEnabled(): Promise<void>;
   /** Quit: closes the endpoint, cancels what was waiting and removes what
    *  was temporary until DevBar closes. */
@@ -98,6 +98,9 @@ const MAX_UNDO_ERRORS = 5;
 
 export function createMcpControl(deps: McpControlDeps): McpControl {
   let error: string | null = null;
+  /** DevBar is quitting: nothing opens the endpoint again, not even a boot
+   *  whose sweep was still running, nor a switch-on that lands meanwhile. */
+  let closing = false;
 
   const state = (): McpState => ({
     settings: deps.settings.get(),
@@ -127,7 +130,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   const start = (): Promise<void> =>
     queued(async () => {
       // Already serving: starting again would open a second server.
-      if (deps.endpoint.listening()) return;
+      if (closing || deps.endpoint.listening()) return;
       try {
         await deps.endpoint.start();
         error = null;
@@ -173,6 +176,7 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
       push();
     },
     shutdown: async () => {
+      closing = true;
       deps.clients.flush();
       await Promise.all([stop(), deps.endpoint.temporary.quit()]);
     },
