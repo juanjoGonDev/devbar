@@ -95,7 +95,10 @@ function harness(groups: Group[] = [], overrides: Partial<ConfigIpcDeps> = {}) {
   registerConfigIpc(ipc, {
     configStore,
     processManager: {
-      stop: (id) => Promise.resolve(stopResults.get(id) ?? { ok: true }),
+      stop: (id) => {
+        calls.push(`stop:${id}`);
+        return Promise.resolve(stopResults.get(id) ?? { ok: true });
+      },
       removeState: (id) => calls.push(`removeState:${id}`),
       recount: (id) => calls.push(`recount:${id}`),
     },
@@ -400,13 +403,38 @@ describe('src/main/ipc/config-ipc.ts', () => {
   });
 
   describe('actions and pre-scripts', () => {
-    it('saves, deletes and reorders actions', () => {
+    it('saves, deletes and reorders actions', async () => {
       const h = harness();
       h.ipc.invoke('actions:save', { groupId: 'g1', actionData: { id: 'a1' } });
-      h.ipc.invoke('actions:delete', { groupId: 'g1', actionId: 'a1' });
+      await h.ipc.invoke('actions:delete', { groupId: 'g1', actionId: 'a1' });
       h.ipc.invoke('actions:reorder', { groupId: 'g1', actionIds: ['a1'] });
       expect(h.calls).toContain('deleteAction:g1:a1');
       expect(h.calls).toContain('reorderActions:g1:a1');
+    });
+
+    it('stops an action before deleting it', async () => {
+      const h = harness();
+      await expect(
+        h.ipc.invoke('actions:delete', { groupId: 'g1', actionId: 'a1' }),
+      ).resolves.toEqual({ ok: true });
+      expect(h.calls).toEqual([
+        'stop:act:g1:a1',
+        'removeState:act:g1:a1',
+        'deleteAction:g1:a1',
+        'broadcast',
+      ]);
+    });
+
+    it('keeps an action whose run would not stop', async () => {
+      const h = harness();
+      h.stopResults.set('act:g1:a1', { ok: false });
+      await expect(
+        h.ipc.invoke('actions:delete', { groupId: 'g1', actionId: 'a1' }),
+      ).resolves.toEqual({
+        ok: false,
+        error: 'No se pudo parar la acción para borrarla',
+      });
+      expect(h.calls).not.toContain('deleteAction:g1:a1');
     });
 
     it('edits a group pre-script', () => {

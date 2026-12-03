@@ -301,17 +301,6 @@ found these besides the severe ones fixed with it.
 - **Why left:** harmless today: the second close finds nothing left to do.
 - **Suggested fix:** assign `closing` before running any of the close.
 
-### Deleting an action does not stop its run
-
-- **What:** `actions:delete` removes the action from the configuration but
-  leaves a running one running, although the comment at the top of
-  `temporary-items.ts` and the `after_time` description promise that a
-  running item is stopped first.
-- **Where:** `src/main/ipc/config-ipc.ts` (`actions:delete`).
-- **Why left:** it predates this change; the run ends on its own.
-- **Suggested fix:** cancel the action's run before deleting it, as
-  `commands:delete` stops its process.
-
 ### Restarting an `after_run` command can remove it mid-restart
 
 - **What:** `restart` stops the command, which ends a run, and then starts it.

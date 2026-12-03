@@ -241,14 +241,26 @@ export function registerConfigIpc(
     return saved;
   });
 
-  ipc.handle('actions:delete', (_e: IpcMainInvokeEvent, payload: unknown) => {
-    configStore.deleteAction(
-      ipcStringField(payload, 'groupId'),
-      ipcStringField(payload, 'actionId'),
-    );
-    broadcast();
-    return { ok: true };
-  });
+  ipc.handle(
+    'actions:delete',
+    async (_e: IpcMainInvokeEvent, payload: unknown) => {
+      const groupId = ipcStringField(payload, 'groupId');
+      const actionId = ipcStringField(payload, 'actionId');
+      const pid = makeActionId(groupId, actionId);
+      // Same contract as commands:delete: a running action is stopped first,
+      // and a failed stop keeps it.
+      const stopped = await processManager.stop(pid);
+      if (!stopped.ok)
+        return {
+          ok: false,
+          error: stopped.error ?? 'No se pudo parar la acción para borrarla',
+        };
+      processManager.removeState(pid);
+      configStore.deleteAction(groupId, actionId);
+      broadcast();
+      return { ok: true };
+    },
+  );
 
   ipc.handle('actions:reorder', (_e: IpcMainInvokeEvent, payload: unknown) => {
     configStore.reorderActions(
