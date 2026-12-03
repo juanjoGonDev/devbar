@@ -65,6 +65,7 @@ export interface McpControl {
   state(): McpState;
   /** What assistants created as temporary, for the windows to mark. */
   temporary(): TemporaryMark[];
+  /** A switch-on during the boot's sweep opens the endpoint once it is done. */
   setEnabled(enabled: boolean): Promise<McpState>;
   /** Boot, once: removes what a previous run left temporary, then brings
    *  the endpoint up when the switch is on, unless DevBar quits by then. */
@@ -101,6 +102,8 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   /** DevBar is quitting: nothing opens the endpoint again, not even a boot
    *  whose sweep was still running, nor a switch-on that lands meanwhile. */
   let closing = false;
+  /** The boot's sweep of what a previous run left temporary, once begun. */
+  let launched: Promise<void> | null = null;
 
   const state = (): McpState => ({
     settings: deps.settings.get(),
@@ -129,6 +132,9 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
   };
   const start = (): Promise<void> =>
     queued(async () => {
+      // Not before the boot's sweep is done: it could remove what a client
+      // creates meanwhile. The sweep never waits for this queue.
+      await launched;
       // Already serving: starting again would open a second server.
       if (closing || deps.endpoint.listening()) return;
       try {
@@ -170,7 +176,8 @@ export function createMcpControl(deps: McpControlDeps): McpControl {
     },
     startIfEnabled: async () => {
       // MCP on or off: what assistants made temporary still goes.
-      await deps.endpoint.temporary.launch();
+      launched ??= deps.endpoint.temporary.launch();
+      await launched;
       if (!deps.settings.get().enabled) return;
       await start();
       push();

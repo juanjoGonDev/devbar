@@ -309,6 +309,52 @@ describe('src/main/mcp/mcp-control.ts', () => {
     expect(h.calls).toEqual(['launch', 'start']);
   });
 
+  it('opens for a switch-on during the boot sweep only once that sweep is done', async () => {
+    const calls: string[] = [];
+    let listening = false;
+    let swept = (): void => undefined;
+    const h = harness({
+      endpoint: {
+        start: () => {
+          calls.push('start');
+          listening = true;
+          return Promise.resolve();
+        },
+        stop: () => {
+          calls.push('stop');
+          listening = false;
+          return Promise.resolve();
+        },
+        listening: () => listening,
+        temporary: {
+          list: () => [],
+          launch: () =>
+            new Promise<void>((resolve) => {
+              swept = () => {
+                calls.push('swept');
+                resolve();
+              };
+            }),
+          quit: () => Promise.resolve(),
+        },
+      },
+    });
+
+    // Off at boot, switched on while the sweep still runs.
+    const booting = h.control.startIfEnabled();
+    const on = h.control.setEnabled(true);
+    for (let tick = 0; tick < 10; tick++) await Promise.resolve();
+    expect(calls).toEqual([]);
+    swept();
+    await Promise.all([booting, on]);
+    expect(calls).toEqual(['swept', 'start']);
+
+    // Once it is done, the switch works as usual.
+    await h.control.setEnabled(false);
+    await h.control.setEnabled(true);
+    expect(calls).toEqual(['swept', 'start', 'stop', 'start']);
+  });
+
   it('never removes temporary items when switched off and on again', async () => {
     const h = harness();
 
