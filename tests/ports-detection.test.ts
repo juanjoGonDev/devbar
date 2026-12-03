@@ -182,6 +182,24 @@ describe('src/ports/port-detection.ts', () => {
     ]);
   });
 
+  it('shows a hidden log port again, as announced, once a scan finds it', async () => {
+    const { detection, published, closed, start } = setup({
+      'http://localhost:4200/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    await flush();
+    closed.add(4200);
+    detection.onScan(ID, []);
+    await flush();
+    expect(published.get(ID)).toEqual([]);
+    detection.onScan(ID, [{ pid: 1, host: '127.0.0.1', port: 4200 }]);
+    await flush();
+    expect(published.get(ID)).toEqual([
+      expect.objectContaining({ port: 4200, source: 'log' }),
+    ]);
+  });
+
   it('stops asking a port no scan saw once it accepts twice in a row', async () => {
     const { detection, isOpen, start } = setup({
       'http://localhost:8080/': 'web',
