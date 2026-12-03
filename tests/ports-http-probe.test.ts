@@ -1,7 +1,8 @@
+import { EventEmitter } from 'node:events';
 import net from 'node:net';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  isPortOpen,
+  checkPort,
   isProbeNoise,
   classifyResponse,
   createPortClassifier,
@@ -196,7 +197,11 @@ describe('src/ports/http-probe.ts', () => {
     });
   });
 
-  describe('isPortOpen', () => {
+  describe('checkPort', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
     // `localhost` resolves to ::1 and 127.0.0.1: the listener answers on
     // one only, and once closed both refuse. Windows takes ~2 s per refusal.
     it.each(['127.0.0.1', 'localhost'])(
@@ -208,15 +213,56 @@ describe('src/ports/http-probe.ts', () => {
         );
         const { port } = server.address() as net.AddressInfo;
         const url = `http://${host}:${port}/`;
-        expect(await isPortOpen(url)).toBe(true);
+        expect(await checkPort(url)).toBe('open');
         await new Promise<void>((resolve) => server.close(() => resolve()));
-        expect(await isPortOpen(url)).toBe(false);
+        expect(await checkPort(url)).toBe('closed');
       },
       20_000,
     );
 
-    it('treats a port it cannot check as still open', async () => {
-      expect(await isPortOpen('not a url')).toBe(true);
+    it('cannot tell a port whose URL does not parse', async () => {
+      expect(await checkPort('not a url')).toBe('unknown');
+    });
+
+    /** A connect that fails the way `failure` says, without a real socket. */
+    function connectFailing(failure: (socket: EventEmitter) => void): void {
+      vi.spyOn(net, 'connect').mockImplementation(() => {
+        const socket = Object.assign(new EventEmitter(), { destroy: vi.fn() });
+        setTimeout(() => failure(socket), 0);
+        return socket as unknown as net.Socket;
+      });
+    }
+
+    const error = (code: string): Error =>
+      Object.assign(new Error(code), { code });
+
+    it.each([
+      ['a timeout', (s: EventEmitter) => s.emit('timeout')],
+      [
+        'an unknown host',
+        (s: EventEmitter) => s.emit('error', error('ENOTFOUND')),
+      ],
+      [
+        'one address refusing while another times out',
+        (s: EventEmitter) =>
+          s.emit(
+            'error',
+            new AggregateError([error('ECONNREFUSED'), error('ETIMEDOUT')]),
+          ),
+      ],
+    ])('cannot tell a port after %s', async (_, failure) => {
+      connectFailing(failure);
+      expect(await checkPort('http://localhost:4200/')).toBe('unknown');
+    });
+
+    it('reads a refusal from every address as closed', async () => {
+      connectFailing((s) =>
+        s.emit(
+          'error',
+          new AggregateError([error('ECONNREFUSED'), error('ECONNREFUSED')]),
+        ),
+      );
+      expect(await checkPort('http://localhost:4200/')).toBe('closed');
     });
   });
 });

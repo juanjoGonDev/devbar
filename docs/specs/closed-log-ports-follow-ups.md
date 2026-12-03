@@ -28,25 +28,12 @@ it is, where it lives, why it was left out, and how to fix it.
 - **What:** a tool that prints `http://<host name>:PORT/` gets that URL
   checked as is. On macOS the `.local` name also resolves to an IPv6
   link-local address with no scope, which answers `EHOSTUNREACH` rather than
-  `ECONNREFUSED`, so a closed port reads as open and stays listed.
+  `ECONNREFUSED`, so the check cannot tell and a closed port stays listed.
 - **Where:** `src/ports/http-probe.ts`, `refused()`.
 - **Why left:** host-name URLs are rare in dev-server logs, and it is no worse
   than before the change.
 - **Suggested fix:** count `EHOSTUNREACH` and `ENETUNREACH` as refusals too,
   or check the port on loopback when the host is this machine's own name.
-
-### A check that fails for another reason counts as open
-
-- **What:** `isPortOpen` reads a timeout, an unknown host or a mixed
-  `AggregateError` as open. A hidden port then shows again until its next
-  check, and a port no scan saw stops being asked after two such answers in
-  a row. The tests only cover the "keep" answer for a bad URL.
-- **Where:** `src/ports/http-probe.ts` (`isPortOpen`),
-  `src/ports/port-detection.ts` (`checkUnbound`).
-- **Why left:** it needs a transient network error on a loopback or LAN
-  port, and the next refusal hides the port again.
-- **Suggested fix:** return open, closed or unknown, and leave the state
-  untouched on unknown. Add a test that drives a non-refusal error.
 
 ### Hidden ports are asked again on every scan
 
@@ -106,11 +93,11 @@ it is, where it lives, why it was left out, and how to fix it.
   default error pattern, so it can turn the group red. A port outside the
   process tree is checked twice; a port some scan saw is checked whenever
   scans miss it.
-- **Where:** `src/ports/http-probe.ts` (`isPortOpen`),
+- **Where:** `src/ports/http-probe.ts` (`checkPort`),
   `src/main/port-wiring.ts` (the check is not muted like the HTTP probe).
 - **Why left:** it needs a TLS server whose URL is in the log and whose port
   the scans miss.
-- **Suggested fix:** pass the process id to `isOpen` and mute it in
+- **Suggested fix:** pass the process id to `checkPort` and mute it in
   port-wiring like `classifier.kind`, and add `/\bTLS handshake error\b/` to
   `isProbeNoise`.
 

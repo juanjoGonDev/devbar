@@ -6,7 +6,7 @@
  * restarts, so a long-running service is probed once per port, not per scan.
  *
  * The request itself is injected (`HttpGet`): its tests never open a socket.
- * `isPortOpen` is the lighter question asked later: does the port still
+ * `checkPort` is the lighter question asked later: does the port still
  * accept connections at all? It is tested against a real loopback listener.
  */
 import http from 'node:http';
@@ -108,13 +108,16 @@ function refused(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === 'ECONNREFUSED';
 }
 
+/** What a bare connect says about a port: `unknown` when it cannot tell. */
+export type PortState = 'open' | 'closed' | 'unknown';
+
 /**
  * Whether anything still accepts connections on `url`'s port. It is a bare
  * TCP connect with no request, which most services do not log (a TLS server
  * may log the missing handshake). Only a refusal from every address counts
- * as closed: a timeout, an unknown host or a bad URL keep the port.
+ * as closed: a timeout, an unknown host or a bad URL cannot tell.
  */
-export function isPortOpen(url: string): Promise<boolean> {
+export function checkPort(url: string): Promise<PortState> {
   return new Promise((resolve) => {
     let socket: net.Socket;
     try {
@@ -127,16 +130,18 @@ export function isPortOpen(url: string): Promise<boolean> {
         autoSelectFamilyAttemptTimeout: OPEN_CHECK_ATTEMPT_MS,
       });
     } catch {
-      resolve(true);
+      resolve('unknown');
       return;
     }
-    const done = (open: boolean): void => {
+    const done = (state: PortState): void => {
       socket.destroy();
-      resolve(open);
+      resolve(state);
     };
-    socket.once('connect', () => done(true));
-    socket.once('timeout', () => done(true));
-    socket.once('error', (error) => done(!refused(error)));
+    socket.once('connect', () => done('open'));
+    socket.once('timeout', () => done('unknown'));
+    socket.once('error', (error) =>
+      done(refused(error) ? 'closed' : 'unknown'),
+    );
   });
 }
 

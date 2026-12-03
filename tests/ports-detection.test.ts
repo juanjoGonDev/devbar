@@ -3,6 +3,7 @@ import type { DetectedPort } from '../src/domain-types.js';
 import {
   createPortClassifier,
   type PortKind,
+  type PortState,
 } from '../src/ports/http-probe.js';
 import { createPortDetection } from '../src/ports/port-detection.js';
 
@@ -16,21 +17,33 @@ function setup(kinds: Record<string, PortKind> = {}) {
   const published = new Map<string, DetectedPort[]>();
   const probe = vi.fn((url: string) => Promise.resolve(kinds[url] ?? 'other'));
   const nudge = vi.fn();
-  /** Ports that refuse connections; every other one accepts. */
+  /** Ports that refuse connections, or whose check cannot tell. */
   const closed = new Set<number>();
-  const isOpen = vi.fn((url: string) =>
-    Promise.resolve(!closed.has(Number(new URL(url).port))),
-  );
+  const unknown = new Set<number>();
+  const checkPort = vi.fn((url: string): Promise<PortState> => {
+    const port = Number(new URL(url).port);
+    if (unknown.has(port)) return Promise.resolve('unknown');
+    return Promise.resolve(closed.has(port) ? 'closed' : 'open');
+  });
   const detection = createPortDetection({
     setPorts: (id, ports) => published.set(id, ports),
     classifier: createPortClassifier(probe),
     hostNames: () => ({ hostname: 'mbp', lanAddresses: ['192.168.1.20'] }),
     nudge,
-    isOpen,
+    checkPort,
   });
   const start = (startedAt = 1): void =>
     detection.onState({ id: ID, status: 'running', startedAt });
-  return { detection, published, probe, nudge, start, closed, isOpen };
+  return {
+    detection,
+    published,
+    probe,
+    nudge,
+    start,
+    closed,
+    unknown,
+    checkPort,
+  };
 }
 
 describe('src/ports/port-detection.ts', () => {
@@ -127,7 +140,7 @@ describe('src/ports/port-detection.ts', () => {
   });
 
   it('keeps a log port no scan sees while it still accepts connections', async () => {
-    const { detection, published, isOpen, start } = setup({
+    const { detection, published, checkPort, start } = setup({
       'http://localhost:8080/': 'web',
     });
     start();
@@ -136,7 +149,7 @@ describe('src/ports/port-detection.ts', () => {
     await flush();
     detection.onScan(ID, []);
     await flush();
-    expect(isOpen).toHaveBeenCalledWith('http://localhost:8080/');
+    expect(checkPort).toHaveBeenCalledWith('http://localhost:8080/');
     expect(published.get(ID)).toEqual([
       expect.objectContaining({ port: 8080, source: 'log' }),
     ]);
@@ -201,7 +214,7 @@ describe('src/ports/port-detection.ts', () => {
   });
 
   it('stops asking a port no scan saw once it accepts twice in a row', async () => {
-    const { detection, isOpen, start } = setup({
+    const { detection, checkPort, start } = setup({
       'http://localhost:8080/': 'web',
     });
     start();
@@ -212,7 +225,7 @@ describe('src/ports/port-detection.ts', () => {
       await flush();
     }
     // Outside the process tree, and some servers log every connection.
-    expect(isOpen).toHaveBeenCalledTimes(2);
+    expect(checkPort).toHaveBeenCalledTimes(2);
   });
 
   it('hides a port no scan saw that accepted once and then closed', async () => {
@@ -232,7 +245,7 @@ describe('src/ports/port-detection.ts', () => {
   });
 
   it('keeps asking a port a scan saw, however often it accepts while missed', async () => {
-    const { detection, published, closed, isOpen, start } = setup({
+    const { detection, published, closed, checkPort, start } = setup({
       'http://localhost:9002/': 'http',
     });
     start();
@@ -247,22 +260,59 @@ describe('src/ports/port-detection.ts', () => {
     closed.add(9002);
     detection.onScan(ID, []);
     await flush();
-    expect(isOpen).toHaveBeenCalledTimes(4);
+    expect(checkPort).toHaveBeenCalledTimes(4);
     expect(published.get(ID)).toEqual([]);
   });
 
-  it('never asks a port again while its check is in flight', async () => {
-    const { detection, isOpen, start } = setup({
+  it('leaves a hidden port hidden when its check cannot tell', async () => {
+    const { detection, published, closed, unknown, start } = setup({
       'http://localhost:4200/': 'web',
     });
     start();
     detection.onLog(ID, 'Local: http://localhost:4200/');
     await flush();
-    isOpen.mockReturnValueOnce(new Promise<boolean>(() => {}));
+    closed.add(4200);
+    detection.onScan(ID, []);
+    await flush();
+    // A timeout or an unknown host says nothing about the port.
+    unknown.add(4200);
+    detection.onScan(ID, []);
+    await flush();
+    expect(published.get(ID)).toEqual([]);
+  });
+
+  it('keeps asking a port no scan saw while its checks cannot tell', async () => {
+    const { detection, published, closed, unknown, checkPort, start } = setup({
+      'http://localhost:9002/': 'http',
+    });
+    start();
+    detection.onLog(ID, 'Seeder: http://localhost:9002/');
+    await flush();
+    unknown.add(9002);
+    for (let i = 0; i < 3; i++) {
+      detection.onScan(ID, []);
+      await flush();
+    }
+    unknown.delete(9002);
+    closed.add(9002);
+    detection.onScan(ID, []);
+    await flush();
+    expect(checkPort).toHaveBeenCalledTimes(4);
+    expect(published.get(ID)).toEqual([]);
+  });
+
+  it('never asks a port again while its check is in flight', async () => {
+    const { detection, checkPort, start } = setup({
+      'http://localhost:4200/': 'web',
+    });
+    start();
+    detection.onLog(ID, 'Local: http://localhost:4200/');
+    await flush();
+    checkPort.mockReturnValueOnce(new Promise<PortState>(() => {}));
     detection.onScan(ID, []);
     detection.onScan(ID, []);
     await flush();
-    expect(isOpen).toHaveBeenCalledOnce();
+    expect(checkPort).toHaveBeenCalledOnce();
   });
 
   it('probes each port once per run and again after a restart', async () => {

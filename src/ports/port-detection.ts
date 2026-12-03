@@ -14,7 +14,8 @@
  * A published log port the latest scan does not see is asked whether it
  * still accepts connections. One that refuses closed while the command kept
  * running: it is hidden, a scan comes sooner in case it was only reloading,
- * and it is asked again on every scan until it accepts. A port some scan saw
+ * and it is asked again on every scan until it accepts. A check that cannot
+ * tell (a timeout, an unknown host) changes nothing. A port some scan saw
  * bound is asked whenever a scan misses it, since a scan can fail. One no
  * scan ever saw that accepts twice in a row lives outside the process tree,
  * like a container's port: it is not asked again, since some servers log
@@ -22,7 +23,7 @@
  */
 import { parseProcessId } from '../compound-id.js';
 import type { DetectedPort } from '../domain-types.js';
-import type { PortClassifier } from './http-probe.js';
+import type { PortClassifier, PortState } from './http-probe.js';
 import {
   detectLabel,
   extractLogPorts,
@@ -57,8 +58,8 @@ export interface PortDetectionDeps {
   hostNames: () => LocalHostNames;
   /** Scan soon: a command started or announced a new port. */
   nudge: () => void;
-  /** False only when the port of `url` refuses connections. */
-  isOpen: (url: string) => Promise<boolean>;
+  /** Whether the port of `url` still accepts connections. */
+  checkPort: (url: string) => Promise<PortState>;
 }
 
 export interface PortDetection {
@@ -179,11 +180,12 @@ export function createPortDetection(deps: PortDetectionDeps): PortDetection {
         (run.accepted.get(port) ?? 0) >= OUTSIDE_TREE_CHECKS;
       if (outside) continue;
       run.checking.add(port);
-      void deps.isOpen(hit.url).then((open) => {
+      void deps.checkPort(hit.url).then((state) => {
         run.checking.delete(port);
         // A later scan that sees it again outranks this answer.
         if (runs.get(processId) !== run || run.bound.has(port)) return;
-        if (open) {
+        if (state === 'unknown') return;
+        if (state === 'open') {
           run.accepted.set(port, (run.accepted.get(port) ?? 0) + 1);
           if (run.closed.delete(port)) publish(processId);
           return;
