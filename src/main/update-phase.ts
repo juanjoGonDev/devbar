@@ -1,4 +1,6 @@
 import type { UpdatePhase } from '../ipc-contract.js';
+import { isOfflineError } from '../update-check.js';
+import { errorMessage } from './ipc-validators.js';
 
 /**
  * The single holder of the update state machine (see `UpdatePhase`). Every
@@ -9,7 +11,9 @@ import type { UpdatePhase } from '../ipc-contract.js';
 
 export interface PhaseStore {
   get: () => UpdatePhase;
-  set: (next: UpdatePhase) => void;
+  /** `level` 'warn' logs a failure that is not DevBar's fault: only an
+   *  error offers a bug report. */
+  set: (next: UpdatePhase, level?: 'warn' | 'error') => void;
 }
 
 const FAILURES = new Set<UpdatePhase['state']>([
@@ -25,17 +29,30 @@ export function createPhaseStore(
   let current: UpdatePhase = { state: 'idle' };
   return {
     get: () => current,
-    set(next) {
+    set(next, level = 'error') {
       current = next;
       if (isFailurePhase(next) && 'reason' in next) {
         const version = phaseVersion(next);
-        console.error(
+        console[level](
           `[updates] ${next.state}${version ? ` v${version}` : ''}: ${next.reason}`,
         );
       }
       push(next);
     },
   };
+}
+
+/**
+ * A failed check: its phase when nothing the user must act on holds the slot,
+ * a log line otherwise. No network yet (a boot, a wake) is no DevBar bug: a
+ * warning offers no bug report, and the loop checks again in five minutes.
+ */
+export function failCheck(phase: PhaseStore, err: unknown): void {
+  const reason = errorMessage(err);
+  const level = isOfflineError(err) ? 'warn' : 'error';
+  if (isSettledPhase(phase.get()))
+    phase.set({ state: 'check-failed', reason }, level);
+  else console[level](`[updates] check-failed: ${reason}`);
 }
 
 export function isFailurePhase(phase: UpdatePhase): boolean {

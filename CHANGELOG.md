@@ -3,6 +3,16 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.18.3] - 2026-12-09
+
+### Corregido
+
+- **Encender o despertar el Mac ya no te propone reportar un error.** Si
+  DevBar busca actualizaciones antes de que haya conexión, o la conexión
+  todavía no responde, ya no muestra el aviso «DevBar ha detectado un
+  error». Lo apunta en el registro como aviso y vuelve a comprobarlo en unos
+  minutos.
+
 ## [0.18.2] - 2026-12-03
 
 ### Añadido

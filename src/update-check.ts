@@ -172,12 +172,37 @@ export function checkForUpdate({
         });
       },
     );
-    req.on('error', (err: Error) => fail(err.message));
+    // The error itself, not a copy of its message: its `code` tells "no
+    // network" apart (isOfflineError).
+    req.on('error', reject);
     req.on('timeout', () => {
       req.destroy();
-      fail('tiempo de espera agotado');
+      reject(
+        Object.assign(new Error('tiempo de espera agotado'), {
+          code: 'ETIMEDOUT',
+        }),
+      );
     });
   });
+}
+
+/** No network yet, as right after a boot or a wake: not a DevBar fault. A
+ *  timeout counts too: a link still coming up stalls instead of failing. */
+const OFFLINE_CODES = new Set([
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ENETDOWN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ETIMEDOUT',
+]);
+
+/** Whether a `checkForUpdate` rejection means the machine has no network. */
+export function isOfflineError(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    OFFLINE_CODES.has((err as NodeJS.ErrnoException).code ?? '')
+  );
 }
 
 /**

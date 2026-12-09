@@ -647,6 +647,58 @@ describe('src/main/updater.ts', () => {
       vi.restoreAllMocks();
     });
 
+    it('logs a check with no network as a warning, never an error that offers a bug report', async () => {
+      // Issues #153 and #157: the first check after a boot or a wake runs
+      // before the network is up.
+      const error = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const offline = Object.assign(
+        new Error('getaddrinfo ENOTFOUND api.github.com'),
+        { code: 'ENOTFOUND' },
+      );
+      const h = harness({ checkForUpdate: () => Promise.reject(offline) });
+      const result = await h.updater.runUpdateCheck();
+      expect(result.phase).toEqual({
+        state: 'check-failed',
+        reason: offline.message,
+      });
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('ENOTFOUND'));
+      vi.restoreAllMocks();
+    });
+
+    it('logs a check with no network as a warning while a failure holds the slot', async () => {
+      const error = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let checkFails = false;
+      const h = harness({
+        verifySha256: () => Promise.resolve(false),
+        checkForUpdate: () =>
+          checkFails
+            ? Promise.reject(
+                Object.assign(new Error('getaddrinfo EAI_AGAIN'), {
+                  code: 'EAI_AGAIN',
+                }),
+              )
+            : Promise.resolve(update),
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() =>
+        expect(h.updater.status().phase.state).toBe('verify-failed'),
+      );
+      error.mockClear(); // the verify failure's own line
+      checkFails = true;
+      await h.updater.runUpdateCheck();
+      expect(error).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
+
     it('keeps the release it already knew about when a later check fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       let fail = false;
