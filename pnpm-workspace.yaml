@@ -14,11 +14,6 @@ savePrefix: ''
 # to a couple of days, so this window dodges freshly-poisoned releases.
 # Raise it for more caution, lower it if you need a same-day patch.
 minimumReleaseAge: 4320
-# Same-day security patches the cooldown would hold back, pinned to the
-# exact version so nothing newer slips through. Drop each once it is older
-# than the window.
-minimumReleaseAgeExclude:
-  - cross-spawn@7.1.0
 
 # ── Dependency build scripts ──────────────────────────────────────────
 # pnpm runs no dependency install script unless it is allowed here, and an
@@ -84,7 +79,7 @@ overrides:
   'js-yaml@<5': 4.3.2
   'brace-expansion@>=4.0.0 <5.0.9': ^5.0.9
   'minimatch@>=7.0.0 <11.0.1': 11.0.8
-  'cross-spawn@>=7.0.0 <7.1.0': 7.1.0
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
   'undici@>=7.0.0 <7.30.1': 7.30.2
   'undici@>=6.0.0 <6.29.1': 6.29.1
   'hono@<4.13.16': 4.13.18
@@ -93,5 +88,4 @@ overrides:
   '@electron/asar@>=4.0.0 <4.3.2': 4.3.2
   '@types/electron-positioner>electron': 45.5.0
   tar@<8.0.2: 8.0.2
-  cross-spawn@>=7.0.0 <7.1.1: 7.1.1
   glob@<=14.0.5: 14.0.6
