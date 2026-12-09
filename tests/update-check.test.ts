@@ -9,6 +9,7 @@ import {
   fetchReleases,
   fetchReleaseSha256,
   checkForUpdate,
+  isOfflineError,
 } from '../src/update-check.js';
 
 describe('isNewerVersion', () => {
@@ -362,6 +363,23 @@ describe('checkForUpdate: a failed check is an error, not "no update"', () => {
       error: new Error('getaddrinfo ENOTFOUND api.github.com'),
     });
     await expect(check()).rejects.toThrow(/ENOTFOUND/);
+  });
+
+  it('keeps the network error code, so a caller can tell "no network" apart', async () => {
+    mockApi({
+      requestEvent: 'error',
+      error: Object.assign(new Error('getaddrinfo ENOTFOUND api.github.com'), {
+        code: 'ENOTFOUND',
+      }),
+    });
+    const failure: unknown = await check().catch((err: unknown) => err);
+    expect(isOfflineError(failure)).toBe(true);
+  });
+
+  it('does not take a GitHub refusal for "no network"', async () => {
+    mockApi({ status: 403 });
+    const failure: unknown = await check().catch((err: unknown) => err);
+    expect(isOfflineError(failure)).toBe(false);
   });
 
   it('rejects a timeout', async () => {

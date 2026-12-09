@@ -25,6 +25,7 @@ import {
 } from './update-actions.js';
 import {
   createPhaseStore,
+  failCheck,
   isBusyPhase,
   isFailurePhase,
   isSettledPhase,
@@ -431,10 +432,7 @@ export function createUpdater(injected: UpdaterDeps): Updater {
           currentVersion: deps.appVersion(),
         });
       } catch (err) {
-        const reason = errorMessage(err);
-        if (isSettledPhase(phase.get()))
-          phase.set({ state: 'check-failed', reason });
-        else console.error(`[updates] check-failed: ${reason}`);
+        failCheck(phase, err);
         broadcastStatus();
         return status();
       }
