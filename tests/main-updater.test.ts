@@ -671,6 +671,34 @@ describe('src/main/updater.ts', () => {
       vi.restoreAllMocks();
     });
 
+    it('logs a check with no network as a warning while a failure holds the slot', async () => {
+      const error = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let checkFails = false;
+      const h = harness({
+        verifySha256: () => Promise.resolve(false),
+        checkForUpdate: () =>
+          checkFails
+            ? Promise.reject(
+                Object.assign(new Error('getaddrinfo EAI_AGAIN'), {
+                  code: 'EAI_AGAIN',
+                }),
+              )
+            : Promise.resolve(update),
+      });
+      await h.updater.runUpdateCheck();
+      await vi.waitFor(() =>
+        expect(h.updater.status().phase.state).toBe('verify-failed'),
+      );
+      error.mockClear(); // the verify failure's own line
+      checkFails = true;
+      await h.updater.runUpdateCheck();
+      expect(error).not.toHaveBeenCalled();
+      vi.restoreAllMocks();
+    });
+
     it('keeps the release it already knew about when a later check fails', async () => {
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       let fail = false;

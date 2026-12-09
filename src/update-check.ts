@@ -177,18 +177,24 @@ export function checkForUpdate({
     req.on('error', reject);
     req.on('timeout', () => {
       req.destroy();
-      fail('tiempo de espera agotado');
+      reject(
+        Object.assign(new Error('tiempo de espera agotado'), {
+          code: 'ETIMEDOUT',
+        }),
+      );
     });
   });
 }
 
-/** No network yet, as right after a boot or a wake: not a DevBar fault. */
+/** No network yet, as right after a boot or a wake: not a DevBar fault. A
+ *  timeout counts too: a link still coming up stalls instead of failing. */
 const OFFLINE_CODES = new Set([
   'ENOTFOUND',
   'EAI_AGAIN',
   'ENETDOWN',
   'ENETUNREACH',
   'EHOSTUNREACH',
+  'ETIMEDOUT',
 ]);
 
 /** Whether a `checkForUpdate` rejection means the machine has no network. */

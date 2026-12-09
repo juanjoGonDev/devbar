@@ -372,19 +372,19 @@ describe('checkForUpdate: a failed check is an error, not "no update"', () => {
         code: 'ENOTFOUND',
       }),
     });
-    const failure: unknown = await check().catch((err: unknown) => err);
-    expect(isOfflineError(failure)).toBe(true);
+    await expect(check()).rejects.toSatisfy(isOfflineError);
   });
 
   it('does not take a GitHub refusal for "no network"', async () => {
     mockApi({ status: 403 });
-    const failure: unknown = await check().catch((err: unknown) => err);
-    expect(isOfflineError(failure)).toBe(false);
+    await expect(check()).rejects.toSatisfy((err) => !isOfflineError(err));
   });
 
-  it('rejects a timeout', async () => {
+  it('rejects a timeout as "no network": a link still coming up after a wake', async () => {
     mockApi({ requestEvent: 'timeout' });
     await expect(check()).rejects.toThrow(/tiempo de espera/);
+    mockApi({ requestEvent: 'timeout' });
+    await expect(check()).rejects.toSatisfy(isOfflineError);
   });
 });
 
