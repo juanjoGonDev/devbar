@@ -9,6 +9,7 @@ import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
   forceKillTrees,
+  markStop,
   resolveSpawnEnv,
   stopLabel,
 } from './process/spawn.js';
@@ -393,8 +394,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     const children = [...this.states.values()].flatMap((state) =>
       live(state.status) && state.child ? [state.child] : [],
     );
-    for (const child of children)
-      if (isWin && child.pid != null) this.killRequested.add(child.pid);
+    for (const child of children) markStop(this.killRequested, child);
     // A job ends every process of its service at once; the rest by tree.
     forceKillTrees(this.jobs.forceAll(children));
   }
@@ -432,9 +432,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       return Promise.resolve({ ok: true });
     }
     const child = state.child;
-    // Windows-only: on macOS/Linux the kill arrives as a signal, which the
-    // exit handler sees directly (see killRequested).
-    if (isWin && child.pid != null) this.killRequested.add(child.pid);
+    // A piped POSIX stop arrives as a signal the exit handler sees itself.
+    markStop(this.killRequested, child);
     // «Deteniendo…» until every process of it is gone: no stop or start
     // meanwhile.
     this.setState(id, { status: 'stopping', lastError: null });

@@ -237,6 +237,18 @@ export function killGroup(
   }
 }
 
+/**
+ * Remembers that DevBar asked `child` to stop where its exit cannot say so:
+ * on Windows, and in a terminal, whose shell reports an exit code instead of
+ * the signal.
+ */
+export function markStop(
+  asked: Set<number>,
+  child: object & { pid?: number | undefined },
+): void {
+  if ((isWin || isPtyChild(child)) && child.pid != null) asked.add(child.pid);
+}
+
 /** The services a forced `taskkill /F` was run on. */
 const taskkilled = new WeakSet<object>();
 

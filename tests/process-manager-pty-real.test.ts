@@ -115,6 +115,8 @@ describe('src/process-manager.ts — a real pseudo-terminal', () => {
     const result = await pm.stop(CMD);
     expect(result.ok).toBe(true);
     expect(pm.getState(CMD).status).toBe('stopped');
+    expect(pm.getState(CMD).lastError).toBeNull();
+    expect(text(pm).at(-1)).toMatch(/^■ stopped/);
   });
 
   it.skipIf(!posix)(
