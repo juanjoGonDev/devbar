@@ -41,7 +41,7 @@ export interface TerminalView {
   sync(): void;
   receive(chunk: TerminalChunk): void;
   toggle(): void;
-  prefer(): void;
+  prefer(id: string): void;
   refit(): void;
   focused(): void;
   isActive(): boolean;
@@ -171,6 +171,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
 
   async function load(run: WatchedRun): Promise<void> {
     const mine = ++token;
+    if (run.id !== forced) forced = null;
     refocus ||= deps.container.contains(document.activeElement);
     loading = run;
     held.length = 0;
@@ -241,8 +242,9 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       render();
       if (active()) host?.focus();
     },
-    prefer() {
-      forced = deps.watched()?.id ?? null;
+    prefer(id) {
+      if (deps.watched()?.id !== id) return;
+      forced = id;
       refocus = loading !== null;
       render();
       if (active()) host?.focus();

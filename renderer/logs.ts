@@ -64,7 +64,8 @@ installNav({ openScope, jumpToLine });
       logsParams.filter || undefined,
       logsParams.level ?? undefined,
     );
-    if (logsParams.terminal) terminalView.prefer();
+    if (logsParams.terminal && logsParams.processId)
+      terminalView.prefer(logsParams.processId);
   }
 })();
 
@@ -87,11 +88,11 @@ window.api.onLogsSelect((payload) => {
     return;
   }
   if (payload.terminal && pid === view.processId) {
-    terminalView.prefer();
+    terminalView.prefer(pid);
     return;
   }
   void selectLog(pid, payload.filter, payload.level ?? undefined).then(() => {
-    if (payload.terminal) terminalView.prefer();
+    if (payload.terminal) terminalView.prefer(pid);
   });
 });
 
