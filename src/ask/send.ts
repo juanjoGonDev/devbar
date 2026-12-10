@@ -94,27 +94,32 @@ function exchange(socket: Duplex, line: string): Promise<AskReply | null> {
   });
 }
 
+const UNREACHABLE = 'unreachable';
+
 export async function sendAsk(
   question: AskQuestion,
   deps: SendDeps,
 ): Promise<AskReply | null> {
+  const outside = async (): Promise<AskReply | null> => {
+    const reply = await sendTo(externalTarget(question, deps), question, deps);
+    return reply === UNREACHABLE ? null : reply;
+  };
   const run = runTarget(question, deps);
-  if (!run) return sendTo(externalTarget(question, deps), question, deps);
+  if (!run) return outside();
   const reply = await sendTo(run, question, deps);
+  if (reply === UNREACHABLE) return outside();
   if (reply?.outcome !== 'error' || reply.denied !== true) return reply;
-  return (
-    (await sendTo(externalTarget(question, deps), question, deps)) ?? reply
-  );
+  return (await outside()) ?? reply;
 }
 
 async function sendTo(
   target: Target | null,
   question: AskQuestion,
   deps: SendDeps,
-): Promise<AskReply | null> {
-  if (!target) return null;
+): Promise<AskReply | null | typeof UNREACHABLE> {
+  if (!target) return UNREACHABLE;
   const socket = await deps.connect(target.socketPath).catch(() => null);
-  if (!socket) return null;
+  if (!socket) return UNREACHABLE;
   return exchange(
     socket,
     JSON.stringify(requestFor(question, target.token, deps)),

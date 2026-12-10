@@ -229,6 +229,21 @@ describe('src/main/ask/ask-endpoint.ts', () => {
     expect(prompts.prompts()).toEqual([]);
   });
 
+  it('asks as an outside process when the run’s endpoint is gone', async () => {
+    const { done } = ask(['ask', 'confirm', '¿Sí?'], {
+      DEVBAR_ASK_ENDPOINT: path.join(home, 'gone.sock'),
+      DEVBAR_ASK_TOKEN: 'old',
+    });
+    await until(() => prompts.prompts().length === 1);
+    expect(prompts.prompts()[0]?.meta).toMatchObject({ verified: false });
+    prompts.answerPrompt(
+      prompts.prompts()[0]?.id ?? '',
+      { decision: 'cancel' },
+      { kind: 'user' },
+    );
+    await expect(done).resolves.toMatchObject({ code: 1 });
+  });
+
   it('asks as an outside process once the run that set its token has ended', async () => {
     const { done } = ask(['ask', 'confirm', '¿Sí?'], {
       DEVBAR_ASK_ENDPOINT: endpoint.socketPath,
