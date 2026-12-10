@@ -3,6 +3,47 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.19.0] - 2026-12-10
+
+### Añadido
+
+- **Terminal interactiva por defecto.** Los comandos, acciones y pre-scripts
+  se ejecutan ahora en una terminal real, así que las herramientas que
+  preguntan algo (instaladores, `y/n`, menús con flechas) muestran sus
+  preguntas en lugar de colgarse o asumir «no». En la ventana de logs, el
+  botón de terminal te deja escribir en el proceso, con colores y teclado
+  completo; el mismo botón vuelve a la vista de líneas con filtros y
+  búsqueda. Se desactiva en Ajustes › Ejecución, y cada elemento puede
+  elegir su propio modo («Terminal interactiva» o «Clásico») si alguno se
+  lleva mal con ella. Si la terminal no está disponible, DevBar usa el modo
+  clásico y lo dice en el log.
+- **Aviso cuando un comando espera respuesta.** Si un proceso se queda
+  parado en una pregunta (`(y/n)`, «Press any key», una contraseña o un
+  menú), DevBar abre un aviso con la pregunta: puedes responder desde ahí o
+  abrir su terminal. Las contraseñas se piden en un campo oculto, se
+  escriben directamente en la terminal y no se guardan. El aviso desaparece
+  solo si el proceso sigue adelante o si respondes en la terminal.
+- **`devbar ask`: cualquier proceso puede preguntarte.** Un script lanzado
+  desde DevBar, o desde tu terminal, puede abrir un diálogo de DevBar con
+  una confirmación, una elección o un texto, y recibir tu respuesta. Para
+  herramientas JavaScript hay también una función que hace lo mismo sin
+  pasar por la línea de comandos. El comando `devbar` se instala en tu PATH
+  desde Ajustes › MCP.
+- **Tu IA puede preguntarte con un diálogo de DevBar.** Un asistente
+  conectado por MCP puede hacerte una pregunta (confirmar, elegir o
+  escribir) y esperar tu respuesta.
+- **Modo autónomo por asistente.** Puedes dejar que un asistente responda
+  por ti, durante un tiempo, las confirmaciones y preguntas pendientes que
+  le permitas (incluidas las que detecta la terminal, salvo contraseñas).
+  Puede devolverte cualquier pregunta, y en la actividad se marca con
+  «Auto» lo que respondió él.
+
+### Corregido
+
+- **Los errores y avisos con colores vuelven a contarse.** Una línea como
+  `ERROR: …` pintada en rojo por la herramienta ya cuenta como error, igual
+  que sin colores.
+
 ## [0.18.3] - 2026-12-09
 
 ### Corregido
