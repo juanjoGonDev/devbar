@@ -209,6 +209,27 @@ describe('src/main/mcp/prompt-audit.ts', () => {
     ]);
   });
 
+  it('never repeats the answer to a secret in a banner', () => {
+    const prompts = queue();
+    const banners: string[] = [];
+    watchPromptAnswers({
+      prompts,
+      audit: { record: () => ({}) as never },
+      banner: (title, body) => banners.push(`${title} | ${body}`),
+    });
+    prompts.ask({
+      ...input,
+      kind: 'text',
+      meta: { ...input.meta, source: 'terminal_prompt', secret: true },
+    });
+    prompts.answerPrompt(
+      'p1',
+      { decision: 'confirm', value: 'hunter2' },
+      { kind: 'client', clientId: 'c1', clientName: 'X', reason: 'r' },
+    );
+    expect(banners.join()).not.toContain('hunter2');
+  });
+
   it('logs how an escalated prompt ended, with the note', () => {
     const prompts = queue();
     const records: unknown[] = [];

@@ -299,7 +299,7 @@ const wiring = {
 // «Control remoto»: the LAN server for linked phones, off unless enabled.
 const remote = remoteControlFor({ ...wiring, notifications });
 // MCP: the local endpoint AI assistants connect through, off unless enabled.
-const mcp = mcpFor({ ...wiring, appWindows, notifications });
+const mcp = mcpFor({ ...wiring, appWindows, notifications, logWindows });
 
 const shutdown = createShutdownController({
   isPrimary,

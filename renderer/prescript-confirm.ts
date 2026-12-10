@@ -136,6 +136,8 @@ function paintPrompt(context: PrescriptConfirmContext): void {
   }
   const text = byId('pc-text', HTMLInputElement);
   text.hidden = promptKind !== 'text';
+  text.type = context.secret ? 'password' : 'text';
+  text.autocomplete = 'off';
   if (promptKind === 'text') {
     text.value = context.defaultValue ?? '';
     text.placeholder = context.placeholder ?? '';

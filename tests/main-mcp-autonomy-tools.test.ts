@@ -223,6 +223,43 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
     });
   });
 
+  it('answers a terminal prompt but never sees one that asks for a secret', async () => {
+    const { h } = await harness();
+    const terminal = (secret: boolean) =>
+      h.prompts.ask({
+        kind: secret ? 'text' : 'choice',
+        name: 'web',
+        message: secret ? 'Password:' : 'Overwrite? (y/n)',
+        ...(secret ? {} : { options: ['y', 'n'] }),
+        secs: 60,
+        onTimeout: 'cancel',
+        groupName: null,
+        requestedBy: { label: 'web', verified: true },
+        meta: {
+          source: 'terminal_prompt',
+          runOrigin: null,
+          groupId: null,
+          verified: true,
+          ...(secret ? { secret: true } : {}),
+        },
+      });
+    terminal(true);
+    const plain = terminal(false);
+    const listed = resultData(await call(h, 'list_pending', {})) as {
+      items: { id: string; message: string }[];
+    };
+    expect(listed.items.map((item) => item.message)).toEqual([
+      'Overwrite? (y/n)',
+    ]);
+    await call(h, 'answer_pending', {
+      id: plain.id,
+      decision: 'accept',
+      value: 'y',
+      reason: 'expected overwrite',
+    });
+    await expect(plain.outcome).resolves.toMatchObject({ value: 'y' });
+  });
+
   it('keeps out what the autonomy scope leaves out', async () => {
     const { h } = await harness({
       enabled: true,

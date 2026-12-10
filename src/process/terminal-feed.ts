@@ -1,5 +1,11 @@
-import type { PtyChild } from './pty-child.js';
+import { isPtyChild, type PtyChild } from './pty-child.js';
 import type { TerminalSnapshot } from '../ipc-contract/terminal-api.js';
+
+export interface TerminalFeedHooks {
+  data: (id: string, data: string, end: number) => void;
+  input?: (id: string) => void;
+  ended?: (id: string) => void;
+}
 
 interface TerminalRun {
   child: PtyChild;
@@ -37,7 +43,7 @@ export class TerminalFeed {
   private readonly runs = new Map<string, TerminalRun>();
 
   constructor(
-    private readonly onData: (id: string, data: string, end: number) => void,
+    private readonly hooks: TerminalFeedHooks,
     private readonly cap: number = DEFAULT_CAP,
   ) {}
 
@@ -51,12 +57,25 @@ export class TerminalFeed {
       rows: DEFAULT_ROWS,
       stop: () => undefined,
     };
-    run.stop = child.onRaw((data) => {
+    const stopRaw = child.onRaw((data) => {
       run.buffer = trimToCap(run.buffer + data, this.cap);
       run.end += data.length;
-      this.onData(id, data, run.end);
+      this.hooks.data(id, data, run.end);
     });
+    const exited = (): void => {
+      if (this.runs.get(id) === run) this.hooks.ended?.(id);
+    };
+    child.once('exit', exited);
+    run.stop = () => {
+      stopRaw();
+      child.off('exit', exited);
+    };
     this.runs.set(id, run);
+  }
+
+  follow(id: string, child: unknown): void {
+    if (isPtyChild(child)) this.attach(id, child);
+    else this.forget(id);
   }
 
   forget(id: string): void {
@@ -88,7 +107,9 @@ export class TerminalFeed {
   write(id: string, data: unknown): boolean {
     const run = this.runs.get(id);
     if (!run || typeof data !== 'string' || data.length === 0) return false;
-    return run.child.write(data);
+    if (!run.child.write(data)) return false;
+    this.hooks.input?.(id);
+    return true;
   }
 
   resize(id: string, cols: unknown, rows: unknown): boolean {

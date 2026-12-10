@@ -28,6 +28,7 @@ export type PromptSource =
   | 'prescript_confirm'
   | 'workflow_confirm'
   | 'process_ask'
+  | 'terminal_prompt'
   | 'mcp_ask';
 
 export interface PromptMeta {
@@ -38,6 +39,7 @@ export interface PromptMeta {
   escalated: { clientId: string; clientName: string; note: string } | null;
   askedAt: number;
   askerClientId?: string;
+  secret?: boolean;
 }
 
 export interface PendingPrompt {
@@ -64,6 +66,8 @@ export interface AskInput {
   options?: string[];
   defaultValue?: string;
   placeholder?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
   secs: number;
   onTimeout: 'confirm' | 'cancel';
   groupName: string | null;
@@ -142,8 +146,11 @@ export function askContext(
     kind: input.kind,
     message: input.message,
     requestedBy: input.requestedBy,
-    confirmLabel: input.kind === 'confirm' ? 'Aceptar' : 'Responder',
-    cancelLabel: 'Cancelar',
+    confirmLabel:
+      input.confirmLabel ??
+      (input.kind === 'confirm' ? 'Aceptar' : 'Responder'),
+    cancelLabel: input.cancelLabel ?? 'Cancelar',
+    ...(input.meta.secret ? { secret: true } : {}),
     ...(input.options ? { options: [...input.options] } : {}),
     ...(input.defaultValue === undefined
       ? {}

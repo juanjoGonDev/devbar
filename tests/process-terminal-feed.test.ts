@@ -5,8 +5,13 @@ import { fakePtyModule, type FakePty } from './helpers/fake-pty.js';
 
 function harness(cap?: number) {
   const pushed: { id: string; data: string; end: number }[] = [];
+  const events: string[] = [];
   const feed = new TerminalFeed(
-    (id, data, end) => pushed.push({ id, data, end }),
+    {
+      data: (id, data, end) => pushed.push({ id, data, end }),
+      input: (id) => events.push(`input:${id}`),
+      ended: (id) => events.push(`ended:${id}`),
+    },
     cap,
   );
   const module = fakePtyModule();
@@ -20,7 +25,7 @@ function harness(cap?: number) {
     }) as FakePty;
     return { child: new PtyChild(pty), pty };
   };
-  return { feed, pushed, child };
+  return { feed, pushed, child, events };
 }
 
 describe('src/process/terminal-feed.ts', () => {
@@ -110,6 +115,25 @@ describe('src/process/terminal-feed.ts', () => {
     second.pty.emit('new');
     expect(feed.snapshot('cmd:g:web')).toMatchObject({ data: 'new', end: 3 });
     expect(pushed.map((chunk) => chunk.data)).toEqual(['old', 'new']);
+  });
+
+  it('tells who listens when the user types and when the run ends', () => {
+    const { feed, child, events } = harness();
+    const { child: run, pty } = child();
+    feed.attach('cmd:g:web', run);
+    feed.write('cmd:g:web', 'y');
+    pty.exit(0);
+    feed.write('cmd:g:web', 'n');
+    expect(events).toEqual(['input:cmd:g:web', 'ended:cmd:g:web']);
+  });
+
+  it('says nothing about a run it already replaced', () => {
+    const { feed, child, events } = harness();
+    const first = child();
+    feed.attach('cmd:g:web', first.child);
+    feed.attach('cmd:g:web', child().child);
+    first.pty.exit(0);
+    expect(events).toEqual([]);
   });
 
   it('forgets a run on request', () => {

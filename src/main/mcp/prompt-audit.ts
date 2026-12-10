@@ -26,6 +26,7 @@ export function answerWords(
   answer: ConfirmAnswer,
 ): string {
   if (answer.decision !== 'confirm') return 'Cancelar';
+  if (prompt.meta.secret) return 'Responder';
   if (answer.value !== undefined) return `«${answer.value}»`;
   return prompt.kind === 'confirm' ? 'Aceptar' : 'Responder';
 }

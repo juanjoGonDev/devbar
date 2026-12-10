@@ -1,4 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import {
+  wireTerminalPrompts,
+  type TerminalPromptsApp,
+} from '../terminal-prompts.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -237,7 +241,8 @@ interface McpAppWiring extends McpRuntimeWiring {
   host: { appVersion(): string; applyAutostart(enabled: boolean): void };
   processManager: McpRuntimeWiring['processManager'] &
     ConfigPortWiring['processManager'] &
-    AskWiring['processManager'];
+    AskWiring['processManager'] &
+    TerminalPromptsApp['processManager'];
   workflowRunner: McpRuntimeWiring['workflowRunner'] &
     ConfigPortWiring['workflowRunner'];
   syncRepoWatchers(): void;
@@ -248,6 +253,7 @@ interface McpAppWiring extends McpRuntimeWiring {
   /** A bug report an assistant proposes: a notice for the user. */
   problemReports: Pick<ProblemReports, 'assistantProposed'>;
   confirms: McpRuntimeWiring['confirms'] & PromptDesk;
+  logWindows: { ensureLogsWindow(processId: string): unknown };
 }
 
 /** The MCP control surface, plus the tap its config tools write through. */
@@ -314,6 +320,7 @@ export function mcpFor(app: McpAppWiring): McpApp {
             }),
     },
   );
+  wireTerminalPrompts(app);
   const ask = askFor(askOptions(app, appHome(), mainDir));
   return withAsk(Object.assign(parts.control, { tapIpc: tap.tap }), ask);
 }

@@ -156,6 +156,7 @@ export interface PrescriptConfirmContext {
   options?: string[];
   defaultValue?: string;
   placeholder?: string;
+  secret?: boolean;
   requestedBy?: PromptRequester;
   escalation?: { by: string; note: string };
 }

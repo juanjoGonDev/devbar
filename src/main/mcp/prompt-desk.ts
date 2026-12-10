@@ -33,6 +33,11 @@ export function canAnswer(
   if (source === 'mcp_ask') return false;
   if (source === 'process_ask')
     return autonomyCovers(client, 'process_ask', groupId);
+  if (source === 'terminal_prompt')
+    return (
+      prompt.meta.secret !== true &&
+      autonomyCovers(client, 'process_ask', groupId)
+    );
   if (startedByOthers(client, prompt)) return false;
   if (!prompt.meta.runOrigin) return false;
   const operation =
@@ -50,6 +55,7 @@ const SOURCE_NAMES: Record<PendingPrompt['meta']['source'], string> = {
   workflow_confirm: 'workflow_confirmation',
   prescript_confirm: 'prescript_confirmation',
   process_ask: 'process_question',
+  terminal_prompt: 'terminal_prompt',
   mcp_ask: 'assistant_question',
 };
 

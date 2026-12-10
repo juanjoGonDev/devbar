@@ -36,7 +36,7 @@ import {
   type SpawnedChild,
 } from './process/spawn-child.js';
 import { loadPty } from './process/pty-loader.js';
-import { isPtyChild, type PtyModule } from './process/pty-child.js';
+import type { PtyModule } from './process/pty-child.js';
 import { TerminalFeed } from './process/terminal-feed.js';
 import { live, STOP_FAILED, STOP_STUCK } from './process/stop-messages.js';
 
@@ -65,9 +65,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   /** The quit's cleanup began: nothing new may start behind its stopAll. */
   private closing = false;
   readonly spawnOrigins = new SpawnOrigins();
-  readonly terminal = new TerminalFeed((id, data, end) =>
-    this.emit('terminal', { id, data, end }),
-  );
+  readonly terminal = new TerminalFeed({
+    data: (id, data, end) => this.emit('terminal', { id, data, end }),
+    input: (id) => this.emit('terminal:input', id),
+    ended: (id) => this.emit('terminal:end', id),
+  });
   loadPty: () => PtyModule | null = () => loadPty();
   shutdown(): void {
     this.closing = true;
@@ -280,8 +282,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       return { ok: false, error: message };
     }
     const { child } = spawned;
-    if (isPtyChild(child)) this.terminal.attach(processId, child);
-    else this.terminal.forget(processId);
+    this.terminal.follow(processId, child);
     // Into a job at once: everything it starts from now on inherits it. A
     // process it spawns in the microseconds before this call would not.
     this.jobs.attach(child, child.pid, makeJob);
