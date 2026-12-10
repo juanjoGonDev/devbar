@@ -207,6 +207,7 @@ describe('src/main/terminal-prompts.ts', () => {
     const written: [string, unknown][] = [];
     const opened: string[] = [];
     const asked: AskInput[] = [];
+    let status = 'running';
     const app: TerminalPromptsApp = {
       confirms: {
         ask: (input) => {
@@ -225,6 +226,7 @@ describe('src/main/terminal-prompts.ts', () => {
             return true;
           },
         },
+        getState: () => ({ status }),
         resolveTarget: (id: string) =>
           id === ID
             ? ({
@@ -253,6 +255,14 @@ describe('src/main/terminal-prompts.ts', () => {
     expect(opened).toEqual([ID]);
     emitter.emit('terminal:input', ID);
     emitter.emit('terminal:end', ID);
+    status = 'stopping';
+    emitter.emit('terminal', {
+      id: ID,
+      data: 'Terminate batch job (Y/N)? ',
+      end: 40,
+    });
+    await new Promise((done) => setTimeout(done, PROMPT_SILENCE_MS + 50));
+    expect(asked).toHaveLength(1);
     emitter.emit('terminal', {
       id: 'cmd:x:y',
       data: 'Proceed? (y/n) ',

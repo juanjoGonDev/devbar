@@ -182,6 +182,7 @@ export interface TerminalPromptsApp {
       listener: (id: string) => void,
     ): unknown;
     terminal: { write(id: string, data: unknown): boolean };
+    getState(id: string): { status: string };
     resolveTarget(processId: string): ResolvedTarget | null;
     spawnOrigins: { originOf(processId: string): RunOrigin | null };
   };
@@ -194,6 +195,7 @@ export function wireTerminalPrompts(app: TerminalPromptsApp): TerminalPrompts {
     prompts: app.confirms,
     write: (id, data) => processManager.terminal.write(id, data),
     describe: (id) => {
+      if (processManager.getState(id).status === 'stopping') return null;
       const resolved = processManager.resolveTarget(id);
       if (!resolved) return null;
       return {

@@ -103,6 +103,31 @@ describe('src/process/pty-child.ts', () => {
     expect(pty.sizes).toEqual([]);
   });
 
+  it('answers cmd.exe «Terminate batch job» after a Windows Ctrl+C, once', () => {
+    const module = fakePtyModule();
+    const spawned = spawnPty(
+      module,
+      { file: 'cmd.exe', args: ['/d', '/s', '/c', '"pnpm dev"'] },
+      { cwd: 'C:\\r', env: {}, windows: true },
+    );
+    const pty = module.spawned[0];
+    if (!pty) throw new Error('nothing spawned');
+    spawned.interrupt();
+    pty.emit('^C¿Desea terminar el trabajo por lotes ');
+    pty.emit('(S/N)? \x1b[?25h');
+    pty.emit('(S/N)? ');
+    expect(pty.written).toEqual([CTRL_C, 'S\r']);
+    expect(spawned.kill('SIGTERM')).toBe(true);
+    expect(pty.killed).toEqual([undefined]);
+  });
+
+  it('never answers a batch prompt on POSIX', () => {
+    const { spawned, pty } = child();
+    spawned.interrupt();
+    pty.emit('Terminate batch job (Y/N)? ');
+    expect(pty.written).toEqual([CTRL_C]);
+  });
+
   it('reports an exit code, then closes its streams and itself', async () => {
     const { spawned, pty } = child();
     const events: string[] = [];
@@ -130,9 +155,7 @@ describe('src/process/pty-child.ts', () => {
     const { spawned, pty } = child();
     expect(spawned.kill('SIGINT')).toBe(true);
     spawned.resize(0, 0);
-    expect(pty.killed).toEqual([
-      process.platform === 'win32' ? undefined : 'SIGINT',
-    ]);
+    expect(pty.killed).toEqual(['SIGINT']);
     expect(pty.sizes).toEqual([[2, 1]]);
   });
 

@@ -36,6 +36,9 @@ export interface PtyModule {
 const PTY_COLS = 120;
 const PTY_ROWS = 30;
 export const CTRL_C = '\x03';
+const BATCH_PROMPT = /\(([A-Z])\/[A-Z]\)\?\s*$/;
+const ANSI_CSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+const BATCH_PROMPT_MS = 5_000;
 
 function signalName(signal: number | undefined): NodeJS.Signals | null {
   if (!signal) return null;
@@ -60,7 +63,10 @@ export class PtyChild extends EventEmitter {
   signalCode: NodeJS.Signals | null = null;
   private readonly rawSubscribers = new Set<(data: string) => void>();
 
-  constructor(private readonly pty: PtyProcess) {
+  constructor(
+    private readonly pty: PtyProcess,
+    private readonly windows = false,
+  ) {
     super();
     this.stdin = new Writable({
       write: (chunk: Buffer | string, _encoding, done) => {
@@ -109,7 +115,16 @@ export class PtyChild extends EventEmitter {
   }
 
   interrupt(): void {
-    this.write(CTRL_C);
+    if (!this.write(CTRL_C) || !this.windows) return;
+    let tail = '';
+    const stop = this.onRaw((data) => {
+      tail = (tail + data).replace(ANSI_CSI, '').slice(-200);
+      const yes = BATCH_PROMPT.exec(tail)?.[1];
+      if (!yes) return;
+      stop();
+      this.write(`${yes}\r`);
+    });
+    setTimeout(stop, BATCH_PROMPT_MS).unref();
   }
 
   resize(cols: number, rows: number): void {
@@ -123,7 +138,7 @@ export class PtyChild extends EventEmitter {
 
   kill(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     try {
-      this.pty.kill(process.platform === 'win32' ? undefined : signal);
+      this.pty.kill(this.windows ? undefined : signal);
       return true;
     } catch {
       return false;
@@ -151,5 +166,6 @@ export function spawnPty(
       cwd: options.cwd,
       env,
     }),
+    options.windows,
   );
 }
