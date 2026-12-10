@@ -35,6 +35,11 @@ export type {
 
 export type { AskInput, ConfirmAnswer } from './prompt-model.js';
 
+const ASKED_SOURCES: ReadonlySet<PromptSource> = new Set([
+  'process_ask',
+  'terminal_prompt',
+  'mcp_ask',
+]);
 const YIELDED: ConfirmAnswer = { decision: 'cancel', yielded: true };
 
 /**
@@ -377,10 +382,11 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     pending: () =>
       [...pendingConfirms]
         .filter(
-          ([, { origin, context }]) =>
+          ([, { origin, context, ticket }]) =>
             origin !== 'update' &&
             origin !== 'preview' &&
-            (context.kind ?? 'confirm') === 'confirm',
+            (context.kind ?? 'confirm') === 'confirm' &&
+            !ASKED_SOURCES.has(ticket?.meta.source ?? 'element_confirm'),
         )
         .map(([token, { context, deadline }]) => ({
           token,

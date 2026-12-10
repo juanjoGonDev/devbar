@@ -119,6 +119,9 @@ export function createTicketBook(host: TicketHost): TicketBook {
       entry.deadline = Math.max(entry.deadline, floor);
       ticket.deadline = entry.deadline;
       host.rearmShown(ticket.token, entry.deadline - host.now());
+    } else if (!entry && ticket.context.secs !== null) {
+      const wanted = secsUntil(floor, host.now());
+      ticket.context.secs = Math.max(ticket.context.secs, wanted);
     }
     if (entry?.deadline != null && ticket.token) {
       entry.context.secs = secsUntil(entry.deadline, host.now());

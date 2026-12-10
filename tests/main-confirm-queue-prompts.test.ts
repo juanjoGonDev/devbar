@@ -91,6 +91,26 @@ const mcpOrigin = {
 };
 
 describe('src/main/confirm-queue.ts prompts', () => {
+  it('keeps asked confirmations off the phone, which can only start things', async () => {
+    for (const source of [
+      'process_ask',
+      'terminal_prompt',
+      'mcp_ask',
+    ] as const) {
+      const { queue, windows } = harness();
+      queue.ask(
+        askInput({
+          kind: 'confirm',
+          options: [],
+          meta: { source, runOrigin: null, groupId: null, verified: false },
+        }),
+      );
+      await tick();
+      expect(windows).toHaveLength(1);
+      expect(queue.pending()).toEqual([]);
+    }
+  });
+
   it('lists an element confirmation with the run origin that asked', async () => {
     const { queue } = harness();
     void queue.confirmIfNeeded(
@@ -263,6 +283,28 @@ describe('src/main/confirm-queue.ts prompts', () => {
     );
     expect(timers.at(-1)?.ms).toBe(60_000);
     expect(queue.prompt('p1')?.deadline).toBe(clock.now + 60_000);
+  });
+
+  it('keeps the minimum for an escalated confirmation still waiting in line', async () => {
+    const { queue, timers, windows } = harness();
+    queue.ask(askInput({ secs: 30 }));
+    void queue.confirmIfNeeded(
+      makeCommand({ confirm: true, confirmSecs: 10 }),
+      makeGroup(),
+      { via: 'schedule' },
+    );
+    await tick();
+    expect(windows).toHaveLength(1);
+    queue.escalatePrompt(
+      'p2',
+      { clientId: 'c1', clientName: 'Claude Code' },
+      'dudas',
+      60,
+    );
+    queue.answerPrompt('p1', { decision: 'cancel' }, { kind: 'user' });
+    await tick();
+    expect(windows).toHaveLength(2);
+    expect(timers.at(-1)?.ms).toBe(60_000);
   });
 
   it('cancels a prompt whose asker went away', async () => {
