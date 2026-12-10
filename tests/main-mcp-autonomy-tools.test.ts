@@ -309,6 +309,33 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
     expect(full.items).toHaveLength(1);
   });
 
+  it('reads the current mode, not the one the call started with', async () => {
+    const { h } = await harness();
+    askExternal(h);
+    const snapshot = h.clients.list()[0];
+    const wait = AUTONOMY_TOOLS.find((tool) => tool.name === 'wait_pending');
+    if (!snapshot || !wait) throw new Error('missing fixture');
+    let live: typeof snapshot | null = snapshot;
+    const ctx = {
+      client: snapshot,
+      liveClient: () => live,
+      prompts: h.prompts,
+      now: () => 1_000_000,
+      sleep: () => Promise.resolve(),
+      autonomous: () => live !== null,
+      redact: { text: (value: string) => value },
+    } as unknown as Parameters<typeof wait.run>[1];
+    const before = (await wait.run({ timeout_seconds: 1 }, ctx)) as {
+      data: { items: unknown[] };
+    };
+    expect(before.data.items).toHaveLength(1);
+    live = null;
+    const after = (await wait.run({ timeout_seconds: 1 }, ctx)) as {
+      data: { items: unknown[] };
+    };
+    expect(after.data.items).toEqual([]);
+  });
+
   it('skips its own MCP confirmation and logs it as automatic', async () => {
     const { h, started } = await harness();
     h.clients.update(h.clients.list()[0]?.id ?? '', {

@@ -22,9 +22,11 @@ const DATA_NOTE =
 
 function answerable(ctx: ToolContext): PendingPrompt[] {
   const now = ctx.now();
+  const client = ctx.liveClient();
+  if (!client) return [];
   return ctx.prompts
     .prompts()
-    .filter((prompt) => canAnswer(ctx.client, prompt, now));
+    .filter((prompt) => canAnswer(client, prompt, now));
 }
 
 function waitForPrompt(
@@ -61,7 +63,9 @@ function autonomyState(ctx: ToolContext): Record<string, unknown> {
 
 function listing(ctx: ToolContext): Record<string, unknown> {
   return {
-    items: answerable(ctx).map((prompt) => assistantView(prompt, ctx.client)),
+    items: answerable(ctx).map((prompt) =>
+      assistantView(prompt, ctx.client, ctx.redact),
+    ),
     autonomy: autonomyState(ctx),
     note: DATA_NOTE,
   };
@@ -73,7 +77,8 @@ function ownedPrompt(ctx: ToolContext, promptId: string): PendingPrompt {
   const prompt = ctx.prompts.prompt(promptId);
   if (!prompt)
     throw new ToolError('Esa pregunta ya no está pendiente', 'error', promptId);
-  if (!canAnswer(ctx.client, prompt, ctx.now()))
+  const client = ctx.liveClient();
+  if (!client || !canAnswer(client, prompt, ctx.now()))
     throw new ToolError(
       'Esa pregunta no entra en tu modo autónomo (o ya se la devolviste al usuario)',
       'rejected',
@@ -264,7 +269,7 @@ async function needsAnswer(
   return {
     data: {
       status: 'needs_answer',
-      pending: assistantView(prompt, ctx.client),
+      pending: assistantView(prompt, ctx.client, ctx.redact),
       next: 'Answer it with answer_pending or hand it back with escalate_pending, then check the outcome with the status tools.',
       note: DATA_NOTE,
     },

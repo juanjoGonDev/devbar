@@ -205,6 +205,10 @@ export function createCalls(
         callId,
       },
       autonomous,
+      liveClient: () => {
+        const live = deps.clients.get(client.id);
+        return isAllowed(live) ? live : null;
+      },
       settings: () => deps.settings(),
       markTemporary: (slice, lifetime) => {
         deps.temporary.add({

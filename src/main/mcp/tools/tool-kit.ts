@@ -115,6 +115,7 @@ export interface ToolContext {
   callId: string;
   origin: RunOrigin;
   autonomous(): boolean;
+  liveClient(): McpClient | null;
   settings(): McpSettings;
 }
 

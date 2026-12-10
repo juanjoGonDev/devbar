@@ -5,6 +5,8 @@ import {
   autonomyCovers,
   autonomyOff,
 } from '../src/main/mcp/autonomy-model.js';
+import { assistantView } from '../src/main/mcp/prompt-desk.js';
+import type { PendingPrompt } from '../src/main/prompt-model.js';
 
 function client(
   groups: McpClient['groups'],
@@ -56,5 +58,46 @@ describe('src/main/mcp/autonomy-model.ts — scope', () => {
     scoped.autonomy.operations = ['process_ask'];
     expect(autonomyAllows(scoped, 'mcp_confirm')).toBe(false);
     expect(autonomyCovers(scoped, 'element_confirm', 'g1')).toBe(false);
+  });
+
+  it('masks secrets in what a pending prompt shows, but keeps the options it must answer with', () => {
+    const prompt: PendingPrompt = {
+      id: 'p1',
+      kind: 'choice',
+      name: 'deploy',
+      title: 'deploy s3cr3t',
+      message: 'token s3cr3t?',
+      command: 'deploy --token=s3cr3t',
+      groupName: 'Back',
+      options: ['s3cr3t', 'no'],
+      defaultValue: 'no',
+      onTimeout: 'cancel',
+      deadline: null,
+      shown: true,
+      meta: {
+        source: 'prescript_confirm',
+        runOrigin: null,
+        groupId: 'g1',
+        verified: true,
+        escalated: null,
+        askedAt: 0,
+      },
+    };
+    const view = assistantView(prompt, client('all', 'all'), {
+      text: (value) => value.replaceAll('s3cr3t', '••••'),
+    });
+    expect(view).toMatchObject({
+      title: 'deploy ••••',
+      message: 'token ••••?',
+      command: 'deploy --token=••••',
+      options: ['s3cr3t', 'no'],
+      default: 'no',
+    });
+    const text = assistantView(
+      { ...prompt, kind: 'text', defaultValue: 's3cr3t' },
+      client('all', 'all'),
+      { text: (value) => value.replaceAll('s3cr3t', '••••') },
+    );
+    expect(text.default).toBe('••••');
   });
 });

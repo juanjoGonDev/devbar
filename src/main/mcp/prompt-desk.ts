@@ -2,6 +2,7 @@ import type { McpClient } from '../../ipc-contract/mcp-api.js';
 import type { ConfirmQueue } from '../confirm-queue.js';
 import type { PendingPrompt } from '../prompt-model.js';
 import { autonomyActive, autonomyCovers } from './autonomy-model.js';
+import type { Redactor } from './redact.js';
 
 export type PromptDesk = Pick<
   ConfirmQueue,
@@ -70,16 +71,21 @@ function startedBy(prompt: PendingPrompt, client: McpClient): string {
 export function assistantView(
   prompt: PendingPrompt,
   client: McpClient,
+  redact: Pick<Redactor, 'text'>,
 ): Record<string, unknown> {
+  const fallback = prompt.defaultValue ?? undefined;
   return {
     id: prompt.id,
     source: SOURCE_NAMES[prompt.meta.source],
     type: prompt.kind,
-    title: prompt.title,
-    message: prompt.message,
-    command: prompt.command || undefined,
+    title: redact.text(prompt.title),
+    message: redact.text(prompt.message),
+    command: prompt.command ? redact.text(prompt.command) : undefined,
     options: prompt.kind === 'choice' ? prompt.options : undefined,
-    default: prompt.defaultValue ?? undefined,
+    default:
+      fallback !== undefined && prompt.kind === 'text'
+        ? redact.text(fallback)
+        : fallback,
     on_timeout: prompt.onTimeout === 'confirm' ? 'accept' : 'cancel',
     expires_at:
       prompt.deadline === null ? null : new Date(prompt.deadline).toISOString(),
