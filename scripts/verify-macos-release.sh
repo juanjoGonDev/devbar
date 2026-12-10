@@ -99,6 +99,14 @@ verify_architecture() {
     fail "CFBundleIconFile is incorrect for $architecture."
   plutil -lint "$MOUNT_POINT/DevBar.app/Contents/Info.plist" >/dev/null
 
+  local pty="$MOUNT_POINT/DevBar.app/Contents/Resources/app.asar.unpacked/node_modules/node-pty"
+  [ -s "$pty/lib/index.js" ] ||
+    fail "node-pty is not unpacked from the asar for $architecture."
+  [ -s "$pty/prebuilds/darwin-$architecture/pty.node" ] ||
+    fail "node-pty's binary is missing for $architecture."
+  [ -x "$pty/prebuilds/darwin-$architecture/spawn-helper" ] ||
+    fail "node-pty's spawn-helper is missing or not executable for $architecture."
+
   hdiutil detach "$MOUNT_POINT" >/dev/null
   MOUNT_POINT=''
 
