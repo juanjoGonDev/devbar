@@ -45,6 +45,10 @@ export function watchPromptAnswers(deps: PromptAuditDeps): () => void {
     }
     const escalated = prompt.meta.escalated;
     if (!escalated) return;
+    const told =
+      prompt.kind === 'text' && answer.decision === 'confirm'
+        ? 'Responder'
+        : words;
     deps.audit.record({
       clientId: escalated.clientId,
       clientName: escalated.clientName,
@@ -53,9 +57,9 @@ export function watchPromptAnswers(deps: PromptAuditDeps): () => void {
       result: answer.decision === 'confirm' ? 'ok' : 'rejected',
       summary:
         by.kind === 'user'
-          ? `Respondido por ti: ${words}`
+          ? `Respondido por ti: ${told}`
           : by.kind === 'timeout'
-            ? `Nadie respondió; se aplicó: ${words}`
+            ? `Nadie respondió; se aplicó: ${told}`
             : 'El que preguntaba ya no está',
       answeredBy: ANSWERED_BY[by.kind],
       reason: escalated.note,

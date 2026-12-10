@@ -257,4 +257,27 @@ describe('src/main/mcp/prompt-audit.ts', () => {
       }),
     ]);
   });
+
+  it('never writes what you typed for an escalated question in the log', () => {
+    const prompts = queue();
+    const records: { summary?: string }[] = [];
+    watchPromptAnswers({
+      prompts,
+      audit: { record: (draft) => (records.push(draft), {}) as never },
+      banner: () => undefined,
+    });
+    prompts.ask({ ...input, kind: 'text' });
+    prompts.escalatePrompt(
+      'p1',
+      { clientId: 'c1', clientName: 'Claude Code' },
+      'mejor tú',
+      60,
+    );
+    prompts.answerPrompt(
+      'p1',
+      { decision: 'confirm', value: 'token-abc' },
+      { kind: 'user' },
+    );
+    expect(records[0]?.summary).toBe('Respondido por ti: Responder');
+  });
 });
