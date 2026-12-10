@@ -26,8 +26,10 @@ const MAX_ROWS = 500;
 const DEFAULT_COLS = 120;
 const DEFAULT_ROWS = 30;
 
+const TRIM_SLACK = 1.25;
+
 function trimToCap(buffer: string, cap: number): string {
-  if (buffer.length <= cap) return buffer;
+  if (buffer.length <= cap * TRIM_SLACK) return buffer;
   const tail = buffer.slice(-cap);
   const lineStart = tail.indexOf('\n');
   return lineStart === -1 ? tail : tail.slice(lineStart + 1);

@@ -81,6 +81,17 @@ describe('src/process/terminal-feed.ts', () => {
     expect(feed.snapshot('cmd:g:web').data).toBe('efgh');
   });
 
+  it('lets the buffer grow a quarter past its cap before trimming again', () => {
+    const { feed, child } = harness(8);
+    const { child: run, pty } = child();
+    feed.attach('cmd:g:web', run);
+    pty.emit('12345678');
+    pty.emit('90');
+    expect(feed.snapshot('cmd:g:web').data).toBe('1234567890');
+    pty.emit('a');
+    expect(feed.snapshot('cmd:g:web').data).toBe('4567890a');
+  });
+
   it('writes keystrokes to a live run only', () => {
     const { feed, child } = harness();
     const { child: run, pty } = child();
