@@ -5,6 +5,7 @@
  * buffer or re-filtering can never leave it pointing at rows that are gone;
  * this module is the part you touch — clicks, shift/ctrl ranges, ⌘A, ⌘C, Esc.
  */
+import { typedInTerminal } from './terminal-focus.js';
 import { closestElement } from '../dom.js';
 import { icon } from '../icon.js';
 import { applySelection, selectModeFor } from '../line-selection.js';
@@ -85,6 +86,7 @@ document.addEventListener('keydown', (e) => {
   // ⌘F belongs to the find widget (`find.ts`). Leave the shortcuts alone
   // while typing in the find box or the service search.
   if (document.activeElement instanceof HTMLInputElement) return;
+  if (typedInTerminal(e)) return;
   if (accel && (e.key === 'a' || e.key === 'A')) {
     e.preventDefault();
     window.getSelection()?.removeAllRanges();

@@ -47,6 +47,7 @@ export interface ProcessEntry extends ProcessState {
 
 export interface ProcessManagerEvents {
   log: [payload: { id: string; entry: LogEntry }];
+  terminal: [payload: { id: string; data: string; end: number }];
   change: [state: InternalState];
   'action:done': [
     payload: {

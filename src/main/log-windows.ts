@@ -52,6 +52,12 @@ export interface LogWindows {
     level: 'warn' | 'error' | null,
   ) => BrowserWindow;
   broadcastLog: (payload: { id: string; entry: LogEntry }) => void;
+  broadcastTerminal: (payload: {
+    id: string;
+    data: string;
+    end: number;
+  }) => void;
+  isLogsWindowSender: (sender: unknown) => boolean;
   /** True when `sender` is the shared window's webContents. */
   isSharedWindowSender: (sender: unknown) => boolean;
   /** The shared window switched to one service (leaving any merged view). */
@@ -240,10 +246,33 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
       config.webContents.send('logs:line', payload);
   }
 
+  function broadcastTerminal(payload: {
+    id: string;
+    data: string;
+    end: number;
+  }): void {
+    const detached = registry.logs.get(payload.id);
+    if (detached && !detached.isDestroyed())
+      detached.webContents.send('terminal:data', payload);
+    const main = registry.logs.get(MAIN_LOGS_KEY);
+    if (main && !main.isDestroyed() && mainLogsWatching === payload.id)
+      main.webContents.send('terminal:data', payload);
+  }
+
   return {
     ensureLogsWindow,
     ensureLogsScopeWindow,
     broadcastLog,
+    broadcastTerminal,
+
+    isLogsWindowSender(sender): boolean {
+      for (const win of registry.logs.values()) {
+        const live = win as BrowserWindow;
+        if (!live.isDestroyed() && (live.webContents as unknown) === sender)
+          return true;
+      }
+      return false;
+    },
 
     isSharedWindowSender(sender): boolean {
       const main = registry.logs.get(MAIN_LOGS_KEY);

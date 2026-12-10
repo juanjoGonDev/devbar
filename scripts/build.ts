@@ -40,6 +40,8 @@ export interface BuildDeps {
   bundlePreload: (entry: string, outfile: string) => Promise<void>;
   /** Bundle the phone page into a single browser ES module. */
   bundleRemote: (entry: string, outfile: string) => Promise<void>;
+  /** Bundle the logs window's terminal host, xterm.js included. */
+  bundleTerminal: (entry: string, outfile: string) => Promise<void>;
 }
 
 /** The real toolchain: the repo's own tsc and esbuild. */
@@ -78,6 +80,17 @@ export function defaultBuildDeps(root: string): BuildDeps {
         outfile,
       });
     },
+    bundleTerminal: async (entry, outfile) => {
+      await esbuild.build({
+        entryPoints: [entry],
+        bundle: true,
+        platform: 'browser',
+        format: 'esm',
+        target: 'chrome140',
+        legalComments: 'inline',
+        outfile,
+      });
+    },
   };
 }
 
@@ -103,6 +116,13 @@ export async function buildApp(
   );
   fs.rmSync(path.join(rendererOut, 'remote'), { recursive: true, force: true });
   fs.rmSync(path.join(rendererOut, 'remote.js.map'), { force: true });
+  await deps.bundleTerminal(
+    path.join(root, 'renderer', 'terminal', 'xterm-host.ts'),
+    path.join(rendererOut, 'terminal', 'xterm-host.js'),
+  );
+  fs.rmSync(path.join(rendererOut, 'terminal', 'xterm-host.js.map'), {
+    force: true,
+  });
 
   fs.mkdirSync(rendererOut, { recursive: true });
   for (const name of fs.readdirSync(path.join(root, 'renderer'))) {
@@ -120,10 +140,17 @@ export async function buildApp(
     recursive: true,
   });
 
+  copyPinnedAsset(
+    path.join(root, 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'),
+    path.join(rendererOut, 'xterm.css'),
+    'xterm.js stylesheet missing from node_modules — run `pnpm install` ' +
+      'before building. The logs terminal is unusable without it.',
+  );
+
   // The icon font, pinned via lucide-static: every control in the UI paints
   // its glyph from it (renderer/icons.css), so EVERY platform ships it —
   // nothing needs to be installed on the host.
-  copyPinnedFont(
+  copyPinnedAsset(
     path.join(root, 'node_modules', 'lucide-static', 'font', 'lucide.woff2'),
     path.join(root, 'build', 'assets', 'fonts', 'lucide.woff2'),
     'Lucide icon font missing from node_modules — run `pnpm install` ' +
@@ -136,7 +163,7 @@ export async function buildApp(
   // serves this file as a last-resort family, and the LINUX packages alone
   // ship it (package-win-linux.ts excludes the file from the other
   // platforms' file sets).
-  copyPinnedFont(
+  copyPinnedAsset(
     path.join(
       root,
       'node_modules',
@@ -156,7 +183,7 @@ export async function buildApp(
  * build is a broken install: fail loudly instead of shipping an artifact
  * that silently regresses to empty icons or tofu.
  */
-function copyPinnedFont(
+function copyPinnedAsset(
   source: string,
   destination: string,
   missing: string,

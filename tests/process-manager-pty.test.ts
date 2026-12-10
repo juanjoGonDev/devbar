@@ -74,6 +74,37 @@ describe('src/process-manager.ts — interactive terminal', () => {
     expect(lines(pm).at(-1)).toBe('■ exited with code 0');
   });
 
+  it('feeds the raw terminal output to the logs window and takes keystrokes back', async () => {
+    const { pm, module } = setup();
+    managers.push(pm);
+    const pushed: { id: string; data: string; end: number }[] = [];
+    pm.on('terminal', (chunk) => pushed.push(chunk));
+    pm.start(CMD);
+    const pty = module.spawned[0];
+    pty?.emit('\x1b[2J? Continue (y/n) ');
+    expect(pushed).toEqual([
+      { id: CMD, data: '\x1b[2J? Continue (y/n) ', end: 21 },
+    ]);
+    expect(pm.terminal.snapshot(CMD)).toMatchObject({
+      interactive: true,
+      live: true,
+      data: '\x1b[2J? Continue (y/n) ',
+    });
+    expect(pm.terminal.write(CMD, 'y\r')).toBe(true);
+    expect(pty?.written).toEqual(['y\r']);
+    pty?.exit(0);
+    await tick();
+    expect(pm.terminal.snapshot(CMD).live).toBe(false);
+  });
+
+  it('offers no terminal for a run on the classic pipes', async () => {
+    const { pm } = setup({ terminal: 'pipe' });
+    managers.push(pm);
+    pm.start(CMD);
+    expect(pm.terminal.snapshot(CMD).interactive).toBe(false);
+    await tick();
+  });
+
   it('keeps the classic pipes for an item that opts out', async () => {
     const { pm, module } = setup({ terminal: 'pipe' });
     managers.push(pm);

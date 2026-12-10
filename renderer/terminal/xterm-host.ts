@@ -1,0 +1,70 @@
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+
+interface TerminalSize {
+  cols: number;
+  rows: number;
+}
+
+export interface TerminalHost {
+  write(data: string): void;
+  reset(): void;
+  fit(): TerminalSize | null;
+  focus(): void;
+  setInputEnabled(enabled: boolean): void;
+  dispose(): void;
+}
+
+export interface TerminalHostOptions {
+  onInput: (data: string) => void;
+}
+
+const THEME = {
+  background: '#1c1c1e',
+  foreground: '#e5e5e7',
+  cursor: '#e5e5e7',
+  selectionBackground: '#3a5a8c',
+};
+
+export function mountTerminal(
+  element: HTMLElement,
+  options: TerminalHostOptions,
+): TerminalHost {
+  let inputEnabled = true;
+  const terminal = new Terminal({
+    convertEol: false,
+    cursorBlink: true,
+    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+    fontSize: 12.5,
+    scrollback: 5000,
+    allowProposedApi: false,
+    theme: THEME,
+  });
+  const fitter = new FitAddon();
+  terminal.loadAddon(fitter);
+  terminal.open(element);
+  const input = terminal.onData((data) => {
+    if (inputEnabled) options.onInput(data);
+  });
+  return {
+    write: (data) => terminal.write(data),
+    reset: () => terminal.reset(),
+    fit: () => {
+      const size = fitter.proposeDimensions();
+      if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows))
+        return null;
+      fitter.fit();
+      return { cols: terminal.cols, rows: terminal.rows };
+    },
+    focus: () => terminal.focus(),
+    setInputEnabled: (enabled) => {
+      inputEnabled = enabled;
+      terminal.options.disableStdin = !enabled;
+      terminal.options.cursorBlink = enabled;
+    },
+    dispose: () => {
+      input.dispose();
+      terminal.dispose();
+    },
+  };
+}

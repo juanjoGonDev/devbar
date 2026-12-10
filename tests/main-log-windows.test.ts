@@ -183,6 +183,49 @@ describe('src/main/log-windows.ts', () => {
     });
   });
 
+  describe('broadcastTerminal', () => {
+    const chunk = { id: 'cmd:g1:web', data: '\x1b[1mhi', end: 6 };
+
+    it('feeds a detached window its own terminal output', () => {
+      const h = harness();
+      h.logWindows.ensureLogsWindow('cmd:g1:web', { detached: true });
+      h.logWindows.broadcastTerminal(chunk);
+      expect(h.windows[0]?.sent.at(-1)).toEqual({
+        channel: 'terminal:data',
+        payload: chunk,
+      });
+    });
+
+    it('feeds the shared window only the service it shows on its own', () => {
+      const h = harness();
+      h.logWindows.ensureLogsWindow('cmd:g1:api');
+      h.logWindows.broadcastTerminal(chunk);
+      expect(h.windows[0]?.sent).toEqual([]);
+      h.logWindows.watchSingle('cmd:g1:web');
+      h.logWindows.broadcastTerminal(chunk);
+      expect(h.windows[0]?.sent).toHaveLength(1);
+      h.logWindows.watchScope('g1');
+      h.logWindows.broadcastTerminal(chunk);
+      expect(h.windows[0]?.sent).toHaveLength(1);
+    });
+
+    it('knows any logs window by its webContents, and nothing else', () => {
+      const h = harness();
+      expect(h.logWindows.isLogsWindowSender({})).toBe(false);
+      h.logWindows.ensureLogsWindow('cmd:g1:web');
+      h.logWindows.ensureLogsWindow('cmd:g1:api', { detached: true });
+      expect(h.logWindows.isLogsWindowSender(h.windows[0]?.webContents)).toBe(
+        true,
+      );
+      expect(h.logWindows.isLogsWindowSender(h.windows[1]?.webContents)).toBe(
+        true,
+      );
+      const config = fakeWindow('config');
+      h.registry.config = config;
+      expect(h.logWindows.isLogsWindowSender(config.webContents)).toBe(false);
+    });
+  });
+
   describe('broadcastLog', () => {
     const entry = { ts: 1, stream: 'stdout' as const, level: null, line: 'x' };
 

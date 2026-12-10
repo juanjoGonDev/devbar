@@ -27,6 +27,7 @@ import './logs/row-actions.js';
 import './logs/footer.js';
 import './logs/menu.js';
 import './logs/find-toggle.js';
+import { terminalView } from './logs/terminal.js';
 import { invalidateActivity } from './logs/activity.js';
 import { DEFAULT_MAX_LOG_LINES } from '../src/domain-types.js';
 
@@ -113,7 +114,7 @@ window.api.onUpdate((states) => {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    void refreshSidebar();
+    void refreshSidebar().then(() => terminalView.sync());
   }, 250);
 });
 

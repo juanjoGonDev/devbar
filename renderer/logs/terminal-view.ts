@@ -1,0 +1,195 @@
+import type {
+  TerminalChunk,
+  TerminalSnapshot,
+} from '../../src/ipc-contract/terminal-api.js';
+import type {
+  TerminalHost,
+  TerminalHostOptions,
+} from '../terminal/xterm-host.js';
+
+export interface WatchedRun {
+  id: string;
+  startedAt: number | null;
+  running: boolean;
+}
+
+interface TerminalViewApi {
+  getTerminal(processId: string): Promise<TerminalSnapshot>;
+  writeTerminal(processId: string, data: string): Promise<unknown>;
+  resizeTerminal(
+    processId: string,
+    cols: number,
+    rows: number,
+  ): Promise<unknown>;
+}
+
+export interface TerminalViewDeps {
+  button: HTMLButtonElement;
+  container: HTMLElement;
+  api: TerminalViewApi;
+  mount: (element: HTMLElement, options: TerminalHostOptions) => TerminalHost;
+  watched: () => WatchedRun | null;
+  readPreference: () => boolean;
+  writePreference: (terminal: boolean) => void;
+  onModeChange: (terminal: boolean) => void;
+}
+
+export interface TerminalView {
+  sync(): void;
+  receive(chunk: TerminalChunk): void;
+  toggle(): void;
+  refit(): void;
+  isActive(): boolean;
+}
+
+interface Loaded {
+  id: string;
+  startedAt: number | null;
+  interactive: boolean;
+  live: boolean;
+  end: number;
+}
+
+const NO_TERMINAL: TerminalSnapshot = {
+  interactive: false,
+  live: false,
+  data: '',
+  end: 0,
+  cols: 0,
+  rows: 0,
+};
+
+async function readSnapshot(
+  api: TerminalViewApi,
+  id: string,
+): Promise<TerminalSnapshot> {
+  try {
+    const snapshot: unknown = await api.getTerminal(id);
+    return snapshot && typeof snapshot === 'object'
+      ? (snapshot as TerminalSnapshot)
+      : NO_TERMINAL;
+  } catch {
+    return NO_TERMINAL;
+  }
+}
+
+export function createTerminalView(deps: TerminalViewDeps): TerminalView {
+  let wanted = deps.readPreference();
+  let loaded: Loaded | null = null;
+  let loading: WatchedRun | null = null;
+  let token = 0;
+  let host: TerminalHost | null = null;
+  let size: { cols: number; rows: number } | null = null;
+  const held: TerminalChunk[] = [];
+
+  const active = (): boolean =>
+    wanted && loaded !== null && loaded.interactive && loading === null;
+
+  function ensureHost(): TerminalHost {
+    host ??= deps.mount(deps.container, {
+      onInput: (data) => {
+        if (loaded?.live) void deps.api.writeTerminal(loaded.id, data);
+      },
+    });
+    return host;
+  }
+
+  function render(): void {
+    const interactive = loaded?.interactive === true && loading === null;
+    deps.button.hidden = !interactive;
+    deps.button.setAttribute('aria-pressed', String(active()));
+    deps.container.hidden = !active();
+    deps.onModeChange(active());
+    if (!active()) return;
+    refit();
+  }
+
+  function refit(): void {
+    if (!active() || !host || !loaded) return;
+    const next = host.fit();
+    if (!next || !loaded.live) return;
+    if (size && size.cols === next.cols && size.rows === next.rows) return;
+    size = next;
+    void deps.api.resizeTerminal(loaded.id, next.cols, next.rows);
+  }
+
+  function append(chunk: TerminalChunk): void {
+    if (!loaded || chunk.id !== loaded.id) return;
+    const start = chunk.end - chunk.data.length;
+    if (chunk.end <= loaded.end || start > loaded.end) return;
+    const fresh = chunk.data.slice(loaded.end - start);
+    loaded.end = chunk.end;
+    host?.write(fresh);
+  }
+
+  async function load(run: WatchedRun): Promise<void> {
+    const mine = ++token;
+    loading = run;
+    held.length = 0;
+    render();
+    const snapshot = await readSnapshot(deps.api, run.id);
+    if (mine !== token) return;
+    loading = null;
+    loaded = {
+      id: run.id,
+      startedAt: run.startedAt,
+      interactive: snapshot.interactive,
+      live: snapshot.live,
+      end: snapshot.end,
+    };
+    size = null;
+    if (snapshot.interactive) {
+      const terminal = ensureHost();
+      terminal.reset();
+      terminal.setInputEnabled(snapshot.live);
+      terminal.write(snapshot.data);
+      for (const chunk of held.splice(0)) append(chunk);
+    }
+    render();
+  }
+
+  function sync(): void {
+    const run = deps.watched();
+    const current = loading ?? loaded;
+    if (!run) {
+      token++;
+      loading = null;
+      loaded = null;
+      held.length = 0;
+      render();
+      return;
+    }
+    if (
+      current &&
+      current.id === run.id &&
+      current.startedAt === run.startedAt
+    ) {
+      if (loaded && loaded.live && !run.running) {
+        loaded.live = false;
+        host?.setInputEnabled(false);
+      }
+      return;
+    }
+    void load(run);
+  }
+
+  return {
+    sync,
+    receive(chunk) {
+      if (loading) {
+        if (chunk.id === loading.id) held.push(chunk);
+        return;
+      }
+      append(chunk);
+    },
+    toggle() {
+      if (!loaded?.interactive) return;
+      wanted = !active();
+      deps.writePreference(wanted);
+      render();
+      if (active()) host?.focus();
+    },
+    refit,
+    isActive: active,
+  };
+}

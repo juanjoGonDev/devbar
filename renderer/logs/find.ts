@@ -16,6 +16,7 @@
  * mark themselves as they are built), and the ticks are redrawn at most a few
  * times a second, merged into a fixed number of slots.
  */
+import { typedInTerminal } from './terminal-focus.js';
 import { stripAnsi } from './ansi.js';
 import { buffer } from './buffer.js';
 import {
@@ -418,6 +419,7 @@ findTicksEl.addEventListener('click', (event) => {
 });
 
 document.addEventListener('keydown', (event) => {
+  if (typedInTerminal(event)) return;
   const accel = event.metaKey || event.ctrlKey;
   if (accel && !event.altKey && event.key.toLowerCase() === 'f') {
     event.preventDefault();

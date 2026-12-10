@@ -424,11 +424,11 @@ app.whenReady().then(() => {
   if (!SMOKE_MODE)
     host.applyAutostart(configStore.getGlobalSettings().autostart);
   wireProcessEvents({
+    ...logWindows,
     processManager,
     repoWatcher,
     broadcast,
     toast,
-    broadcastLog: logWindows.broadcastLog,
     branchesChanged,
     claimScheduledAction: schedules.claimScheduledAction,
     showCompletionNotification: notifications.showCompletionNotification,

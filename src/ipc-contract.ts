@@ -19,6 +19,7 @@ import type { WorkflowsApi } from './ipc-contract/workflows-api.js';
 import type { McpApi } from './ipc-contract/mcp-api.js';
 import type { ReportsApi } from './ipc-contract/reports-api.js';
 import type { LogListGroup } from './ipc-contract/logs-list.js';
+import type { TerminalApi } from './ipc-contract/terminal-api.js';
 
 export type { UpdatePhase } from './update-phase-types.js';
 export type { UpdateStatus } from './ipc-contract/updates-api.js';
@@ -271,7 +272,8 @@ export interface DevBarApi
     RemoteApi,
     WorkflowsApi,
     McpApi,
-    ReportsApi {
+    ReportsApi,
+    TerminalApi {
   listGroups(): Promise<Group[]>;
   getGroupStates(): Promise<GroupState[]>;
   saveGroup(

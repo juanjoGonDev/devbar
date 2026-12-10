@@ -9,6 +9,7 @@ import {
   type CustomIconUploadDeps,
 } from '../custom-icon-upload.js';
 import { registerLogsIpc, type LogsIpcDeps } from './logs-ipc.js';
+import { registerTerminalIpc, type TerminalIpcDeps } from './terminal-ipc.js';
 import { registerMcpIpc, type McpIpcDeps } from './mcp-ipc.js';
 import { registerPortsIpc, type PortsIpcDeps } from './ports-ipc.js';
 import { registerRemoteIpc, type RemoteIpcDeps } from './remote-ipc.js';
@@ -66,6 +67,7 @@ export interface RegisterAllDeps {
   processManager: ConfigIpcDeps['processManager'] &
     RuntimeIpcDeps['processManager'] &
     LogsIpcDeps['processManager'] &
+    TerminalIpcDeps['processManager'] &
     AppIpcDeps['processManager'];
   configIo: AppIpcDeps['configIo'];
   gitManager: RuntimeIpcDeps['gitManager'];
@@ -77,7 +79,9 @@ export interface RegisterAllDeps {
     workflowEntries: WorkflowsIpcDeps['workflowEntries'];
   };
   confirms: RuntimeIpcDeps['confirms'];
-  logWindows: LogsIpcDeps['logWindows'] & WindowIpcDeps['logWindows'];
+  logWindows: LogsIpcDeps['logWindows'] &
+    WindowIpcDeps['logWindows'] &
+    TerminalIpcDeps['logWindows'];
   appWindows: WindowIpcDeps['appWindows'];
   notifications: WindowIpcDeps['notifications'];
   trayHost: WindowIpcDeps['trayHost'];
@@ -118,6 +122,7 @@ export function registerAllIpc(ipc: IpcRegistrar, deps: RegisterAllDeps): void {
     },
   });
   registerLogsIpc(ipc, deps);
+  registerTerminalIpc(ipc, deps);
   registerWindowIpc(ipc, {
     ...deps,
     showMessageBoxForSender: host.messageBoxForSender,

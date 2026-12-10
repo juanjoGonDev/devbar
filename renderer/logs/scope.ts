@@ -35,7 +35,7 @@ import { dispatchLive } from './live.js';
 import { unfoldGroup } from './sidebar-fold.js';
 import { clearFindQuery, filterBy } from './find.js';
 import { muteErrEl, muteWarnEl, sideTreeEl } from './elements.js';
-import { view, type Scope } from './view.js';
+import { scopeHooks, view, type Scope } from './view.js';
 import type { LogsSnapshot, SilenceLevel } from '../../src/ipc-contract.js';
 
 /** Open any scope, optionally pinned to the levels the caller cares about. */
@@ -99,6 +99,7 @@ async function selectMergedLog(groupId: string | null): Promise<void> {
   view.displayName = groupId ? 'todos' : '';
   view.groupName = res.groupName;
   renderHeaderRunState();
+  scopeHooks.shown();
 
   resetBuffer([...res.lines]);
   endLoad((id) => res.seqs[id] ?? 0);
@@ -233,6 +234,7 @@ export async function selectLog(
     );
   }
   renderHeaderRunState();
+  scopeHooks.shown();
 }
 
 /**
@@ -282,4 +284,5 @@ async function reloadWatched(): Promise<void> {
   keepQueuedAfter(() => res.seq); // held from before the reload began
   resetBuffer([...res.lines]);
   endLoad(() => res.seq); // arrived while it was in flight
+  scopeHooks.shown();
 }
