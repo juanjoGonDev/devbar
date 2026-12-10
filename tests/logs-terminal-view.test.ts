@@ -207,9 +207,27 @@ describe('renderer/logs/terminal-view.ts', () => {
     h.view.receive({ id: 'cmd:g:web', data: 'bc', end: 3, run: 1 });
     h.view.receive({ id: 'cmd:g:web', data: 'cde', end: 5, run: 1 });
     h.view.receive({ id: 'cmd:g:api', data: 'x', end: 6, run: 1 });
-    h.view.receive({ id: 'cmd:g:web', data: 'zz', end: 9, run: 1 });
     h.view.receive({ id: 'cmd:g:web', data: 'f', end: 6, run: 1 });
     expect(h.host()?.out).toEqual(['abc', 'de', 'f']);
+  });
+
+  it('reloads when output went missing between the snapshot and the stream', async () => {
+    const h = harness();
+    h.snapshots.set(
+      'cmd:g:web',
+      Promise.resolve(snapshot({ data: 'abc', end: 3 })),
+    );
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    h.snapshots.set(
+      'cmd:g:web',
+      Promise.resolve(snapshot({ data: 'abcdefghi', end: 9 })),
+    );
+    h.view.receive({ id: 'cmd:g:web', data: 'hi', end: 9, run: 1 });
+    await flush();
+    h.view.receive({ id: 'cmd:g:web', data: 'j', end: 10, run: 1 });
+    expect(h.host()?.out).toEqual(['abcdefghi', 'j']);
   });
 
   it('reloads instead of drawing a restarted run over the old screen', async () => {

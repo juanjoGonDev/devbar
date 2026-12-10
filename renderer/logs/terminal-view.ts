@@ -120,13 +120,15 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
 
   function append(chunk: TerminalChunk): void {
     if (!loaded || chunk.id !== loaded.id) return;
-    if (chunk.run !== loaded.run) {
+    const start = chunk.end - chunk.data.length;
+    const newer = chunk.run > loaded.run;
+    const gap = chunk.run === loaded.run && start > loaded.end;
+    if (newer || gap) {
       const run = deps.watched();
-      if (chunk.run > loaded.run && run?.id === chunk.id) void load(run);
+      if (run?.id === chunk.id) void load(run);
       return;
     }
-    const start = chunk.end - chunk.data.length;
-    if (chunk.end <= loaded.end || start > loaded.end) return;
+    if (chunk.run !== loaded.run || chunk.end <= loaded.end) return;
     const fresh = chunk.data.slice(loaded.end - start);
     loaded.end = chunk.end;
     host?.write(fresh);
