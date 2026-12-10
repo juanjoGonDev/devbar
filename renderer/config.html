@@ -776,6 +776,38 @@
                 <ul id="mcp-revoked-list" class="mcp-card mcp-clients"></ul>
               </details>
             </section>
+
+            <section class="mcp-group" aria-labelledby="ask-command-title">
+              <h2 id="ask-command-title" class="mcp-group-title">
+                Preguntas desde tus scripts
+              </h2>
+              <div class="mcp-card mcp-ask-command">
+                <p class="mcp-hint">
+                  Cualquier script puede pedirte una confirmación, que elijas
+                  una opción o que escribas un texto con
+                  <code>devbar ask confirm "¿Seguro?"</code>. Lo que lanza
+                  DevBar ya lo tiene a mano; para usarlo desde tu terminal,
+                  instálalo en el PATH.
+                </p>
+                <div class="mcp-row">
+                  <span id="ask-command-status" class="mcp-row-label"
+                    >Comprobando…</span
+                  >
+                  <button
+                    type="button"
+                    id="ask-command-toggle"
+                    class="small-btn"
+                    hidden
+                  ></button>
+                </div>
+                <p
+                  id="ask-command-error"
+                  class="mcp-error"
+                  role="alert"
+                  hidden
+                ></p>
+              </div>
+            </section>
           </div>
 
           <div

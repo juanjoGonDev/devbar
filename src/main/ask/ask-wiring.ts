@@ -1,11 +1,15 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { clampSetting, ASK_TIMEOUT_SECS } from '../../mcp-prompt-settings.js';
+import { loadShellPath, windowsTool } from '../../path-helper.js';
 import type { ResolvedTarget } from '../../process/state.js';
 import type { SpawnOrigins } from '../../process/spawn-origins.js';
 import type { ConfirmQueue } from '../confirm-queue-types.js';
+import { createAskCommand, type AskCommand } from './ask-command.js';
 import { createAskEndpoint } from './ask-endpoint.js';
 import { createAskService } from './ask-service.js';
 import { shimFiles } from './ask-shim.js';
@@ -27,6 +31,48 @@ export interface AskWiring {
 export interface AskApp {
   start(): Promise<void>;
   stop(): Promise<void>;
+  command?: AskCommand;
+}
+
+function readOrNull(file: string): string | null {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function powershell(script: string, env: Record<string, string>) {
+  return new Promise<string>((resolve, reject) => {
+    execFile(
+      windowsTool('powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { env: { ...process.env, ...env }, windowsHide: true, timeout: 15_000 },
+      (error, stdout) => {
+        if (error) reject(new Error(error.message));
+        else resolve(stdout);
+      },
+    );
+  });
+}
+
+function realCommand(
+  platform: NodeJS.Platform,
+  binDir: string,
+  userHome: string,
+): AskCommand {
+  return createAskCommand({
+    platform,
+    userHome,
+    binDir,
+    loginPath: loadShellPath,
+    readFile: readOrNull,
+    writeFile: (file, content, mode) =>
+      fs.writeFileSync(file, content, { mode }),
+    removeFile: (file) => fs.rmSync(file, { force: true }),
+    mkdir: (dir) => fs.mkdirSync(dir, { recursive: true }),
+    powershell,
+  });
 }
 
 const OWNER_ONLY_FILE = 0o600;
@@ -76,7 +122,7 @@ export function askOptions(
 
 export function withAsk<
   T extends { startIfEnabled(): Promise<void>; shutdown(): Promise<void> },
->(control: T, ask: AskApp): T {
+>(control: T, ask: AskApp): T & { askCommand: AskCommand | null } {
   const startIfEnabled = control.startIfEnabled.bind(control);
   const shutdown = control.shutdown.bind(control);
   return Object.assign(control, {
@@ -86,6 +132,7 @@ export function withAsk<
     shutdown: async () => {
       await Promise.all([ask.stop(), shutdown()]);
     },
+    askCommand: ask.command ?? null,
   });
 }
 
@@ -131,6 +178,7 @@ export function askFor(options: AskWiring): AskApp {
   });
 
   return {
+    command: realCommand(wiring.platform, binDir, os.homedir()),
     start: async () => {
       try {
         ownerOnlyDir(home, wiring.platform);

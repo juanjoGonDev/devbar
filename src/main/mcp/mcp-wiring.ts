@@ -39,6 +39,7 @@ import {
   withAsk,
   type AskWiring,
 } from '../ask/ask-wiring.js';
+import type { AskCommand } from '../ask/ask-command.js';
 
 /**
  * The MCP server wired to the real collaborators: the config store, the disk,
@@ -251,6 +252,8 @@ interface McpAppWiring extends McpRuntimeWiring {
 
 /** The MCP control surface, plus the tap its config tools write through. */
 export type McpApp = McpControl & {
+  /** Installs `devbar` in the user's PATH (Settings › MCP). */
+  askCommand: AskCommand | null;
   /** Wraps `ipcMain` so the MCP tools can call the same handlers. */
   tapIpc(ipc: IpcRegistrar): IpcRegistrar;
 };

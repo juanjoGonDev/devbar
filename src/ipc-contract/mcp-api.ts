@@ -364,8 +364,21 @@ export interface TemporaryMark {
   deferred?: true;
 }
 
+export interface AskCommandState {
+  installed: boolean;
+  location: string;
+  inPath: boolean;
+}
+
+export type AskCommandResult =
+  { ok: true; state: AskCommandState } | { ok: false; error: string };
+
 export interface McpApi {
   getMcpState(): Promise<McpState>;
+  /** Whether `devbar` is in the user's PATH; null when it cannot be. */
+  getAskCommand(): Promise<AskCommandState | null>;
+  installAskCommand(): Promise<AskCommandResult>;
+  uninstallAskCommand(): Promise<AskCommandResult>;
   /** What assistants created as temporary, and its changes. */
   getMcpTemporary(): Promise<TemporaryMark[]>;
   onMcpTemporary(callback: (marks: TemporaryMark[]) => void): () => void;

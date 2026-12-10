@@ -3,6 +3,7 @@ import type {
   McpMutationResult,
   McpState,
 } from '../../src/ipc-contract/mcp-api.js';
+import { createAskCommandSection } from './ask-command-section.js';
 import { createMcpActivity } from './mcp-activity.js';
 import { createMcpClientSheet } from './mcp-client-sheet.js';
 import { createMcpClientList } from './mcp-clients.js';
@@ -163,6 +164,7 @@ export function createMcpPane(els: McpElements, deps: McpPaneDeps): void {
   });
 
   window.api.onMcpUpdate(apply);
+  createAskCommandSection();
   setInterval(() => {
     if (state) clients.render(state.clients, Date.now());
   }, USAGE_REFRESH_MS);
