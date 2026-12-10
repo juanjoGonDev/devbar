@@ -168,6 +168,15 @@ describe('src/main/ipc-validators.ts', () => {
       );
     });
 
+    it('keeps the interactive terminal switch, and only as a boolean', () => {
+      expect(ipcGlobalSettingsPatch({ interactiveTerminal: false })).toEqual({
+        interactiveTerminal: false,
+      });
+      expect(() =>
+        ipcGlobalSettingsPatch({ interactiveTerminal: 'no' }),
+      ).toThrow(/interactiveTerminal/);
+    });
+
     it('passes through only the fields present', () => {
       expect(
         ipcGlobalSettingsPatch({ autostart: true, maxLogLines: 500 }),
