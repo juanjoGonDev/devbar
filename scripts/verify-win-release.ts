@@ -83,6 +83,30 @@ export const KOFFI_BINARIES = (['x64', 'arm64'] as const).map((arch) =>
   ),
 );
 
+/**
+ * node-pty's ConPTY binaries for each Windows build: the addon and the two
+ * helpers it starts by path. Without them every command falls back to the
+ * classic pipes and the interactive terminal never appears.
+ */
+export const NODE_PTY_BINARIES = (['x64', 'arm64'] as const).flatMap((arch) =>
+  [
+    ['conpty.node'],
+    ['conpty', 'conpty.dll'],
+    ['conpty', 'OpenConsole.exe'],
+  ].map((parts) =>
+    path.join(
+      arch === 'x64' ? 'win-unpacked' : `win-${arch}-unpacked`,
+      'resources',
+      'app.asar.unpacked',
+      'node_modules',
+      'node-pty',
+      'prebuilds',
+      `win32-${arch}`,
+      ...parts,
+    ),
+  ),
+);
+
 export async function main({
   directory = DEFAULT_OUTPUT_DIRECTORY,
   version = DEFAULT_VERSION,
@@ -111,6 +135,14 @@ export async function main({
     const filePath = path.join(directory, binary);
     if (!existsSync(filePath) || !looksLikeWindowsExe(filePath))
       throw new Error(`koffi's binary is missing from the build: ${binary}`);
+    console.log(`ok: ${binary}`);
+  }
+
+  // 4. The interactive terminal: node-pty's ConPTY binaries for each CPU.
+  for (const binary of NODE_PTY_BINARIES) {
+    const filePath = path.join(directory, binary);
+    if (!existsSync(filePath) || !looksLikeWindowsExe(filePath))
+      throw new Error(`node-pty's binary is missing from the build: ${binary}`);
     console.log(`ok: ${binary}`);
   }
 }

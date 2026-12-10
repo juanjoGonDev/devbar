@@ -23,6 +23,7 @@ export interface BuildConfiguration {
   productName?: string;
   description?: string;
   asar?: boolean;
+  asarUnpack?: string[];
   publish?: null;
   directories?: { output?: string; buildResources?: string };
   files?: string[];

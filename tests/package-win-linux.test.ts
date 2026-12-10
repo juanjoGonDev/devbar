@@ -162,6 +162,7 @@ describe('scripts/package-win-linux.ts', () => {
         appId: 'io.github.juanjogondev.devbar',
         productName: 'DevBar',
         asar: true,
+        asarUnpack: ['node_modules/node-pty/**'],
         publish: null,
         directories: { output: 'dist/electron-builder' },
         files: [

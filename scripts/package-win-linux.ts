@@ -126,6 +126,9 @@ export function baseConfig(): BuildConfiguration {
     appId: 'io.github.juanjogondev.devbar',
     productName: 'DevBar',
     asar: true,
+    // node-pty loads its ConPTY helpers (conpty.dll, OpenConsole.exe) by
+    // path, and a path inside the asar cannot be executed.
+    asarUnpack: ['node_modules/node-pty/**'],
     // No autoUpdater feed: DevBar does its own release checks + swaps.
     publish: null,
     directories: { output: 'dist/electron-builder' },
