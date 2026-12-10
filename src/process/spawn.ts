@@ -12,11 +12,13 @@ import {
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
+import path from 'node:path';
 import { isWin, userShell } from '../platform.js';
 import { enhancedEnv, windowsTool } from '../path-helper.js';
 import { materializeEnv } from '../groups-model.js';
 import { holdProcess } from './windows-job.js';
 import type { ResolvedTarget } from './state.js';
+import type { SpawnExtras } from './spawn-origins.js';
 
 /**
  * The interpreter that runs a user command, per platform.
@@ -146,9 +148,22 @@ export function serviceStdioOptions(isService: boolean): {
  * A command always inherits its group's env; an action or pre-script only
  * does so when it opted in.
  */
+export function prependPath(
+  env: NodeJS.ProcessEnv,
+  dir: string,
+  delimiter: string,
+): NodeJS.ProcessEnv {
+  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
+  const current = key ? env[key] : undefined;
+  return {
+    ...env,
+    [key ?? 'PATH']: current ? `${dir}${delimiter}${current}` : dir,
+  };
+}
+
 export function resolveSpawnEnv(
   resolved: ResolvedTarget,
-  extra: Record<string, string> = {},
+  extras: SpawnExtras = { env: {} },
 ): NodeJS.ProcessEnv {
   let env: NodeJS.ProcessEnv;
   if (resolved.kind === 'command')
@@ -163,7 +178,10 @@ export function resolveSpawnEnv(
     env = enhancedEnv({ ...groupEnv, ...materializeEnv(resolved.target.env) });
   }
   delete env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
-  return { ...env, ...extra };
+  const merged = { ...env, ...extras.env };
+  return extras.pathDir
+    ? prependPath(merged, extras.pathDir, path.delimiter)
+    : merged;
 }
 
 /**

@@ -33,6 +33,7 @@ import {
 } from './autonomy-keeper.js';
 import type { PromptDesk } from './prompt-desk.js';
 import { watchPromptAnswers } from './prompt-audit.js';
+import { askFor, type AskWiring } from '../ask/ask-wiring.js';
 
 /**
  * The MCP server wired to the real collaborators: the config store, the disk,
@@ -229,7 +230,8 @@ interface McpAppWiring extends McpRuntimeWiring {
     ConfigPortWiring['configStore'];
   host: { appVersion(): string; applyAutostart(enabled: boolean): void };
   processManager: McpRuntimeWiring['processManager'] &
-    ConfigPortWiring['processManager'];
+    ConfigPortWiring['processManager'] &
+    AskWiring['processManager'];
   workflowRunner: McpRuntimeWiring['workflowRunner'] &
     ConfigPortWiring['workflowRunner'];
   syncRepoWatchers(): void;
@@ -261,15 +263,16 @@ export function mcpFor(app: McpAppWiring): McpApp {
       applyAutostart: (enabled) => app.host.applyAutostart(enabled),
     }),
   );
+  // This file is build/src/main/mcp/mcp-wiring.js; the main dir is build/src.
+  const mainDir = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+  );
   const parts = createMcp(
     {
       appHome: appHome(),
-      // This file is build/src/main/mcp/mcp-wiring.js; the main dir is build/src.
-      mainDir: path.resolve(
-        path.dirname(fileURLToPath(import.meta.url)),
-        '..',
-        '..',
-      ),
+      mainDir,
       execPath: process.execPath,
       platform: process.platform,
       configStore: app.configStore,
@@ -303,7 +306,26 @@ export function mcpFor(app: McpAppWiring): McpApp {
             }),
     },
   );
-  return Object.assign(parts.control, { tapIpc: tap.tap });
+  const ask = askFor({
+    appHome: appHome(),
+    mainDir,
+    execPath: process.execPath,
+    platform: process.platform,
+    prompts: app.confirms,
+    askTimeoutSecs: () =>
+      app.configStore.getGlobalSettings().mcp.askDefaultTimeoutSecs,
+    processManager: app.processManager,
+    log: (message) => console.warn(message),
+  });
+  return Object.assign(parts.control, {
+    tapIpc: tap.tap,
+    startIfEnabled: () =>
+      Promise.all([ask.start(), parts.control.startIfEnabled()]).then(
+        () => undefined,
+      ),
+    shutdown: () =>
+      Promise.all([ask.stop(), parts.control.shutdown()]).then(() => undefined),
+  });
 }
 
 /** «Control remoto»'s close, with the MCP endpoint closing alongside: done

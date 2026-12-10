@@ -265,10 +265,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         ? buildCmdlineWindows(target.command, target.args)
         : buildCmdline(target.command, target.args),
       spawnSpec = buildSpawnArgs(cmdline);
-    const spawnEnv = resolveSpawnEnv(
-      resolved,
-      this.spawnOrigins.envFor(processId, origin),
-    );
+    const extras = this.spawnOrigins.extrasFor(processId, origin);
+    const spawnEnv = resolveSpawnEnv(resolved, extras);
     // Only services get a job: what an action or a pre-script launches
     // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
     const makeJob = kind === 'command' ? this.jobs.factory() : null;
@@ -286,6 +284,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       }) as ChildProcessWithoutNullStreams;
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
+      extras.release?.();
       this.setState(processId, { status: 'stopped', lastError: message });
       return { ok: false, error: message };
     } finally {
@@ -348,6 +347,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         child: null,
       });
     });
+    child.once('close', () => extras.release?.());
     child.on('exit', (code, signal) => {
       const state = this.states.get(processId);
       if (!state || state.child !== child) return;
