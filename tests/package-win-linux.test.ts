@@ -163,6 +163,7 @@ describe('scripts/package-win-linux.ts', () => {
         productName: 'DevBar',
         asar: true,
         asarUnpack: ['node_modules/node-pty/**'],
+        npmRebuild: false,
         publish: null,
         directories: { output: 'dist/electron-builder' },
         files: [

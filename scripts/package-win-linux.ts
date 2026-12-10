@@ -129,6 +129,11 @@ export function baseConfig(): BuildConfiguration {
     // node-pty loads its ConPTY helpers (conpty.dll, OpenConsole.exe) by
     // path, and a path inside the asar cannot be executed.
     asarUnpack: ['node_modules/node-pty/**'],
+    // Its native modules (koffi, node-pty) ship N-API prebuilds for every
+    // target, which Electron loads as they are. A rebuild would compile
+    // node-pty from source with node-gyp, which needs a toolchain and
+    // headers the release runners do not have.
+    npmRebuild: false,
     // No autoUpdater feed: DevBar does its own release checks + swaps.
     publish: null,
     directories: { output: 'dist/electron-builder' },
