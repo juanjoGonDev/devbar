@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { spawnChild, withoutJobControl } from '../src/process/spawn-child.js';
+import type { PtyModule } from '../src/process/pty-child.js';
+
+const posix = process.platform !== 'win32';
+
+describe('src/process/spawn-child.ts', () => {
+  it('turns job control off for shells that support it', () => {
+    expect(
+      withoutJobControl({ file: '/bin/bash', args: ['-ic', 'a | b'] }),
+    ).toEqual({ file: '/bin/bash', args: ['-ic', 'set +m; a | b'] });
+    expect(
+      withoutJobControl({ file: '/usr/bin/zsh', args: ['-ic', 'x'] }).args,
+    ).toEqual(['-ic', 'set +m; x']);
+    expect(
+      withoutJobControl({ file: '/usr/bin/fish', args: ['-ic', 'x'] }).args,
+    ).toEqual(['-ic', 'status job-control none; x']);
+  });
+
+  it('leaves unknown shells and empty argv untouched', () => {
+    const nu = { file: '/usr/bin/nu', args: ['-ic', 'x'] };
+    expect(withoutJobControl(nu)).toBe(nu);
+    const bare = { file: '/bin/bash', args: [] };
+    expect(withoutJobControl(bare)).toBe(bare);
+  });
+
+  it('hands the terminal the job-control prefix on POSIX', () => {
+    const calls: { file: string; args: string[] | string }[] = [];
+    const pty: PtyModule = {
+      spawn: (file, args) => {
+        calls.push({ file, args });
+        return {
+          pid: 1,
+          onData: () => ({ dispose: () => undefined }),
+          onExit: () => ({ dispose: () => undefined }),
+          write: () => undefined,
+          resize: () => undefined,
+          kill: () => undefined,
+        };
+      },
+    };
+    const spawned = spawnChild(
+      { file: '/bin/bash', args: ['-ic', 'echo hi'] },
+      {
+        cwd: process.cwd(),
+        env: {},
+        isService: true,
+        mode: 'pty',
+        pty: () => pty,
+      },
+    );
+    expect(spawned).toMatchObject({ mode: 'pty', fellBack: false });
+    expect(calls[0]?.args).toEqual(
+      posix ? ['-ic', 'set +m; echo hi'] : '-ic echo hi',
+    );
+  });
+
+  it('falls back to pipes when the terminal cannot start', async () => {
+    const pty: PtyModule = {
+      spawn: () => {
+        throw new Error('no pty');
+      },
+    };
+    const spawned = spawnChild(
+      { file: process.execPath, args: ['-e', ''] },
+      {
+        cwd: process.cwd(),
+        env: process.env,
+        isService: true,
+        mode: 'pty',
+        pty: () => pty,
+      },
+    );
+    expect(spawned).toMatchObject({ mode: 'pipe', fellBack: true });
+    await new Promise((resolve) => spawned.child.once('close', resolve));
+  });
+});
