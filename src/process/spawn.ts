@@ -253,6 +253,37 @@ export function markStop(
   if ((isWin || isPtyChild(child)) && child.pid) asked.add(child.pid);
 }
 
+const QUIET_SIGNALS: ReadonlySet<string> = new Set(['SIGINT', 'SIGHUP']);
+
+/**
+ * How a run's exit reads in its log and state. A stop DevBar asked for reads
+ * as stopped; a signal from elsewhere (Ctrl+C typed in its terminal) reads by
+ * name, and only a crash-like one counts as an error.
+ */
+export function exitReport(
+  child: object,
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  killed: boolean,
+): { line: string; level: 'error' | null; error: string | null } {
+  if (killed)
+    return { line: stopLabel(child, signal), level: null, error: null };
+  if (code === null && signal) {
+    const quiet = QUIET_SIGNALS.has(signal);
+    return {
+      line: `■ exited (${signal})`,
+      level: quiet ? null : 'error',
+      error: quiet ? null : `terminated by ${signal}`,
+    };
+  }
+  const failed = code !== 0;
+  return {
+    line: `■ exited with code ${String(code)}`,
+    level: failed ? 'error' : null,
+    error: failed ? `exited with code ${String(code)}` : null,
+  };
+}
+
 /** The services a forced `taskkill /F` was run on. */
 const taskkilled = new WeakSet<object>();
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { spawnChild, withoutJobControl } from '../src/process/spawn-child.js';
 import type { PtyModule } from '../src/process/pty-child.js';
+import { exitReport } from '../src/process/spawn.js';
 
 const posix = process.platform !== 'win32';
 
@@ -73,5 +74,27 @@ describe('src/process/spawn-child.ts', () => {
     );
     expect(spawned).toMatchObject({ mode: 'pipe', fellBack: true });
     await new Promise((resolve) => spawned.child.once('close', resolve));
+  });
+
+  it('reads Ctrl+C typed in the terminal as an exit, not as a failure', () => {
+    const child = {};
+    expect(exitReport(child, null, 'SIGINT', false)).toEqual({
+      line: '■ exited (SIGINT)',
+      level: null,
+      error: null,
+    });
+    expect(exitReport(child, null, 'SIGSEGV', false)).toEqual({
+      line: '■ exited (SIGSEGV)',
+      level: 'error',
+      error: 'terminated by SIGSEGV',
+    });
+    expect(exitReport(child, 2, null, false)).toMatchObject({
+      line: '■ exited with code 2',
+      level: 'error',
+    });
+    expect(exitReport(child, 0, null, false).error).toBeNull();
+    expect(exitReport(child, null, 'SIGTERM', true).line).toBe(
+      '■ stopped (SIGTERM)',
+    );
   });
 });

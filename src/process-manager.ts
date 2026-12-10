@@ -11,7 +11,7 @@ import {
   forceKillTrees,
   markStop,
   resolveSpawnEnv,
-  stopLabel,
+  exitReport,
 } from './process/spawn.js';
 import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
 import { ServiceJobs } from './process/service-jobs.js';
@@ -354,16 +354,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         signal === 'SIGTERM' ||
         signal === 'SIGKILL' ||
         (child.pid != null && this.killRequested.delete(child.pid));
-      // On Windows a stop ends it with no signal (the killRequested set is
-      // win-only): labelled by what ended it, never as "(null)".
-      this.pushLog(
-        processId,
-        killed
-          ? sysLine(stopLabel(child, signal))
-          : sysLine(`■ exited with code ${code}`, code !== 0 ? 'error' : null),
-      );
-      const lastError =
-        killed || code === 0 ? null : `exited with code ${code}`;
+      // A stop asked where no signal tells it (Windows, terminals) is in
+      // killRequested: labelled by what ended it, never as "(null)".
+      const report = exitReport(child, code, signal, killed);
+      this.pushLog(processId, sysLine(report.line, report.level));
+      const lastError = report.error;
       const ended = { lastError, lastFinishedAt: Date.now(), child: null };
       const end = (): void => {
         if (!this.owns(processId, child)) return;
