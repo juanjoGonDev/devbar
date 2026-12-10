@@ -82,6 +82,7 @@ async function selectMergedLog(groupId: string | null): Promise<void> {
     dropUnknownSources(); // held lines belong to the old scope
   }
   resetSilenceScope(); // a draft and its marks belong to the previous log
+  scopeHooks.shown();
   view.mergedIsAll = groupId === null;
   view.mergedGroupId = groupId;
   resetBuffer([]);
@@ -172,6 +173,7 @@ export async function selectLog(
   view.mergedGroupId = null;
   dropUnknownSources(); // held lines belong to the old scope
   resetSilenceScope(); // a draft and its marks belong to the previous log
+  scopeHooks.shown();
   view.mergedIsAll = false;
   for (const summary of Array.from(
     sideTreeEl.querySelectorAll<HTMLElement>('.side-group'),
