@@ -155,3 +155,13 @@ export const findHooks: FindHooks = {
 export function installFindHooks(next: FindHooks): void {
   Object.assign(findHooks, next);
 }
+
+export interface ScopeHooks {
+  shown(): void;
+}
+
+export const scopeHooks: ScopeHooks = { shown: () => undefined };
+
+export function installScopeHooks(next: ScopeHooks): void {
+  Object.assign(scopeHooks, next);
+}

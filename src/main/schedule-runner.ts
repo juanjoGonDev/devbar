@@ -1,3 +1,4 @@
+import { SCHEDULE_ORIGIN, type RunOrigin } from '../run-origin.js';
 import { isDue, isWorkflowScheduleDue } from '../scheduler.js';
 import { makeActionId, makeCommandId } from '../compound-id.js';
 import type {
@@ -43,7 +44,10 @@ interface ScheduleConfigStore {
 
 interface ScheduleProcessManager {
   getState: (id: string) => Pick<ProcessState, 'status'>;
-  start: (processId: string) => { ok: boolean; error?: string | undefined };
+  start: (
+    processId: string,
+    origin?: RunOrigin,
+  ) => { ok: boolean; error?: string | undefined };
   stop: (id: string) => Promise<{ ok: boolean; error?: string | undefined }>;
   /** Where a skipped run is noted, in the target's own log. */
   pushLog: (id: string, entry: LogEntry) => void;
@@ -55,7 +59,11 @@ const SKIPPED_STILL_RUNNING = 'Ejecución programada saltada: sigue en marcha';
 export interface ScheduleRunnerDeps {
   configStore: ScheduleConfigStore;
   processManager: ScheduleProcessManager;
-  confirmIfNeeded: (target: Command | Action, group: Group) => Promise<boolean>;
+  confirmIfNeeded: (
+    target: Command | Action,
+    group: Group,
+    origin: RunOrigin,
+  ) => Promise<boolean>;
   broadcast: () => void;
   /** Runs the workflows with the `schedule` trigger, while enabled. */
   workflowRunner?: {
@@ -191,7 +199,8 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
       for (const cmd of group.commands || []) {
         const pid = makeCommandId(group.id, cmd.id);
         const ran = await evaluateSchedule(pid, cmd.schedule, at, async () => {
-          if (!(await confirmIfNeeded(cmd, group))) return false;
+          if (!(await confirmIfNeeded(cmd, group, SCHEDULE_ORIGIN)))
+            return false;
           // Single-mode groups: stop other running commands first (radio).
           if (group.mode === 'single') {
             const others = (group.commands || [])
@@ -207,7 +216,7 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
           }
           try {
             // Refused (DevBar quitting, still stopping…): not started.
-            return processManager.start(pid).ok;
+            return processManager.start(pid, SCHEDULE_ORIGIN).ok;
           } catch (err) {
             console.error(`schedule start ${group.name}/${cmd.name}:`, err);
             return false;
@@ -218,9 +227,10 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
       for (const act of group.actions || []) {
         const pid = makeActionId(group.id, act.id);
         const ran = await evaluateSchedule(pid, act.schedule, at, async () => {
-          if (!(await confirmIfNeeded(act, group))) return false;
+          if (!(await confirmIfNeeded(act, group, SCHEDULE_ORIGIN)))
+            return false;
           try {
-            if (!processManager.start(pid).ok) return false;
+            if (!processManager.start(pid, SCHEDULE_ORIGIN).ok) return false;
             scheduledActionPids.add(pid); // notify on its action:done
             return true;
           } catch (err) {

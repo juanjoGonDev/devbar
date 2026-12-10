@@ -256,6 +256,29 @@ describe('src/process/spawn.ts — killGroup', () => {
       expect(kill).not.toHaveBeenCalled();
     });
 
+    it('stops a terminal still connecting, before Windows gives it a pid', async () => {
+      const killGroup = await killGroupFor('win32');
+      const { PtyChild, CTRL_C } = await import('../src/process/pty-child.js');
+      const { fakePtyModule } = await import('./helpers/fake-pty.js');
+      const pty = fakePtyModule().spawn('cmd.exe', '', {
+        name: 'xterm-256color',
+        cols: 80,
+        rows: 24,
+        cwd: 'C:\\',
+        env: {},
+      }) as unknown as { pid: number; written: string[]; killed: unknown[] };
+      pty.pid = 0;
+      const child = new PtyChild(pty as never, true);
+      const sent: boolean[] = [];
+      const asTyped = child as unknown as ChildProcessWithoutNullStreams;
+      expect(killGroup(asTyped, 'SIGTERM', (s) => sent.push(s))).toBeNull();
+      expect(pty.written).toEqual([CTRL_C]);
+      expect(sent).toEqual([true]);
+      expect(killGroup(asTyped, 'SIGKILL')).toBeNull();
+      expect(pty.killed).toEqual([undefined]);
+      expect(mocks.execFileCalls).toEqual([]);
+    });
+
     it('sends Ctrl+C without racing it with a process-tree termination', async () => {
       sharedConsole(false);
       const killGroup = await killGroupFor('win32');

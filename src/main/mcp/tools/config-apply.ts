@@ -46,6 +46,7 @@ export async function applyChange(
     subtitle: request.subtitle,
     risk: request.change.risk,
     diff: request.change.diff,
+    groupId: 'groupId' in request.slice ? request.slice.groupId : null,
     reason: request.reason,
   });
   const undoToken = ctx.changes.backup(request.slice);

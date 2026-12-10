@@ -143,6 +143,7 @@ export function ipcGlobalSettingsPatch(
     'showHiddenGroupsFold',
     'showHiddenWorkflowsFold',
     'autoUpdate',
+    'interactiveTerminal',
   ] as const) {
     if (raw[field] !== undefined) {
       if (typeof raw[field] !== 'boolean')

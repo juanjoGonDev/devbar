@@ -27,6 +27,7 @@ import './logs/row-actions.js';
 import './logs/footer.js';
 import './logs/menu.js';
 import './logs/find-toggle.js';
+import { terminalView } from './logs/terminal.js';
 import { invalidateActivity } from './logs/activity.js';
 import { DEFAULT_MAX_LOG_LINES } from '../src/domain-types.js';
 
@@ -63,6 +64,8 @@ installNav({ openScope, jumpToLine });
       logsParams.filter || undefined,
       logsParams.level ?? undefined,
     );
+    if (logsParams.terminal && logsParams.processId)
+      terminalView.prefer(logsParams.processId);
   }
 })();
 
@@ -84,7 +87,13 @@ window.api.onLogsSelect((payload) => {
     filterBy(payload.filter);
     return;
   }
-  void selectLog(pid, payload.filter, payload.level ?? undefined);
+  if (payload.terminal && pid === view.processId) {
+    terminalView.prefer(pid);
+    return;
+  }
+  void selectLog(pid, payload.filter, payload.level ?? undefined).then(() => {
+    if (payload.terminal) terminalView.prefer(pid);
+  });
 });
 
 window.api.onLog((payload) => {
@@ -113,7 +122,7 @@ window.api.onUpdate((states) => {
   if (refreshTimer) return;
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    void refreshSidebar();
+    void refreshSidebar().then(() => terminalView.sync());
   }, 250);
 });
 

@@ -8,6 +8,7 @@ import {
   postponeAt,
   type PostponeChoice,
 } from './postpone-choices.js';
+import type { PrescriptConfirmContext } from '../src/ipc-contract.js';
 initTheme();
 const token = new URLSearchParams(window.location.search).get('token');
 let countdownInterval: ReturnType<typeof setInterval> | null = null;
@@ -21,6 +22,10 @@ let keyboardConfirms = false;
 let asked = false;
 /** An update install: its answer carries «Volver a iniciar…». */
 let installsUpdate = false;
+let promptKind: 'confirm' | 'choice' | 'text' = 'confirm';
+let choiceValue: string | null = null;
+let countdownButton: HTMLButtonElement | null = null;
+let countdownBase = '';
 function decide(decision: 'confirm' | 'cancel'): void;
 function decide(decision: 'later', at: number): void;
 function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
@@ -41,7 +46,137 @@ function decide(decision: 'confirm' | 'cancel' | 'later', at?: number): void {
       });
   else if (decision === 'confirm' && installsUpdate)
     void window.api.resolvePrescriptConfirm(token, decision, { resume });
-  else void window.api.resolvePrescriptConfirm(token, decision);
+  else if (decision === 'confirm' && promptKind !== 'confirm') {
+    const value = promptValue();
+    if (value === null) {
+      decided = false;
+      return;
+    }
+    void window.api.resolvePrescriptConfirm(token, decision, { value });
+  } else void window.api.resolvePrescriptConfirm(token, decision);
+}
+
+function promptValue(): string | null {
+  if (promptKind === 'text') return byId('pc-text', HTMLInputElement).value;
+  return choiceValue;
+}
+
+function paintAsker(context: PrescriptConfirmContext): void {
+  const asker = byId('pc-asker', HTMLElement);
+  asker.replaceChildren();
+  const who = context.requestedBy;
+  asker.hidden = !who;
+  if (!who) return;
+  asker.append(`Pregunta: ${who.label}`);
+  if (who.detail) asker.append(` · ${who.detail}`);
+  if (!who.verified) {
+    const flag = document.createElement('span');
+    flag.className = 'pc-unverified';
+    flag.textContent = ' · no verificado';
+    asker.append(flag);
+  }
+}
+
+function paintEscalation(context: PrescriptConfirmContext): void {
+  const note = byId('pc-escalation', HTMLElement);
+  const escalation = context.escalation;
+  note.hidden = !escalation;
+  note.textContent = escalation
+    ? `${escalation.by} te lo deja a ti: ${escalation.note}`
+    : '';
+}
+
+function pickChoice(value: string): void {
+  choiceValue = value;
+  for (const button of document.querySelectorAll<HTMLButtonElement>(
+    '#pc-options .pc-choice',
+  )) {
+    const on = button.dataset.value === value;
+    button.classList.toggle('is-on', on);
+    button.setAttribute('aria-checked', on ? 'true' : 'false');
+    button.tabIndex = on ? 0 : -1;
+  }
+}
+
+function paintPrompt(context: PrescriptConfirmContext): void {
+  promptKind = context.kind ?? 'confirm';
+  const message = byId('pc-message', HTMLElement);
+  message.textContent = context.message ?? '';
+  message.hidden = !context.message;
+  const options = byId('pc-options', HTMLElement);
+  options.replaceChildren();
+  options.hidden = promptKind !== 'choice';
+  if (promptKind === 'choice') {
+    const values = context.options ?? [];
+    for (const [index, value] of values.entries()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pc-choice';
+      button.setAttribute('role', 'radio');
+      button.dataset.value = value;
+      button.textContent = value;
+      button.addEventListener('click', () => pickChoice(value));
+      button.addEventListener('keydown', (event) => {
+        const step = ARROW_STEP[event.key];
+        if (step === undefined) return;
+        event.preventDefault();
+        const next = values[(index + step + values.length) % values.length];
+        if (next === undefined) return;
+        pickChoice(next);
+        options
+          .querySelector<HTMLButtonElement>(
+            `[data-value="${CSS.escape(next)}"]`,
+          )
+          ?.focus();
+      });
+      options.append(button);
+    }
+    const initial = context.defaultValue ?? values[0];
+    if (initial !== undefined) pickChoice(initial);
+  }
+  const text = byId('pc-text', HTMLInputElement);
+  text.hidden = promptKind !== 'text';
+  text.type = context.secret ? 'password' : 'text';
+  text.autocomplete = 'off';
+  if (promptKind === 'text') {
+    text.value = context.defaultValue ?? '';
+    text.placeholder = context.placeholder ?? '';
+    text.focus();
+  }
+}
+
+function startCountdown(context: PrescriptConfirmContext): void {
+  if (countdownInterval) clearInterval(countdownInterval);
+  countdownInterval = null;
+  if (countdownButton) countdownButton.textContent = countdownBase;
+  countdownButton = null;
+  if (context.secs == null) return;
+  const button = byId(
+    context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',
+    HTMLButtonElement,
+  );
+  const usesDefault =
+    context.onTimeout === 'confirm' &&
+    (context.kind ?? 'confirm') !== 'confirm' &&
+    context.defaultValue !== undefined;
+  const base = usesDefault
+    ? `Usar valor por defecto: ${context.defaultValue ?? ''}`
+    : button.textContent.trim();
+  countdownButton = button;
+  countdownBase = button.textContent.trim();
+  let left = context.secs;
+  const paint = (): void => {
+    button.textContent = left > 0 ? `${base} (${left}s)` : base;
+  };
+  paint();
+  countdownInterval = setInterval(() => {
+    left -= 1;
+    if (left <= 0 && countdownInterval) {
+      clearInterval(countdownInterval);
+      countdownInterval = null;
+    }
+    paint();
+  }, 1000);
 }
 
 const plural = (n: number, one: string, many: string): string =>
@@ -116,26 +251,15 @@ async function init(): Promise<void> {
     ? resumeHint(context.resumeCounts, context.resumeNames)
     : '';
   hint.title = hint.textContent; // clamped to one line: the whole text here
-  if (context.secs != null) {
-    const button = byId(
-      context.onTimeout === 'confirm' ? 'pc-btn-confirm' : 'pc-btn-cancel',
-      HTMLButtonElement,
-    );
-    const base = button.textContent.trim();
-    let left = context.secs;
-    const paint = (): void => {
-      button.textContent = left > 0 ? `${base} (${left}s)` : base;
-    };
-    paint();
-    countdownInterval = setInterval(() => {
-      left -= 1;
-      if (left <= 0 && countdownInterval) {
-        clearInterval(countdownInterval);
-        countdownInterval = null;
-      }
-      paint();
-    }, 1000);
-  }
+  paintAsker(context);
+  paintEscalation(context);
+  paintPrompt(context);
+  startCountdown(context);
+  window.api.onPrescriptConfirmContext((next) => {
+    if (decided) return;
+    paintEscalation(next);
+    startCountdown(next);
+  });
 }
 byId('pc-btn-confirm', HTMLButtonElement).addEventListener('click', (event) => {
   // Enter or Space on the focused button clicks it with no pointer behind it

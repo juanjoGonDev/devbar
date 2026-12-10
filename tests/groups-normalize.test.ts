@@ -660,3 +660,16 @@ describe('iconColor', () => {
     expect(normalizeAction({ iconColor: '#12' }).iconColor).toBeNull();
   });
 });
+
+describe('normalize — terminal choice', () => {
+  it('keeps pty or pipe and drops anything else, so absent follows the setting', () => {
+    expect(normalizeCommand({ terminal: 'pipe' }).terminal).toBe('pipe');
+    expect(normalizeAction({ terminal: 'pty' }).terminal).toBe('pty');
+    expect(normalizePreScript({ terminal: 'pipe' }).terminal).toBe('pipe');
+    expect(normalizeCommand({ terminal: 'default' })).not.toHaveProperty(
+      'terminal',
+    );
+    expect(normalizeAction({ terminal: 42 })).not.toHaveProperty('terminal');
+    expect(normalizePreScript({})).not.toHaveProperty('terminal');
+  });
+});

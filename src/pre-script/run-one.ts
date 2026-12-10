@@ -16,6 +16,7 @@ import type {
 } from '../domain-types.js';
 import { makePreScriptId } from '../compound-id.js';
 import { formatUptime } from '../format-uptime.js';
+import type { RunOrigin } from '../run-origin.js';
 import { safeRegex, stripAnsi } from '../process/log-filters.js';
 
 export interface ConfigStoreLike {
@@ -52,7 +53,10 @@ export interface PreScriptProcessManager {
       target: Action | PreScript;
     }) => void,
   ): unknown;
-  start(processId: string): { ok: boolean; error?: string | undefined };
+  start(
+    processId: string,
+    origin?: RunOrigin,
+  ): { ok: boolean; error?: string | undefined };
   stop(processId: string): Promise<{ ok: boolean; error?: string | undefined }>;
   /** Tells a script already running — e.g. for another workflow — apart. */
   getState?(processId: string): { status: string };
@@ -73,6 +77,7 @@ export interface RunHandle {
   totalScripts: number;
   status: RunnerStatus;
   _timedOutScripts: Set<string>;
+  origin: RunOrigin;
 }
 
 export interface OneResult {
@@ -111,6 +116,7 @@ export interface RunOneDeps {
         script: PreScript,
         group: Group | null,
         groupId: string,
+        origin: RunOrigin,
       ) => Promise<boolean>)
     | undefined;
   /** Checked right before spawning: the run or the block gave up meanwhile. */
@@ -180,7 +186,7 @@ export async function runOne(
   }
   if (script.confirm) {
     const confirmed = deps.confirmScript
-      ? await deps.confirmScript(script, group, ref.groupId)
+      ? await deps.confirmScript(script, group, ref.groupId, handle.origin)
       : false;
     if (!confirmed)
       return refuse('Cancelado por el usuario', null, {
@@ -262,7 +268,7 @@ export async function runOne(
       }, script.timeoutMs);
     }
     deps.onStarted?.();
-    const result = processManager.start(pid);
+    const result = processManager.start(pid, handle.origin);
     // start() empties the script's buffer only once it spawned. One that
     // failed returned before that, and the previous run's lines would read as
     // this run's above its error. ("Already running" is ok: its live log stays.)

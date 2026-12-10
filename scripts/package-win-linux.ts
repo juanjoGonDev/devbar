@@ -126,6 +126,14 @@ export function baseConfig(): BuildConfiguration {
     appId: 'io.github.juanjogondev.devbar',
     productName: 'DevBar',
     asar: true,
+    // node-pty loads its addons by path and, on Windows, starts a worker and
+    // a helper script by path too: none of them can run from inside the asar.
+    asarUnpack: ['node_modules/node-pty/**'],
+    // Its native modules (koffi, node-pty) ship N-API prebuilds for every
+    // target, which Electron loads as they are. A rebuild would compile
+    // node-pty from source with node-gyp, which needs a toolchain and
+    // headers the release runners do not have.
+    npmRebuild: false,
     // No autoUpdater feed: DevBar does its own release checks + swaps.
     publish: null,
     directories: { output: 'dist/electron-builder' },

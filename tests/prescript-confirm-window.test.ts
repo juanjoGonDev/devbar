@@ -94,6 +94,27 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(byId('pc-btn-cancel').textContent).toBe('Ahora no');
     });
 
+    it('hides what is typed when it asks for a secret', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ kind: 'text', message: 'Password:', secret: true }),
+      );
+      const field = byId('pc-text') as HTMLInputElement;
+      expect(field.hidden).toBe(false);
+      expect(field.type).toBe('password');
+      expect(field.autocomplete).toBe('off');
+    });
+
+    it('shows plain text for an ordinary question', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ kind: 'text', message: 'Name?' }),
+      );
+      expect((byId('pc-text') as HTMLInputElement).type).toBe('text');
+    });
+
     it('names the script and shows the command it would run', async () => {
       const gate = await openGate('?token=t1');
       expect(gate.argsFor('getPrescriptConfirmContext')).toEqual([['t1']]);

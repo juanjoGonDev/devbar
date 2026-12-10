@@ -19,6 +19,7 @@ import type { WorkflowsApi } from './ipc-contract/workflows-api.js';
 import type { McpApi } from './ipc-contract/mcp-api.js';
 import type { ReportsApi } from './ipc-contract/reports-api.js';
 import type { LogListGroup } from './ipc-contract/logs-list.js';
+import type { TerminalApi } from './ipc-contract/terminal-api.js';
 
 export type { UpdatePhase } from './update-phase-types.js';
 export type { UpdateStatus } from './ipc-contract/updates-api.js';
@@ -150,6 +151,21 @@ export interface PrescriptConfirmContext {
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;
+  opensInactive?: boolean;
+  kind?: PromptKind;
+  message?: string;
+  options?: string[];
+  defaultValue?: string;
+  placeholder?: string;
+  secret?: boolean;
+  requestedBy?: PromptRequester;
+  escalation?: { by: string; note: string };
+}
+export type PromptKind = 'confirm' | 'choice' | 'text';
+export interface PromptRequester {
+  label: string;
+  verified: boolean;
+  detail?: string;
 }
 interface ChangelogPayload {
   releases: ReleaseSummary[];
@@ -258,7 +274,8 @@ export interface DevBarApi
     RemoteApi,
     WorkflowsApi,
     McpApi,
-    ReportsApi {
+    ReportsApi,
+    TerminalApi {
   listGroups(): Promise<Group[]>;
   getGroupStates(): Promise<GroupState[]>;
   saveGroup(
@@ -384,8 +401,11 @@ export interface DevBarApi
     decision: 'confirm' | 'cancel' | 'later',
     /** `at` with `later` (when to install, epoch ms); `resume` with an
      *  update install (bring back what runs). */
-    extras?: { at?: number; resume?: boolean },
+    extras?: { at?: number; resume?: boolean; value?: string },
   ): Promise<SimpleResult>;
+  onPrescriptConfirmContext(
+    callback: (context: PrescriptConfirmContext) => void,
+  ): () => void;
   quit(): Promise<SimpleResult>;
   /**
    * The OS this instance is running on (Node's `process.platform`:
@@ -396,6 +416,8 @@ export interface DevBarApi
   /** The CPU architecture (Node's `process.arch`: 'arm64' | 'x64' | …). Static
    *  value, shown next to the platform in «Acerca de». */
   arch: string;
+  /** The OS version (`process.getSystemVersion()`), e.g. «10.0.22631». */
+  systemVersion: string;
   /**
    * Whether this build shipped the dev simulation panel — true for any dev run
    * and for a `DEVBAR_DEV_PANEL=1` package, false for a normal build. Gates
@@ -439,6 +461,7 @@ export interface DevBarApi
       scope?: 'all' | 'group';
       groupId?: string | null;
       level?: SilenceLevel | null;
+      terminal?: boolean;
     }) => void,
   ): () => void;
   onBranchesChanged(

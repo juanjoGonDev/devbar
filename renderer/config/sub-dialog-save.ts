@@ -9,6 +9,7 @@ import type {
   EnvEntry,
   PreScript,
   Schedule,
+  TerminalChoice,
 } from '../../src/domain-types.js';
 
 /** The item the side sheet edits, and which kind it is. */
@@ -37,7 +38,11 @@ export interface SubFormData {
   schedule: Schedule;
   /** Commands only: what «abrir» opens. */
   link: CommandLink;
+  terminal: TerminalChoice | null;
 }
+
+const terminalOf = (data: SubFormData) =>
+  data.terminal ? { terminal: data.terminal } : {};
 
 /**
  * Writes what the sheet holds through the IPC call of its kind. Returns the
@@ -61,6 +66,7 @@ export async function persistItem(
       confirm: data.confirm,
       confirmSecs: data.confirmSecs,
       confirmOnTimeout: data.confirmOnTimeout,
+      ...terminalOf(data),
     });
   }
   if (kind === 'command') {
@@ -91,6 +97,7 @@ export async function persistItem(
           ? item.silencedPatterns
           : { warn: [], error: [] },
       link: data.link,
+      ...terminalOf(data),
     });
     return null;
   }
@@ -107,6 +114,7 @@ export async function persistItem(
     confirm: data.confirm,
     confirmSecs: data.confirmSecs,
     confirmOnTimeout: data.confirmOnTimeout,
+    ...terminalOf(data),
   });
   return null;
 }

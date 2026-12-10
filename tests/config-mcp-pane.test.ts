@@ -27,6 +27,9 @@ const ACTIVE = {
     enabled: true,
     transport: 'stdio' as const,
     auditRetentionDays: 30,
+    escalationMinSeconds: 60,
+    autonomyMaxHours: 0,
+    askDefaultTimeoutSecs: 60,
   },
 };
 

@@ -12,11 +12,14 @@ import {
   type ChildProcessWithoutNullStreams,
 } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
+import path from 'node:path';
 import { isWin, userShell } from '../platform.js';
 import { enhancedEnv, windowsTool } from '../path-helper.js';
 import { materializeEnv } from '../groups-model.js';
 import { holdProcess } from './windows-job.js';
 import type { ResolvedTarget } from './state.js';
+import type { SpawnExtras } from './spawn-origins.js';
+import { isPtyChild } from './pty-child.js';
 
 /**
  * The interpreter that runs a user command, per platform.
@@ -146,7 +149,23 @@ export function serviceStdioOptions(isService: boolean): {
  * A command always inherits its group's env; an action or pre-script only
  * does so when it opted in.
  */
-export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
+export function prependPath(
+  env: NodeJS.ProcessEnv,
+  dir: string,
+  delimiter: string,
+): NodeJS.ProcessEnv {
+  const key = Object.keys(env).find((name) => name.toUpperCase() === 'PATH');
+  const current = key ? env[key] : undefined;
+  return {
+    ...env,
+    [key ?? 'PATH']: current ? `${dir}${delimiter}${current}` : dir,
+  };
+}
+
+export function resolveSpawnEnv(
+  resolved: ResolvedTarget,
+  extras: SpawnExtras = { env: {} },
+): NodeJS.ProcessEnv {
   let env: NodeJS.ProcessEnv;
   if (resolved.kind === 'command')
     env = enhancedEnv({
@@ -160,7 +179,10 @@ export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
     env = enhancedEnv({ ...groupEnv, ...materializeEnv(resolved.target.env) });
   }
   delete env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
-  return env;
+  const merged = { ...env, ...extras.env };
+  return extras.pathDir
+    ? prependPath(merged, extras.pathDir, path.delimiter)
+    : merged;
 }
 
 /**
@@ -180,6 +202,13 @@ export function killGroup(
   /** The graceful stop reached the service (true), or could not (false). */
   onSent: (sent: boolean) => void = () => undefined,
 ): Error | null {
+  if (isWin && isPtyChild(child) && signal !== 'SIGKILL') {
+    child.interrupt();
+    onSent(true);
+    return null;
+  }
+  if (isWin && isPtyChild(child) && !child.pid)
+    return child.kill() ? null : new Error('the terminal could not be ended');
   if (!child?.pid) return null;
   if (isWin) {
     if (signal === 'SIGKILL') {
@@ -208,6 +237,60 @@ export function killGroup(
       return error instanceof Error ? error : new Error(String(error));
     }
   }
+}
+
+/**
+ * Remembers that DevBar asked `child` to stop where its exit cannot say so:
+ * on Windows, and in a terminal, whose shell reports an exit code instead of
+ * the signal.
+ */
+export function markStop(
+  asked: Set<number>,
+  child: object & { pid?: number | undefined },
+): void {
+  if (isPtyChild(child) && !child.pid)
+    return child.whenPid((pid) => asked.add(pid));
+  if ((isWin || isPtyChild(child)) && child.pid) asked.add(child.pid);
+}
+
+const QUIET_SIGNALS: ReadonlySet<string> = new Set(['SIGINT', 'SIGHUP']);
+
+export function afterOutput(
+  child: object,
+  stdout: NodeJS.ReadableStream & { readableEnded?: boolean },
+  run: () => void,
+): void {
+  if (!isPtyChild(child) || stdout.readableEnded) return run();
+  stdout.once('end', run);
+}
+
+/**
+ * How a run's exit reads in its log and state. A stop DevBar asked for reads
+ * as stopped; a signal from elsewhere (Ctrl+C typed in its terminal) reads by
+ * name, and only a crash-like one counts as an error.
+ */
+export function exitReport(
+  child: object,
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  killed: boolean,
+): { line: string; level: 'error' | null; error: string | null } {
+  if (killed)
+    return { line: stopLabel(child, signal), level: null, error: null };
+  if (code === null && signal) {
+    const quiet = QUIET_SIGNALS.has(signal);
+    return {
+      line: `■ exited (${signal})`,
+      level: quiet ? null : 'error',
+      error: quiet ? null : `terminated by ${signal}`,
+    };
+  }
+  const failed = code !== 0;
+  return {
+    line: `■ exited with code ${String(code)}`,
+    level: failed ? 'error' : null,
+    error: failed ? `exited with code ${String(code)}` : null,
+  };
 }
 
 /** The services a forced `taskkill /F` was run on. */
@@ -270,7 +353,10 @@ export function forceKillTrees(
 ): void {
   const deadline = now() + budgetMs;
   for (const child of children) {
-    if (!child.pid) continue;
+    if (!child.pid) {
+      if (isPtyChild(child)) child.kill('SIGKILL');
+      continue;
+    }
     const left = deadline - now();
     if (!isWin || left <= 0) {
       killGroup(child, 'SIGKILL');

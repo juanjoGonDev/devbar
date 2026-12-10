@@ -93,7 +93,7 @@ function spawnEnvFor(group: Group, processId: string): NodeJS.ProcessEnv {
   const pm = new ProcessManager({
     getGroup: (id: string) => (id === 'g1' ? group : null),
     listGroups: () => [group],
-    getGlobalSettings: () => ({}) as GlobalSettings,
+    getGlobalSettings: () => ({ interactiveTerminal: false }) as GlobalSettings,
   });
   const result = pm.start(processId);
   expect(result.ok).toBe(true);

@@ -92,6 +92,10 @@ function haystack(entry: McpAuditEntry): string {
       entry.summary,
       entry.clientName,
       auditResultLabel(entry),
+      entry.answeredBy === 'auto' || entry.answeredBy === 'client'
+        ? 'auto'
+        : '',
+      entry.reason ?? '',
     ]
       .join('\n')
       .toLowerCase();

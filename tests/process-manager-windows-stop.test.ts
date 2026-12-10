@@ -95,7 +95,8 @@ describe('src/process-manager.ts — a Windows stop', () => {
     const pm = new ProcessManager({
       getGroup: () => GROUP,
       listGroups: () => [GROUP],
-      getGlobalSettings: () => ({}) as GlobalSettings,
+      getGlobalSettings: () =>
+        ({ interactiveTerminal: false }) as GlobalSettings,
     });
     const id = makeCommandId('g1', 'c1');
     pm.start(id);
@@ -112,7 +113,8 @@ describe('src/process-manager.ts — a Windows stop', () => {
     const pm = new ProcessManager({
       getGroup: () => GROUP,
       listGroups: () => [GROUP],
-      getGlobalSettings: () => ({}) as GlobalSettings,
+      getGlobalSettings: () =>
+        ({ interactiveTerminal: false }) as GlobalSettings,
     });
     const id = makeCommandId('g1', 'c1');
     pm.start(id);
@@ -128,7 +130,8 @@ describe('src/process-manager.ts — a Windows stop', () => {
     const pm = new ProcessManager({
       getGroup: () => GROUP,
       listGroups: () => [GROUP],
-      getGlobalSettings: () => ({}) as GlobalSettings,
+      getGlobalSettings: () =>
+        ({ interactiveTerminal: false }) as GlobalSettings,
     });
     const id = makeCommandId('g1', 'c1');
     pm.start(id);
@@ -149,7 +152,8 @@ describe('src/process-manager.ts — a Windows stop', () => {
       return new ProcessManager({
         getGroup: () => GROUP,
         listGroups: () => [GROUP],
-        getGlobalSettings: () => ({}) as GlobalSettings,
+        getGlobalSettings: () =>
+          ({ interactiveTerminal: false }) as GlobalSettings,
       });
     }
 

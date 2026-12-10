@@ -23,17 +23,43 @@ export function mcpClient(
     createdAt: new Date(2026, 10, 3, 9, 0).getTime(),
     lastUsedAt: null,
     callsToday: 0,
-    scopes: { read: true, control: true, workflows: true, config: false },
+    scopes: {
+      read: true,
+      control: true,
+      workflows: true,
+      config: false,
+      ask: true,
+    },
     confirm: { control: 'never', workflows: 'first', config: 'always' },
     groups: 'all',
     redactSecrets: true,
+    autonomy: {
+      enabled: false,
+      duration: '2h',
+      since: null,
+      until: null,
+      groups: 'all',
+      operations: [
+        'mcp_confirm',
+        'element_confirm',
+        'prescript_confirm',
+        'process_ask',
+      ],
+    },
     ...extra,
   };
 }
 
 export function mcpState(extra: Partial<McpState> = {}): McpState {
   return {
-    settings: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
+    settings: {
+      enabled: false,
+      transport: 'stdio',
+      auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
+    },
     clients: [],
     connectCommand: {
       claudeCode: 'claude mcp add devbar -- devbar mcp',

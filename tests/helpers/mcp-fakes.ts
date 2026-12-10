@@ -1,3 +1,8 @@
+import {
+  createConfirmQueue,
+  type ConfirmQueue,
+} from '../../src/main/confirm-queue.js';
+import type { McpSettings } from '../../src/domain-types.js';
 /**
  * Fakes shared by the MCP server tests: an in-memory app runtime over plain
  * groups (no process manager, no Electron), the client store / audit log /
@@ -204,6 +209,8 @@ export interface McpHarness {
   audit: ReturnType<typeof createAuditLog>;
   desk: ReturnType<typeof createConfirmDesk>;
   requests: McpConfirmRequest[];
+  prompts: ConfirmQueue;
+  settings: McpSettings;
   timers: { fn: () => void; ms: number }[];
   firstApprovals: Set<string>;
   port: FakeConfigPort;
@@ -219,6 +226,15 @@ export interface McpHarness {
   approve(scopes?: Partial<McpScopes>): void;
   close(): Promise<void>;
 }
+
+export const DEFAULT_MCP_SETTINGS: McpSettings = {
+  enabled: true,
+  transport: 'stdio',
+  auditRetentionDays: 30,
+  escalationMinSeconds: 60,
+  autonomyMaxHours: 0,
+  askDefaultTimeoutSecs: 60,
+};
 
 export async function mcpHarness(
   tools: readonly ToolDef[],
@@ -265,6 +281,20 @@ export async function mcpHarness(
     closed: () => undefined,
   });
   const firstApprovals = new Set<string>();
+  const windows: string[] = [];
+  const prompts = createConfirmQueue({
+    openWindow: (token) => {
+      windows.push(token);
+      return { isDestroyed: () => false, close: () => undefined };
+    },
+    logo: () => '',
+    newToken: () => `tok${++ids}`,
+    newPromptId: () => `prompt${++ids}`,
+    setTimer: setTimer as never,
+    clearTimer: clearTimer,
+    now: () => now,
+  });
+  const settings = { ...DEFAULT_MCP_SETTINGS };
   const port = fakeConfigPort(runtime);
   const changes = createConfigChanges(port);
   const temporaryFile = { content: null as string | null };
@@ -297,6 +327,8 @@ export async function mcpHarness(
     tools,
     version: '0.12.0',
     firstApprovals,
+    prompts,
+    settings: () => settings,
     now: () => now,
     sleep: (ms) => {
       now += ms;
@@ -317,6 +349,8 @@ export async function mcpHarness(
     audit,
     desk,
     requests,
+    prompts,
+    settings,
     timers,
     firstApprovals,
     port,

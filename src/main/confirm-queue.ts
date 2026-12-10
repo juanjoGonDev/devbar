@@ -1,28 +1,45 @@
 import crypto from 'node:crypto';
-import type { Action, Command, Group, PreScript } from '../domain-types.js';
 import type { PrescriptConfirmContext } from '../ipc-contract.js';
-import type { RemoteConfirmView } from '../ipc-contract/remote-wire.js';
 import type { ConfirmDecision } from './ipc-validators.js';
-import type { RunningSet } from '../session-resume.js';
+import type { RunOrigin } from '../run-origin.js';
+import {
+  acceptsValue,
+  askContext,
+  CANCEL,
+  requester,
+  secsUntil,
+  timeoutAnswer,
+  USER,
+  withBy,
+  type ConfirmAnswer,
+  type PendingPrompt,
+  type PromptMeta,
+  type PromptSource,
+} from './prompt-model.js';
+import { createTicketBook, type Ticket } from './prompt-tickets.js';
+import type {
+  AnswerExtras,
+  ConfirmableScript,
+  ConfirmOrigin,
+  ConfirmQueue,
+  ConfirmQueueDeps,
+  ConfirmWindowLike,
+  YieldingOrigin,
+} from './confirm-queue-types.js';
 
-/**
- * The modal's answer. «Posponer…» carries the time chosen there (epoch ms);
- * both ways of installing carry «Volver a iniciar lo que esté en marcha».
- */
-export type ConfirmAnswer =
-  /** `yielded`: never the user's answer — the prompt stepped aside for
-   *  another one (it may come back). */
-  | { decision: 'cancel'; yielded?: true }
-  | { decision: 'confirm'; resume: boolean }
-  | { decision: 'later'; at: number; resume: boolean };
+export type {
+  ConfirmQueue,
+  ConfirmQueueDeps,
+  ConfirmWindowLike,
+} from './confirm-queue-types.js';
 
-/** What an answer may carry besides its decision. */
-interface AnswerExtras {
-  at?: number;
-  resume?: boolean;
-}
+export type { AskInput, ConfirmAnswer } from './prompt-model.js';
 
-const CANCEL: ConfirmAnswer = { decision: 'cancel' };
+const ASKED_SOURCES: ReadonlySet<PromptSource> = new Set([
+  'process_ask',
+  'terminal_prompt',
+  'mcp_ask',
+]);
 const YIELDED: ConfirmAnswer = { decision: 'cancel', yielded: true };
 
 /**
@@ -33,27 +50,6 @@ const YIELDED: ConfirmAnswer = { decision: 'cancel', yielded: true };
  * a cancel races a queued job.
  */
 
-/** The minimum a confirm modal window has to offer. */
-export interface ConfirmWindowLike {
-  isDestroyed: () => boolean;
-  close: () => void;
-}
-
-/**
- * `pipeline` = the global pre-script pipeline, cancellable in bulk via
- * `cancelConfirm`. `interactive` = a manual/scheduled command or action
- * confirmation (`confirmIfNeeded`). Both origins share the SAME serial modal
- * queue (ADR-2) and the SAME pending map — origin only decides which entries
- * `cancelConfirm` may resolve, and which queued jobs the generation counter
- * may pre-empt. `update` = restarting to install a downloaded update: never
- * cancelled by a pipeline cancel, and kept off a phone (which installs
- * through its own button). `preview` = the dev panel's look at that modal.
- * Prompts that wait with no countdown step aside, unanswered, for the ones
- * that matter more: a preview for anything, an install for any script.
- */
-type ConfirmOrigin = 'pipeline' | 'interactive' | 'update' | 'preview';
-type YieldingOrigin = 'update' | 'preview';
-
 const isYielding = (origin: ConfirmOrigin): origin is YieldingOrigin =>
   origin === 'update' || origin === 'preview';
 
@@ -61,12 +57,6 @@ const yieldsTo = (lower: YieldingOrigin, origin: ConfirmOrigin): boolean =>
   lower === 'preview'
     ? origin !== 'preview'
     : origin === 'pipeline' || origin === 'interactive';
-
-/** The fields a confirmable target contributes to the modal. */
-type ConfirmableScript = Pick<
-  PreScript,
-  'name' | 'command' | 'args' | 'confirmSecs' | 'confirmOnTimeout'
->;
 
 interface PendingConfirm {
   resolve: (answer: ConfirmAnswer) => void;
@@ -77,72 +67,7 @@ interface PendingConfirm {
   origin: ConfirmOrigin;
   /** When main answers by itself (epoch ms), or null when it never does. */
   deadline: number | null;
-}
-
-export interface ConfirmQueueDeps {
-  /** Opens the modal for `token`; called AFTER the entry is registered so the
-   *  renderer's `getContext` round-trip can already find it. */
-  openWindow: (token: string) => ConfirmWindowLike;
-  /** Data-URL logo for the modal; '' degrades gracefully (hides the <img>). */
-  logo: () => string;
-  newToken?: () => string;
-  setTimer?: (fn: () => void, ms: number) => NodeJS.Timeout;
-  clearTimer?: (timer: NodeJS.Timeout) => void;
-  now?: () => number;
-  /** What runs now: the install modal says how much comes back. */
-  running?: () => RunningSet;
-}
-
-export interface ConfirmQueue {
-  /** Opens at once, bypassing the queue: for this module's own tests only.
-   *  Every real caller goes through a queued entrypoint. */
-  showConfirmModal: (
-    script: ConfirmableScript,
-    origin: ConfirmOrigin,
-    groupName: string | null,
-  ) => Promise<boolean>;
-  confirmScript: (
-    script: ConfirmableScript,
-    group: Group | null,
-  ) => Promise<boolean>;
-  confirmIfNeeded: (
-    target: Command | Action | null | undefined,
-    group: Group | null,
-  ) => Promise<boolean>;
-  /**
-   * «Reiniciar e instalar» for a downloaded update; waits for an answer.
-   * `later` is the third one: «Posponer…» to the time chosen there.
-   */
-  confirmInstall: (version: string) => Promise<ConfirmAnswer>;
-  /** The same modal for the dev panel, which anything real pushes aside. */
-  previewInstall: (version: string) => Promise<boolean>;
-  /** A script's confirmation outside any pipeline (a workflow run, the dev
-   *  panel): opens at once, never cancelled by a pipeline cancel, and makes
-   *  a waiting install prompt step aside. */
-  confirmInteractive: (
-    script: ConfirmableScript,
-    groupName: string | null,
-  ) => Promise<boolean>;
-  cancelConfirm: () => void;
-  /** `at` goes with `later` (the time a postponed install was set to);
-   *  `resume`, with an install's answer (default: bring everything back). */
-  resolveConfirm: (
-    token: string,
-    decision: ConfirmDecision,
-    extras?: AnswerExtras,
-  ) => void;
-  hasPending: (token: string) => boolean;
-  /**
-   * The modal's window went away. Closed, it is a cancel. Never loaded
-   * (`failure`), an install prompt or its preview REJECTS with the reason, so
-   * it is reported instead of passing for «Ahora no»; a script still cancels.
-   */
-  windowClosed: (token: string, failure?: string) => void;
-  getContext: (token: string) => PrescriptConfirmContext | null;
-  /** Every open confirmation, for surfaces other than its modal (a phone). */
-  pending: () => RemoteConfirmView[];
-  /** Called after a confirmation opens or closes; returns the unsubscribe. */
-  onChange: (listener: () => void) => () => void;
+  ticket: Ticket | null;
 }
 
 export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
@@ -153,9 +78,34 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
 
   const pendingConfirms = new Map<string, PendingConfirm>();
   const listeners = new Set<() => void>();
+  const promptListeners = new Set<() => void>();
+  const answerListeners = new Set<
+    (prompt: PendingPrompt, answer: ConfirmAnswer) => void
+  >();
+  const promptsChanged = (): void => {
+    for (const listener of [...promptListeners]) listener();
+  };
   const changed = (): void => {
     for (const listener of [...listeners]) listener();
+    promptsChanged();
   };
+  const book = createTicketBook({
+    now,
+    newId: deps.newPromptId ?? (() => crypto.randomUUID()),
+    setTimer,
+    clearTimer,
+    shown: (token) => pendingConfirms.get(token) ?? null,
+    settleShown: (token, answer) => settle(token, answer),
+    rearmShown: (token, ms) => {
+      const entry = pendingConfirms.get(token);
+      if (entry) armEntry(token, entry, ms);
+    },
+    ...(deps.contextChanged ? { contextChanged: deps.contextChanged } : {}),
+    answered: (prompt, answer) => {
+      for (const listener of [...answerListeners]) listener(prompt, answer);
+    },
+    changed: promptsChanged,
+  });
   let confirmChain: Promise<void> = Promise.resolve();
   /**
    * Bumped only by a pipeline cancel, so a PIPELINE job still queued behind
@@ -178,12 +128,21 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
   function resolveConfirm(
     token: string,
     decision: ConfirmDecision,
-    { at, resume = true }: AnswerExtras = {},
+    { at, resume = true, value }: AnswerExtras = {},
   ): void {
     // A «later» with no time to install at is no answer to act on.
-    if (decision === 'cancel') settle(token, CANCEL);
-    else if (decision === 'confirm') settle(token, { decision, resume });
-    else settle(token, at === undefined ? CANCEL : { decision, at, resume });
+    const ticket = pendingConfirms.get(token)?.ticket ?? null;
+    if (decision === 'cancel')
+      settle(token, ticket ? withBy(CANCEL, USER) : CANCEL);
+    else if (decision === 'confirm') {
+      if (ticket && !acceptsValue(ticket.context, value)) return;
+      settle(token, {
+        decision,
+        resume,
+        ...(value === undefined ? {} : { value }),
+        ...(ticket ? { by: USER } : {}),
+      });
+    } else settle(token, at === undefined ? CANCEL : { decision, at, resume });
   }
 
   function settle(token: string, answer: ConfirmAnswer): void {
@@ -192,17 +151,30 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     pendingConfirms.delete(token); // delete FIRST so a re-entrant close is a no-op
     if (entry.timer) clearTimer(entry.timer);
     if (entry.win && !entry.win.isDestroyed()) entry.win.close();
+    entry.ticket?.settle(answer);
     entry.resolve(answer);
     changed();
+  }
+
+  function armEntry(token: string, entry: PendingConfirm, ms: number): void {
+    if (entry.timer) clearTimer(entry.timer);
+    entry.timer = setTimer(() => {
+      if (pendingConfirms.get(token) === entry)
+        settle(token, timeoutAnswer(entry.context));
+    }, ms);
   }
 
   function openModal(
     context: PrescriptConfirmContext,
     origin: ConfirmOrigin,
+    ticket: Ticket | null = null,
   ): Promise<ConfirmAnswer> {
     return new Promise<ConfirmAnswer>((resolve, reject) => {
       const token = newToken();
-      const { secs, onTimeout } = context;
+      const owned = ticket?.ownsDeadline === true && ticket.deadline !== null;
+      if (owned) context.secs = secsUntil(ticket.deadline ?? now(), now());
+      const { secs } = context;
+      const relative = secs == null ? null : now() + secs * 1000;
       const entry: PendingConfirm = {
         resolve,
         reject,
@@ -210,24 +182,79 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
         win: null,
         origin,
         context,
-        deadline: secs == null ? null : now() + secs * 1000,
+        deadline: owned ? (ticket.deadline ?? null) : relative,
+        ticket,
       };
       pendingConfirms.set(token, entry);
+      if (ticket) {
+        ticket.token = token;
+        if (!owned) ticket.deadline = entry.deadline;
+      }
       try {
-        entry.win = deps.openWindow(token);
+        entry.win = deps.openWindow(token, context);
       } catch (err) {
         pendingConfirms.delete(token); // no window, no timer: nothing ends it
+        if (ticket) ticket.token = null;
         throw err;
       }
       changed();
       // AUTHORITATIVE auto-resolve timer lives in MAIN (ADR-1) — the
       // renderer's countdown is purely cosmetic and never resolves on its own.
-      if (secs != null)
-        entry.timer = setTimer(
-          () => resolveConfirm(token, onTimeout),
-          secs * 1000,
-        );
+      if (secs != null && !owned) armEntry(token, entry, secs * 1000);
     });
+  }
+
+  function scriptContext(
+    script: ConfirmableScript,
+    groupName: string | null,
+  ): PrescriptConfirmContext {
+    return {
+      name: script.name,
+      command: [script.command, ...(script.args || [])].join(' ').trim(),
+      secs: script.confirmSecs,
+      onTimeout: script.confirmOnTimeout,
+      logo: deps.logo(),
+      groupName,
+    };
+  }
+
+  function prompted(
+    context: PrescriptConfirmContext,
+    origin: ConfirmOrigin,
+    meta: PromptMeta,
+    deadline: number | null,
+    queued: boolean,
+  ): { id: string; outcome: Promise<ConfirmAnswer> } {
+    const { ticket, outcome } = book.open(context, meta, deadline);
+    const show = (): Promise<ConfirmAnswer> =>
+      ticket.done ? outcome : openModal(context, origin, ticket);
+    const shown = queued ? enqueue(show, origin, CANCEL) : show();
+    void shown.then(ticket.settle, () => ticket.settle(CANCEL));
+    return { id: ticket.id, outcome };
+  }
+
+  function confirmFor(
+    script: ConfirmableScript,
+    group: { id: string | null; name: string | null },
+    source: PromptSource,
+    runOrigin: RunOrigin | undefined,
+    queued: boolean,
+  ): Promise<boolean> {
+    const context = scriptContext(script, group.name);
+    const asker = requester(runOrigin ?? null);
+    if (asker) context.requestedBy = asker;
+    const meta: PromptMeta = {
+      source,
+      runOrigin: runOrigin ?? null,
+      groupId: group.id,
+      verified: true,
+      escalated: null,
+      askedAt: now(),
+    };
+    const origin = source === 'prescript_confirm' ? 'pipeline' : 'interactive';
+    return prompted(context, origin, meta, null, queued).outcome.then(
+      (answer) => answer.decision === 'confirm',
+    );
   }
 
   function showConfirmModal(
@@ -235,17 +262,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     origin: ConfirmOrigin,
     groupName: string | null,
   ): Promise<boolean> {
-    return openModal(
-      {
-        name: script.name,
-        command: [script.command, ...(script.args || [])].join(' ').trim(),
-        secs: script.confirmSecs, // null => no countdown (indefinite)
-        onTimeout: script.confirmOnTimeout, // 'confirm' | 'cancel'
-        logo: deps.logo(),
-        groupName,
-      },
-      origin,
-    ).then((answer) => answer.decision === 'confirm');
+    return openModal(scriptContext(script, groupName), origin).then(
+      (answer) => answer.decision === 'confirm',
+    );
   }
 
   /**
@@ -347,6 +366,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     }
     pendingConfirms.delete(token);
     if (entry.timer) clearTimer(entry.timer);
+    entry.ticket?.settle(CANCEL);
     entry.reject(new Error(failure));
     changed();
   }
@@ -361,7 +381,13 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     // phone has no use for.
     pending: () =>
       [...pendingConfirms]
-        .filter(([, { origin }]) => origin !== 'update' && origin !== 'preview')
+        .filter(
+          ([, { origin, context, ticket }]) =>
+            origin !== 'update' &&
+            origin !== 'preview' &&
+            (context.kind ?? 'confirm') === 'confirm' &&
+            !ASKED_SOURCES.has(ticket?.meta.source ?? 'element_confirm'),
+        )
         .map(([token, { context, deadline }]) => ({
           token,
           name: context.name,
@@ -375,6 +401,27 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    onPromptsChange: (listener) => {
+      promptListeners.add(listener);
+      return () => promptListeners.delete(listener);
+    },
+    onAnswered: (listener) => {
+      answerListeners.add(listener);
+      return () => answerListeners.delete(listener);
+    },
+    ask: (input) => {
+      stepAsideFor('interactive');
+      const meta = { ...input.meta, escalated: null, askedAt: now() };
+      const deadline = now() + input.secs * 1000;
+      const context = askContext(input, deps.logo());
+      return prompted(context, 'interactive', meta, deadline, true);
+    },
+    prompts: () => book.list(),
+    prompt: (id) => book.get(id),
+    answerPrompt: (id, answer, by) => book.answer(id, answer, by),
+    escalatePrompt: (id, by, note, minSecs) =>
+      book.escalate(id, by, note, minSecs),
+    cancelPrompt: (id) => book.cancel(id),
 
     /**
      * Cancels every pending PIPELINE confirmation — the pipeline is global, so
@@ -387,18 +434,16 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       // pending map yet, so without this it would open its modal after the user
       // already cancelled and leave the runner's Promise.all pending.
       pipelineConfirmGeneration += 1;
+      book.dropQueued((ticket) => ticket.meta.source === 'prescript_confirm');
       for (const [token, entry] of pendingConfirms) {
         if (entry.origin === 'pipeline') resolveConfirm(token, 'cancel');
       }
     },
 
     /** Injected into the pre-script runner. */
-    confirmScript(script, group) {
-      return enqueue(
-        () => showConfirmModal(script, 'pipeline', group?.name ?? null),
-        'pipeline',
-        false,
-      );
+    confirmScript(script, group, runOrigin) {
+      const at = { id: group?.id ?? null, name: group?.name ?? null };
+      return confirmFor(script, at, 'prescript_confirm', runOrigin, true);
     },
 
     confirmInstall: (version) => askToInstall(version, 'update'),
@@ -407,9 +452,10 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     // At once, outside the serial queue, as before: a workflow prompt with no
     // countdown must not hold a scheduled confirmation (and its timeout)
     // back. A waiting install prompt still steps aside for it.
-    confirmInteractive: (script, groupName) => {
+    confirmInteractive: (script, groupName, runOrigin) => {
       stepAsideFor('interactive');
-      return showConfirmModal(script, 'interactive', groupName);
+      const at = { id: null, name: groupName };
+      return confirmFor(script, at, 'workflow_confirm', runOrigin, false);
     },
 
     /**
@@ -418,7 +464,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
      * declined. For scheduled runs with nobody watching, confirmOnTimeout
      * decides after the countdown.
      */
-    confirmIfNeeded(target, group) {
+    confirmIfNeeded(target, group, runOrigin) {
       if (!target || !target.confirm) return Promise.resolve(true);
       // origin 'interactive': a manual/scheduled confirmation must never be
       // cancelled or pre-empted by an unrelated pipeline cancel.
@@ -429,11 +475,8 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
         confirmSecs: target.confirmSecs,
         confirmOnTimeout: target.confirmOnTimeout,
       };
-      return enqueue(
-        () => showConfirmModal(script, 'interactive', group?.name ?? null),
-        'interactive',
-        false,
-      );
+      const at = { id: group?.id ?? null, name: group?.name ?? null };
+      return confirmFor(script, at, 'element_confirm', runOrigin, true);
     },
   };
 }

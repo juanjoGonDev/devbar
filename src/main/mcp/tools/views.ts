@@ -44,6 +44,7 @@ export function commandView(ctx: Redacting, command: Command): View {
     confirm: command.confirm,
     schedule: command.schedule,
     link: command.link ?? { mode: 'auto' },
+    terminal: command.terminal ?? 'default',
   };
 }
 
@@ -59,6 +60,7 @@ export function actionView(ctx: Redacting, action: Action): View {
     inheritGroupEnv: action.inheritGroupEnv,
     confirm: action.confirm,
     schedule: action.schedule,
+    terminal: action.terminal ?? 'default',
   };
 }
 
@@ -71,6 +73,7 @@ export function preScriptView(ctx: Redacting, script: PreScript): View {
     env: envView(ctx, script.env),
     inheritGroupEnv: script.inheritGroupEnv,
     timeoutMs: script.timeoutMs,
+    terminal: script.terminal ?? 'default',
   };
 }
 

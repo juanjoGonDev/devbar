@@ -5,6 +5,7 @@ import type {
   McpScopes,
   McpState,
 } from '../../src/ipc-contract/mcp-api.js';
+import { createAutonomySection } from './mcp-autonomy-section.js';
 import { icon, type IconName } from '../icon.js';
 import {
   createConfigWarning,
@@ -98,6 +99,11 @@ const SCOPES: Readonly<Record<ScopeKey, ScopeMeta>> = {
       ['first', 'Preguntar la primera vez'],
       ['always', 'Preguntar siempre con diff'],
     ],
+  },
+  ask: {
+    icon: 'bell',
+    hint: 'Preguntarte cosas en una ventana de DevBar y, en modo autónomo, responder preguntas pendientes.',
+    policies: [['never', 'Sin preguntar']],
   },
 };
 
@@ -232,7 +238,8 @@ export function createMcpClientSheet(
     });
   });
 
-  const snapshot = (): string => JSON.stringify(read());
+  const autonomy = createAutonomySection(() => deps.getGroups());
+  const snapshot = (): string => JSON.stringify(read()) + autonomy.snapshot();
 
   const chrome = wireSheetChrome({
     dialog: els.dialog,
@@ -276,8 +283,14 @@ export function createMcpClientSheet(
 
   async function save(current: McpClient): Promise<boolean> {
     const draft = read();
+    const autonomyPatch = autonomy.patch(current);
     if (current.status === 'allowed')
-      return commit(window.api.updateMcpClient(current.id, draft));
+      return commit(
+        window.api.updateMcpClient(current.id, {
+          ...draft,
+          ...(autonomyPatch ? { autonomy: autonomyPatch } : {}),
+        }),
+      );
     if (!(await commit(window.api.approveMcpClient(current.id, draft.scopes))))
       return false;
     // Approved now: should the second save fail, a retry must not approve again.
@@ -328,6 +341,7 @@ export function createMcpClientSheet(
       selected = new Set(next.groups === 'all' ? [] : next.groups);
       renderChips();
       els.redact.checked = next.redactSecrets;
+      autonomy.fill(next);
       els.connection.textContent = approving
         ? 'Local (stdio) · todavía sin permiso'
         : connectionLine(next, Date.now());

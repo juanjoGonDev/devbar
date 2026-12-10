@@ -140,7 +140,7 @@ describe('renderer/config/mcp-clients.ts', () => {
       expect(labels).not.toContain('Permisos');
       expect(
         row('Claude Code').querySelectorAll('.mcp-scope-tag'),
-      ).toHaveLength(3);
+      ).toHaveLength(4);
     });
 
     it('offers a pending client only a new name, next to its decision', async () => {

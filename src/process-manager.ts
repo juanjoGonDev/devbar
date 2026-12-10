@@ -1,18 +1,18 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { isWin } from './platform.js';
 import { expandTilde } from './path-helper.js';
 import { buildCmdline, buildCmdlineWindows } from './parse-command.js';
-import { matchesPattern, stripAnsi } from './process/log-filters.js';
 import { readLines } from './process/line-splitter.js';
+import { recountLevels } from './process/recount.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
   forceKillTrees,
+  markStop,
   resolveSpawnEnv,
-  serviceSpawnOptions,
-  serviceStdioOptions,
-  stopLabel,
+  afterOutput,
+  exitReport,
 } from './process/spawn.js';
 import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
 import { ServiceJobs } from './process/service-jobs.js';
@@ -30,18 +30,20 @@ import {
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
+import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
+import { SpawnOrigins } from './process/spawn-origins.js';
+import {
+  spawnChild,
+  wantedMode,
+  type SpawnedChild,
+} from './process/spawn-child.js';
+import { loadPty } from './process/pty-loader.js';
+import type { PtyModule } from './process/pty-child.js';
+import { TerminalFeed } from './process/terminal-feed.js';
+import { live, STOP_FAILED, STOP_STUCK } from './process/stop-messages.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 
-/** What a service's log says when its stop gave up: its root exited
- * (stuck «Deteniendo…», forced by a retry) or still runs. */
-const STOP_STUCK =
-  '■ No se pudo detener del todo: queda algún proceso. Pulsa «Forzar la detención» para terminarlo.';
-const STOP_FAILED =
-  '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.';
-/** Running, or still on its way out after a stop. */
-const live = (status: string): boolean =>
-  status === 'running' || status === 'stopping';
 export { deriveColor } from './process/tray-color.js';
 export type { ProcessEntry } from './process/state.js';
 
@@ -64,6 +66,13 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   readonly probeNoise = createProbeNoise();
   /** The quit's cleanup began: nothing new may start behind its stopAll. */
   private closing = false;
+  readonly spawnOrigins = new SpawnOrigins();
+  readonly terminal = new TerminalFeed({
+    data: (chunk) => this.emit('terminal', chunk),
+    input: (id) => this.emit('terminal:input', id),
+    ended: (id) => this.emit('terminal:end', id),
+  });
+  loadPty: () => PtyModule | null = () => loadPty();
   shutdown(): void {
     this.closing = true;
   }
@@ -136,6 +145,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   removeState(id: string): void {
     this.states.delete(id);
+    this.terminal.forget(id);
   }
   resolveTarget(processId: unknown): ResolvedTarget | null {
     return resolveTarget(this.configStore, processId);
@@ -143,30 +153,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   recount(id: string): void {
     const state = this.states.get(id);
     if (!state) return;
-    const buffer = this.logs.get(id) ?? [],
-      resolved = this.resolveTarget(id),
-      patterns =
-        resolved?.kind === 'command'
-          ? resolved.target.silencedPatterns
-          : { warn: [], error: [] };
-    // Like `outputLines`: a workflow script's levels colour, never count.
-    const counted = resolved?.kind !== 'prescript';
-    let warns = 0,
-      errors = 0;
-    for (const entry of buffer) {
-      const level = entry.originalLevel ?? entry.level;
-      if (!level) continue;
-      const cleaned = stripAnsi(entry.line),
-        silenced = patterns[level].some((pattern) =>
-          matchesPattern(pattern, cleaned),
-        );
-      entry.silenced = silenced;
-      entry.level = silenced ? null : level;
-      if (!silenced && counted) {
-        if (level === 'error') errors++;
-        else warns++;
-      }
-    }
+    const { warns, errors } = recountLevels(
+      this.logs.get(id) ?? [],
+      this.resolveTarget(id),
+    );
     state.warnCount = warns;
     state.errorCount = errors;
     this.emit('change', state);
@@ -242,7 +232,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       DEFAULT_LOG_BUFFER_LIMIT
     );
   }
-  start(processId: string): { ok: boolean; error?: string | undefined } {
+  start(processId: string, origin: RunOrigin = USER_ORIGIN) {
     if (this.closing) return { ok: false, error: 'DevBar se está cerrando' };
     const resolved = this.resolveTarget(processId);
     if (!resolved) return { ok: false, error: 'Process not found' };
@@ -270,32 +260,34 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         ? buildCmdlineWindows(target.command, target.args)
         : buildCmdline(target.command, target.args),
       spawnSpec = buildSpawnArgs(cmdline);
-    const spawnEnv = resolveSpawnEnv(resolved);
+    const extras = this.spawnOrigins.extrasFor(processId, origin);
+    const spawnEnv = resolveSpawnEnv(resolved, extras);
     // Only services get a job: what an action or a pre-script launches
     // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
     const makeJob = kind === 'command' ? this.jobs.factory() : null;
-    let child: ChildProcessWithoutNullStreams;
-    let childStdio: ReturnType<typeof serviceStdioOptions> | null = null;
+    let spawned: SpawnedChild;
     try {
-      childStdio = serviceStdioOptions(kind === 'command');
-      // Slots 0–2 are always pipes; only internal fd 3 may be extra.
-      child = spawn(spawnSpec.file, spawnSpec.args, {
+      spawned = spawnChild(spawnSpec, {
         cwd,
         env: spawnEnv,
-        shell: false,
-        stdio: childStdio.stdio,
-        ...serviceSpawnOptions(),
-      }) as ChildProcessWithoutNullStreams;
+        isService: kind === 'command',
+        mode: wantedMode(
+          target.terminal,
+          this.configStore.getGlobalSettings().interactiveTerminal !== false,
+        ),
+        pty: this.loadPty,
+      });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
+      extras.release?.();
       this.setState(processId, { status: 'stopped', lastError: message });
       return { ok: false, error: message };
-    } finally {
-      childStdio?.release();
     }
+    const { child } = spawned;
+    this.terminal.follow(processId, child);
     // Into a job at once: everything it starts from now on inherits it. A
     // process it spawns in the microseconds before this call would not.
-    this.jobs.attach(child, child.pid, makeJob);
+    this.jobs.attachWhenKnown(child, makeJob);
     const { warnRegex, errorRegex } = levelDetectors(resolved);
     // Until the process prints a real line, on either stream, a blank one is
     // an rc file starting up — however long that takes.
@@ -313,6 +305,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       processId,
       sysLine(`▶ start: ${spawnSpec.description}  (cwd=${cwd})`),
     );
+    if (spawned.fellBack)
+      this.pushLog(
+        processId,
+        sysLine('Terminal interactiva no disponible: se usa el modo clásico'),
+      );
     this.emit('change', this.getState(processId));
     const lines = {
       warnRegex,
@@ -336,8 +333,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       redraw: (entry: LogEntry) => this.replaceLog(processId, entry),
       countsChanged: (state: InternalState) => this.emit('change', state),
     };
-    readLines(child.stdout, outputLines('stdout', lines));
-    readLines(child.stderr, outputLines('stderr', lines));
+    readLines(spawned.stdout, outputLines('stdout', lines));
+    readLines(spawned.stderr, outputLines('stderr', lines));
     child.on('error', (error) => {
       this.pushLog(
         processId,
@@ -350,42 +347,42 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         child: null,
       });
     });
-    child.on('exit', (code, signal) => {
-      const state = this.states.get(processId);
-      if (!state || state.child !== child) return;
-      const killed =
-        signal === 'SIGTERM' ||
-        signal === 'SIGKILL' ||
-        (child.pid != null && this.killRequested.delete(child.pid));
-      // On Windows a stop ends it with no signal (the killRequested set is
-      // win-only): labelled by what ended it, never as "(null)".
-      this.pushLog(
-        processId,
-        killed
-          ? sysLine(stopLabel(child, signal))
-          : sysLine(`■ exited with code ${code}`, code !== 0 ? 'error' : null),
-      );
-      const lastError =
-        killed || code === 0 ? null : `exited with code ${code}`;
-      const ended = { lastError, lastFinishedAt: Date.now(), child: null };
-      const end = (): void => {
-        if (!this.owns(processId, child)) return;
-        // Its job is let go of, never ended: what the root left running on
-        // its own (a turbo or Gradle daemon) is the user's to keep.
-        this.jobs.close(child);
-        if (kind === 'command')
-          return void this.setState(processId, { ...ended, status: 'stopped' });
-        this.setState(processId, {
-          ...ended,
-          status: 'done',
-          lastExitCode: code,
-        });
-        this.emit('action:done', { processId, code, group, target });
-      };
-      // A stop under way settles a service once its job is empty too.
-      if (this.stops.has(child) && this.jobs.holdEnding(child, end)) return;
-      end();
-    });
+    child.once('close', () => extras.release?.());
+    child.on('exit', (code, signal) =>
+      afterOutput(child, spawned.stdout, () => {
+        if (this.states.get(processId)?.child !== child) return;
+        const killed =
+          signal === 'SIGTERM' ||
+          signal === 'SIGKILL' ||
+          (child.pid != null && this.killRequested.delete(child.pid));
+        // A stop asked where no signal tells it (Windows, terminals) is in
+        // killRequested: labelled by what ended it, never as "(null)".
+        const report = exitReport(child, code, signal, killed);
+        this.pushLog(processId, sysLine(report.line, report.level));
+        const lastError = report.error;
+        const ended = { lastError, lastFinishedAt: Date.now(), child: null };
+        const end = (): void => {
+          if (!this.owns(processId, child)) return;
+          // Its job is let go of, never ended: what the root left running on
+          // its own (a turbo or Gradle daemon) is the user's to keep.
+          this.jobs.close(child);
+          if (kind === 'command')
+            return void this.setState(processId, {
+              ...ended,
+              status: 'stopped',
+            });
+          this.setState(processId, {
+            ...ended,
+            status: 'done',
+            lastExitCode: code,
+          });
+          this.emit('action:done', { processId, code, group, target });
+        };
+        // A stop under way settles a service once its job is empty too.
+        if (this.stops.has(child) && this.jobs.holdEnding(child, end)) return;
+        end();
+      }),
+    );
     return { ok: true };
   }
   /**
@@ -397,8 +394,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     const children = [...this.states.values()].flatMap((state) =>
       live(state.status) && state.child ? [state.child] : [],
     );
-    for (const child of children)
-      if (isWin && child.pid != null) this.killRequested.add(child.pid);
+    for (const child of children) markStop(this.killRequested, child);
     // A job ends every process of its service at once; the rest by tree.
     forceKillTrees(this.jobs.forceAll(children));
   }
@@ -419,7 +415,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
       if (!live(state.status) || !state.child) {
-        this.states.delete(id);
+        this.removeState(id);
         this.logs.delete(id);
       }
     }
@@ -436,9 +432,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       return Promise.resolve({ ok: true });
     }
     const child = state.child;
-    // Windows-only: on macOS/Linux the kill arrives as a signal, which the
-    // exit handler sees directly (see killRequested).
-    if (isWin && child.pid != null) this.killRequested.add(child.pid);
+    // A piped POSIX stop arrives as a signal the exit handler sees itself.
+    markStop(this.killRequested, child);
     // «Deteniendo…» until every process of it is gone: no stop or start
     // meanwhile.
     this.setState(id, { status: 'stopping', lastError: null });

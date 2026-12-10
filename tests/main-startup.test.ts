@@ -17,6 +17,7 @@ function step(id: string, groupId: string, scriptId: string): PreStep {
 
 function harness(overrides: Partial<StartupDeps> = {}) {
   const started: string[] = [];
+  const origins: string[] = [];
   const toasts: { kind: string; message: string }[] = [];
   const notices: string[] = [];
   const logs: { id: string; entry: LogEntry }[] = [];
@@ -39,8 +40,9 @@ function harness(overrides: Partial<StartupDeps> = {}) {
         id === 'cmd:g1:web'
           ? { kind: 'command', target: { command: 'pnpm dev', confirm: false } }
           : null,
-      start: (id) => {
+      start: (id, origin) => {
         started.push(id);
+        origins.push(origin.via);
         return { ok: true };
       },
       pushLog: (id, entry) => logs.push({ id, entry }),
@@ -70,6 +72,7 @@ function harness(overrides: Partial<StartupDeps> = {}) {
   return {
     startup: createStartup(deps),
     started,
+    origins,
     toasts,
     notices,
     logs,
@@ -133,6 +136,7 @@ describe('src/main/startup.ts', () => {
       });
       h.startup.resumeSavedServices();
       expect(h.started).toEqual(['cmd:g1:web']);
+      expect(h.origins).toEqual(['startup']);
       expect(h.toasts).toEqual([
         { kind: 'ok', message: 'Restaurado: 1 servicio' },
       ]);

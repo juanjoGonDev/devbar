@@ -12,6 +12,12 @@ import {
   type RunResult,
 } from './pre-script-runner.js';
 import { emptyPipeline } from './pipeline-graph.js';
+import {
+  SCHEDULE_ORIGIN,
+  STARTUP_ORIGIN,
+  USER_ORIGIN,
+  type RunOrigin,
+} from './run-origin.js';
 
 /**
  * Every workflow's runs. Each workflow gets its own runner
@@ -53,17 +59,22 @@ export interface WorkflowRunnerDeps {
     context: { runId: number; scriptCount: number; warned: boolean },
   ) => void;
   /** Asks the user before a manual run of a workflow with `confirm`. */
-  confirmWorkflow?: (workflow: Workflow) => Promise<boolean>;
+  confirmWorkflow?: (workflow: Workflow, origin: RunOrigin) => Promise<boolean>;
   confirmScript?: (
     script: PreScript,
     group: Group | null,
     groupId: string,
+    origin: RunOrigin,
   ) => Promise<boolean>;
   cancelConfirm?: () => void;
 }
 
 export interface WorkflowRunner {
-  run(workflowId: string, cause?: WorkflowRunCause): Promise<RunResult>;
+  run(
+    workflowId: string,
+    cause?: WorkflowRunCause,
+    origin?: RunOrigin,
+  ): Promise<RunResult>;
   stop(workflowId: string): { ok: boolean; error?: string | undefined };
   retryFrom(workflowId: string, blockId: string): Promise<RunResult>;
   /** The latest run of every workflow that still exists. */
@@ -79,6 +90,12 @@ export interface WorkflowRunner {
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
 }
+
+const CAUSE_ORIGINS: Record<WorkflowRunCause, RunOrigin> = {
+  manual: USER_ORIGIN,
+  startup: STARTUP_ORIGIN,
+  schedule: SCHEDULE_ORIGIN,
+};
 
 export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   const runners = new Map<string, PreScriptRunner>();
@@ -141,6 +158,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   async function run(
     workflowId: string,
     cause: WorkflowRunCause = 'manual',
+    origin: RunOrigin = CAUSE_ORIGINS[cause],
   ): Promise<RunResult> {
     const workflow = find(workflowId);
     if (closing) return CLOSING;
@@ -150,12 +168,12 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     const { trigger } = workflow;
     if (cause === 'manual' && trigger.kind === 'manual' && trigger.confirm) {
       const confirmed = deps.confirmWorkflow
-        ? await deps.confirmWorkflow(workflow)
+        ? await deps.confirmWorkflow(workflow, origin)
         : false;
       if (!confirmed) return { ok: false, error: 'cancelled', cancelled: true };
     }
     // The quit may have begun while it asked.
-    return closing ? CLOSING : runner.run();
+    return closing ? CLOSING : runner.run(origin);
   }
 
   const live = (): [string, PreScriptRunner][] => {

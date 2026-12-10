@@ -30,6 +30,8 @@ export interface McpScopes {
   workflows: boolean;
   /** Create, edit and delete everything; import, export and undo. */
   config: boolean;
+  /** Ask the user through DevBar, and answer pending prompts in autonomous mode. */
+  ask: boolean;
 }
 
 /** A family of tools: each tool belongs to one, one switch per family. */
@@ -65,6 +67,29 @@ export interface McpClient {
   groups: 'all' | string[];
   /** Mask env values and obvious secrets in what it reads. */
   redactSecrets: boolean;
+  autonomy: McpAutonomy;
+}
+
+export type McpAutonomyDuration =
+  '30m' | '2h' | '8h' | 'devbar_quits' | 'session_ends' | 'indefinite';
+
+export type McpAutonomyOperation =
+  'mcp_confirm' | 'element_confirm' | 'prescript_confirm' | 'process_ask';
+
+export interface McpAutonomy {
+  enabled: boolean;
+  duration: McpAutonomyDuration;
+  since: number | null;
+  until: number | null;
+  groups: 'all' | string[];
+  operations: McpAutonomyOperation[];
+}
+
+export interface McpAutonomyPatch {
+  enabled?: boolean;
+  duration?: McpAutonomyDuration;
+  groups?: 'all' | string[];
+  operations?: McpAutonomyOperation[];
 }
 
 /** The editable part of a client (`updateMcpClient`). */
@@ -74,6 +99,7 @@ export interface McpClientPatch {
   confirm?: Partial<McpConfirmPolicies>;
   groups?: 'all' | string[];
   redactSecrets?: boolean;
+  autonomy?: McpAutonomyPatch;
 }
 
 /** One line of a human diff: unchanged context, a removal or an addition. */
@@ -83,6 +109,8 @@ export interface McpDiffLine {
   field: string;
   text: string;
 }
+
+export type McpAnsweredBy = 'user' | 'auto' | 'timeout' | 'client' | 'gone';
 
 export type McpAuditResult =
   'ok' | 'warning' | 'error' | 'rejected' | 'pending';
@@ -105,6 +133,8 @@ export interface McpAuditEntry {
   diff?: McpDiffLine[];
   /** Present while the change can still be undone (`undoMcpChange`). */
   undoToken?: string;
+  answeredBy?: McpAnsweredBy;
+  reason?: string;
   /** DevBar removed by itself what an assistant created as temporary. */
   temporary?: {
     kind: TemporaryMark['kind'];
@@ -334,8 +364,21 @@ export interface TemporaryMark {
   deferred?: true;
 }
 
+export interface AskCommandState {
+  installed: boolean;
+  location: string;
+  inPath: boolean;
+}
+
+export type AskCommandResult =
+  { ok: true; state: AskCommandState } | { ok: false; error: string };
+
 export interface McpApi {
   getMcpState(): Promise<McpState>;
+  /** Whether `devbar` is in the user's PATH; null when it cannot be. */
+  getAskCommand(): Promise<AskCommandState | null>;
+  installAskCommand(): Promise<AskCommandResult>;
+  uninstallAskCommand(): Promise<AskCommandResult>;
   /** What assistants created as temporary, and its changes. */
   getMcpTemporary(): Promise<TemporaryMark[]>;
   onMcpTemporary(callback: (marks: TemporaryMark[]) => void): () => void;

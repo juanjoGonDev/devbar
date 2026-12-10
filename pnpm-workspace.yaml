@@ -23,11 +23,14 @@ minimumReleaseAge: 4320
 # Squirrel installers this repo does not build (Windows ships NSIS). The
 # Electron binary for `pnpm start` comes from `pnpm fetch-electron`. koffi
 # loads its prebuilt @koromix/koffi-<os>-<cpu> binary without its script.
+# node-pty's script only checks that its bundled prebuilds/<os>-<cpu> exist
+# (else it compiles); the prebuilds load at runtime without it.
 allowBuilds:
   lefthook: true
   esbuild: false
   electron-winstaller: false
   koffi: false
+  node-pty: false
 
 # ── Platform packages ─────────────────────────────────────────────────
 # The Windows release builds x64 and arm64 on one x64 runner, so both koffi

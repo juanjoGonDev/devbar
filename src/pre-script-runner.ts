@@ -2,6 +2,7 @@ import type { Group, PipelineBlock, PreScript } from './domain-types.js';
 import type { WorkflowRunState } from './ipc-contract.js';
 import { makePreScriptId } from './compound-id.js';
 import { formatUptime } from './format-uptime.js';
+import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
 import { formatScriptCount } from './pipeline-labels.js';
 import {
   blocksToSkip,
@@ -67,6 +68,7 @@ interface RunnerDeps {
         script: PreScript,
         group: Group | null,
         groupId: string,
+        origin: RunOrigin,
       ) => Promise<boolean>)
     | undefined;
   cancelConfirm?: (() => void) | undefined;
@@ -81,7 +83,7 @@ export type RunResult =
       aggregatorId?: string;
     };
 export interface PreScriptRunner {
-  run(): Promise<RunResult>;
+  run(origin?: RunOrigin): Promise<RunResult>;
   /**
    * Re-runs `blockId` and every descendant that did not succeed in the last
    * run, keeping the blocks that did. A new run id, so a fresh narration log.
@@ -416,13 +418,13 @@ export function createPreScriptRunner({
     }
   }
 
-  function run(): Promise<RunResult> {
+  function run(origin: RunOrigin = USER_ORIGIN): Promise<RunResult> {
     if (running)
       return Promise.resolve({ ok: false, error: 'already_running' });
     const pipeline = configStore.getPipeline();
     if (runnableScriptCount(pipeline) === 0)
       return Promise.resolve({ ok: true, runId: Date.now() });
-    return track(() => execute(freshRun(pipeline, nextRunId()), false));
+    return track(() => execute(freshRun(pipeline, nextRunId(), origin), false));
   }
 
   function retryFrom(blockId: string): Promise<RunResult> {

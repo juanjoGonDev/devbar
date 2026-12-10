@@ -286,6 +286,23 @@
             </section>
           </div>
           <div class="settings-group">
+            <h2 class="settings-group-title">Ejecución</h2>
+            <section class="settings-card settings-group-card">
+              <label class="toggle">
+                <input type="checkbox" id="set-interactive-terminal" />
+                <span class="settings-row-label"
+                  >Terminal interactiva
+                  <small
+                    >Los procesos se lanzan en una terminal: pueden preguntarte
+                    y les respondes desde los logs, flechas incluidas. Cada
+                    comando o acción puede volver al modo clásico. Aplica al
+                    reiniciar el proceso.</small
+                  ></span
+                >
+              </label>
+            </section>
+          </div>
+          <div class="settings-group">
             <h2 class="settings-group-title">Filtros globales</h2>
             <section class="settings-card settings-group-card">
               <label class="toggle">
@@ -775,6 +792,38 @@
                 <summary id="mcp-revoked-summary">Revocados (0)</summary>
                 <ul id="mcp-revoked-list" class="mcp-card mcp-clients"></ul>
               </details>
+            </section>
+
+            <section class="mcp-group" aria-labelledby="ask-command-title">
+              <h2 id="ask-command-title" class="mcp-group-title">
+                Preguntas desde tus scripts
+              </h2>
+              <div class="mcp-card mcp-ask-command">
+                <p class="mcp-hint">
+                  Cualquier script puede pedirte una confirmación, que elijas
+                  una opción o que escribas un texto con
+                  <code>devbar ask confirm "¿Seguro?"</code>. Lo que lanza
+                  DevBar ya lo tiene a mano; para usarlo desde tu terminal,
+                  instálalo en el PATH.
+                </p>
+                <div class="mcp-row">
+                  <span id="ask-command-status" class="mcp-row-label"
+                    >Comprobando…</span
+                  >
+                  <button
+                    type="button"
+                    id="ask-command-toggle"
+                    class="small-btn"
+                    hidden
+                  ></button>
+                </div>
+                <p
+                  id="ask-command-error"
+                  class="mcp-error"
+                  role="alert"
+                  hidden
+                ></p>
+              </div>
             </section>
           </div>
 
@@ -1348,6 +1397,14 @@
               </button>
             </div>
             <div class="sheet-section-body" id="sf-sec-exec-body">
+              <div class="sheet-row">
+                <label for="sf-terminal">Terminal</label>
+                <select id="sf-terminal">
+                  <option value="">Según los ajustes</option>
+                  <option value="pty">Terminal interactiva</option>
+                  <option value="pipe">Clásico (sin terminal)</option>
+                </select>
+              </div>
               <!-- Pre-scripts only. -->
               <div class="sheet-row" id="sf-timeout-row" hidden>
                 <label for="sf-timeout-secs">Timeout</label>
@@ -1849,6 +1906,80 @@
               />
             </label>
           </div>
+
+          <section id="mcp-sheet-autonomy-section" hidden>
+            <h3 class="mcp-group-title">Modo autónomo</h3>
+            <div class="mcp-card mcp-access mcp-autonomy">
+              <label class="mcp-access-row">
+                <span class="mcp-row-label"
+                  >Responder por mí confirmaciones y preguntas pendientes</span
+                >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="mcp-sheet-autonomy"
+                  class="remote-switch"
+                />
+              </label>
+              <p id="mcp-sheet-autonomy-status" class="mcp-hint"></p>
+              <label class="mcp-access-row">
+                <span class="mcp-row-label">Duración</span>
+                <select id="mcp-sheet-autonomy-duration" class="mcp-select">
+                  <option value="30m">30 minutos</option>
+                  <option value="2h">2 horas</option>
+                  <option value="8h">8 horas</option>
+                  <option value="session_ends">
+                    Hasta que termine su sesión
+                  </option>
+                  <option value="devbar_quits">Hasta cerrar DevBar</option>
+                  <option value="indefinite">Sin límite</option>
+                </select>
+              </label>
+              <fieldset class="mcp-autonomy-ops">
+                <legend class="mcp-row-label">Qué puede responder</legend>
+                <label
+                  ><input type="checkbox" data-autonomy-op="mcp_confirm" /> Las
+                  confirmaciones de sus propias llamadas</label
+                >
+                <label
+                  ><input type="checkbox" data-autonomy-op="element_confirm" />
+                  «Confirmar antes de arrancar» de lo que lanza o está
+                  programado</label
+                >
+                <label
+                  ><input
+                    type="checkbox"
+                    data-autonomy-op="prescript_confirm"
+                  />
+                  Las confirmaciones de pre-scripts de sus workflows</label
+                >
+                <label
+                  ><input type="checkbox" data-autonomy-op="process_ask" /> Las
+                  preguntas de procesos (<code>devbar ask</code>) y las que
+                  detecta la terminal</label
+                >
+              </fieldset>
+              <label class="mcp-access-row">
+                <span class="mcp-row-label">Solo en los grupos elegidos</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="mcp-sheet-autonomy-some"
+                  class="remote-switch"
+                />
+              </label>
+              <div
+                id="mcp-sheet-autonomy-groups"
+                class="mcp-group-chips"
+                hidden
+              ></div>
+              <p class="mcp-hint">
+                Cada respuesta queda en Actividad con el motivo que dio. Puede
+                devolverte cualquier pregunta, y las actualizaciones de DevBar
+                siempre te las pregunta a ti.
+              </p>
+            </div>
+          </section>
 
           <h3 class="mcp-group-title">Conexión</h3>
           <div class="mcp-card mcp-connection">

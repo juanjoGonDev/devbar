@@ -165,6 +165,15 @@ describe('renderer/logs/scope.ts', () => {
       expect(view.view.mergedIsAll).toBe(false);
     });
 
+    it('tells the terminal about a new scope before its snapshot loads', () => {
+      const seen: (string | null)[] = [];
+      view.installScopeHooks({ shown: () => seen.push(view.view.processId) });
+      void scope.openScope({ kind: 'group', groupId: 'g1' });
+      expect(seen).toEqual([null]);
+      void scope.openScope({ kind: 'single', processId: 'api' });
+      expect(seen).toEqual([null, 'api']);
+    });
+
     it('routes "everything" through the same read with no group', async () => {
       await scope.openScope({ kind: 'all' });
       expect(dom.argsFor('getMergedLogs')).toEqual([[null]]);

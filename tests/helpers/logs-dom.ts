@@ -161,6 +161,19 @@ function stubCssEscape(): void {
   });
 }
 
+function stubResizeObserver(): void {
+  if (typeof globalThis.ResizeObserver === 'function') return;
+  class InertResizeObserver {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  Object.defineProperty(globalThis, 'ResizeObserver', {
+    configurable: true,
+    value: InertResizeObserver,
+  });
+}
+
 /**
  * Fill in what jsdom does not implement, and detach the `document`/`window`
  * listeners the previous mount left behind.
@@ -173,6 +186,7 @@ export function installJsdomGaps(): void {
   recordGlobalListeners();
   stubScrollIntoView();
   stubCssEscape();
+  stubResizeObserver();
 }
 
 /**

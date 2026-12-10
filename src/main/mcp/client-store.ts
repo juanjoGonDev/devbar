@@ -5,6 +5,11 @@ import type {
   McpConfirmPolicy,
   McpScopes,
 } from '../../ipc-contract/mcp-api.js';
+import {
+  autonomyOff,
+  normalizeAutonomy,
+  patchAutonomy,
+} from './autonomy-model.js';
 
 /**
  * The AI assistants that connected to DevBar over MCP, and what each one may
@@ -46,6 +51,7 @@ export interface ClientStoreDeps {
    * again while still pending (at most once per WAITING_REPEAT_MS each).
    */
   waiting?(client: McpClient): void;
+  autonomyMaxHours?(): number;
 }
 
 export type ClientStoreResult =
@@ -82,6 +88,7 @@ const DEFAULT_MCP_SCOPES: McpScopes = {
   control: true,
   workflows: true,
   config: false,
+  ask: true,
 };
 
 const NOT_FOUND = 'Ese cliente MCP ya no existe';
@@ -149,6 +156,7 @@ function normalizeScopes(value: unknown, base: McpScopes): McpScopes {
     control: bool(raw.control, base.control),
     workflows: bool(raw.workflows, base.workflows),
     config: bool(raw.config, base.config),
+    ask: bool(raw.ask, base.ask),
   };
 }
 
@@ -160,7 +168,10 @@ function normalizeGroups(value: unknown): 'all' | string[] {
 }
 
 /** One stored record, or null when it cannot be one. Total. */
-export function normalizeClientRecord(value: unknown): McpClientRecord | null {
+export function normalizeClientRecord(
+  value: unknown,
+  now = Date.now(),
+): McpClientRecord | null {
   if (!isRecord(value)) return null;
   if (typeof value.id !== 'string' || !value.id) return null;
   if (typeof value.key !== 'string' || !value.key) return null;
@@ -195,13 +206,14 @@ export function normalizeClientRecord(value: unknown): McpClientRecord | null {
     },
     groups: normalizeGroups(value.groups),
     redactSecrets: bool(value.redactSecrets, true),
+    autonomy: normalizeAutonomy(value.autonomy, now),
   };
 }
 
 export function createClientStore(deps: ClientStoreDeps): ClientStore {
   const raw = deps.read();
   const records: McpClientRecord[] = (Array.isArray(raw) ? raw : [])
-    .map(normalizeClientRecord)
+    .map((value) => normalizeClientRecord(value, deps.now()))
     .filter((record): record is McpClientRecord => record !== null);
   const listeners = new Set<(client: McpClient) => void>();
   const announcedAt = new Map<string, number>();
@@ -285,6 +297,7 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
         confirm: { control: 'never', workflows: 'first', config: 'always' },
         groups: 'all',
         redactSecrets: true,
+        autonomy: autonomyOff(),
       };
       records.push(record);
       changed(record);
@@ -307,6 +320,12 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
     revoke: (id) =>
       withRecord(id, (record) => {
         record.status = 'revoked';
+        record.autonomy = {
+          ...record.autonomy,
+          enabled: false,
+          since: null,
+          until: null,
+        };
         return null;
       }),
     forget: (id) => {
@@ -348,6 +367,16 @@ export function createClientStore(deps: ClientStoreDeps): ClientStore {
           record.groups = normalizeGroups(patch.groups);
         if (patch.redactSecrets !== undefined)
           record.redactSecrets = patch.redactSecrets;
+        if (patch.autonomy) {
+          if (patch.autonomy.enabled === true && record.status !== 'allowed')
+            return 'Solo un cliente permitido puede entrar en modo autónomo';
+          record.autonomy = patchAutonomy(
+            record.autonomy,
+            patch.autonomy,
+            deps.now(),
+            deps.autonomyMaxHours?.() ?? 0,
+          );
+        }
         return null;
       }),
     recordCall: (id) => {

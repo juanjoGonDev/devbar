@@ -13,6 +13,7 @@ import {
   type ToolDef,
 } from './tool-kit.js';
 import { lineView } from './views.js';
+import { awaitOrAsk } from './autonomy-tools.js';
 
 /**
  * The `control` and `workflows` scopes: start, stop and restart commands, run
@@ -57,7 +58,7 @@ function ask(
   ctx: ToolContext,
   verb: string,
   noun: keyof typeof NOUNS,
-  subtitle: string,
+  on: { group: Group | null; name: string },
   key: string,
   why: string | undefined,
 ): Promise<void> {
@@ -65,13 +66,13 @@ function ask(
     scope: noun === 'workflow' ? 'workflows' : 'control',
     key: `${verb}:${key}`,
     title: `${ctx.client.name} quiere ${verb} ${NOUNS[noun]}`,
-    subtitle,
+    subtitle: on.group
+      ? `Grupo ${on.group.name} · ${noun} ${on.name}`
+      : `Workflow ${on.name}`,
+    groupId: on.group?.id ?? null,
     reason: why,
   });
 }
-
-const groupSubtitle = (group: Group, noun: string, name: string): string =>
-  `Grupo ${group.name} · ${noun} ${name}`;
 
 const settled = (status: string): boolean =>
   status !== 'running' && status !== 'starting' && status !== 'stopping';
@@ -91,11 +92,12 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'arrancar',
         'comando',
-        groupSubtitle(t.group, 'comando', t.command.name),
+        { group: t.group, name: t.command.name },
         t.processId,
         args.reason,
       );
-      const result = await ctx.runtime.startProcess(t.processId);
+      const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
+      const result = await awaitOrAsk(ctx, starting, t.target);
       if (result.cancelled)
         throw new ToolError(CANCELLED, 'rejected', t.target);
       if (!result.ok)
@@ -128,7 +130,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'parar',
         'comando',
-        groupSubtitle(t.group, 'comando', t.command.name),
+        { group: t.group, name: t.command.name },
         t.processId,
         args.reason,
       );
@@ -159,7 +161,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'reiniciar',
         'comando',
-        groupSubtitle(t.group, 'comando', t.command.name),
+        { group: t.group, name: t.command.name },
         t.processId,
         args.reason,
       );
@@ -170,7 +172,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
           'error',
           t.target,
         );
-      const started = await ctx.runtime.startProcess(t.processId);
+      const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
+      const started = await awaitOrAsk(ctx, starting, t.target);
       if (started.cancelled)
         throw new ToolError(CANCELLED, 'rejected', t.target);
       if (!started.ok)
@@ -223,11 +226,12 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'lanzar',
         'acción',
-        groupSubtitle(group, 'acción', action.name),
+        { group, name: action.name },
         processId,
         args.reason,
       );
-      const result = await ctx.runtime.runAction(group.id, action.id);
+      const launching = ctx.runtime.runAction(group.id, action.id, ctx.origin);
+      const result = await awaitOrAsk(ctx, launching, target);
       if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', target);
       if (!result.ok)
         throw new ToolError(
@@ -336,11 +340,12 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'lanzar',
         'workflow',
-        `Workflow ${workflow.name}`,
+        { group: null, name: workflow.name },
         `wf:${workflow.id}`,
         args.reason,
       );
-      const running = ctx.runtime.runWorkflow(workflow.id);
+      const running = ctx.runtime.runWorkflow(workflow.id, ctx.origin);
+      await awaitOrAsk(ctx, args.wait && running, workflow.name);
       if (!args.wait) {
         running.catch(() => undefined);
         return {
@@ -393,7 +398,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'detener',
         'workflow',
-        `Workflow ${workflow.name}`,
+        { group: null, name: workflow.name },
         `wf:${workflow.id}`,
         args.reason,
       );
