@@ -71,6 +71,25 @@ describe('src/process/prompt-line.ts', () => {
       expect(tracker.inAlternateScreen()).toBe(false);
     });
 
+    it('waits for the rest of an escape code split across chunks', () => {
+      const tracker = new PromptLineTracker();
+      tracker.feed('Continue? \x1b[');
+      tracker.feed('2m(y/n)\x1b[22m ');
+      expect(tracker.lastLine()).toBe('Continue? (y/n) ');
+      tracker.feed('\x1b]0;tit');
+      tracker.feed('le\x07');
+      expect(tracker.lastLine()).toBe('Continue? (y/n) ');
+      tracker.feed('\x1b[?10');
+      tracker.feed('49h');
+      expect(tracker.inAlternateScreen()).toBe(true);
+    });
+
+    it('drops a broken escape code instead of holding the line back', () => {
+      const tracker = new PromptLineTracker();
+      tracker.feed('a\x1b[\nOverwrite? (y/n) ');
+      expect(tracker.lastLine()).toBe('Overwrite? (y/n) ');
+    });
+
     it('keeps only the end of a runaway line', () => {
       const tracker = new PromptLineTracker();
       tracker.feed('x'.repeat(1000));

@@ -15,8 +15,11 @@ const PRESS_KEY =
 const MENU = /^\s*[?✔✖]\s.+[›❯▸▶»]\s*\S*\s*$/u;
 const ARROWS = /\buse arrow[- ]keys\b|\(use arrows?\b|↑↓/i;
 
-const SEQUENCE =
-  /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\|[ -/]*[0-~])/g;
+const SEQUENCE_BODY =
+  '\\x1b(?:\\[[0-?]*[ -/]*[@-~]|\\][^\\x07\\x1b]*(?:\\x07|\\x1b\\\\)|P[^\\x1b]*\\x1b\\\\|[ -/]*[0-OQ-Z\\\\^-~])';
+const SEQUENCE = new RegExp(SEQUENCE_BODY, 'g');
+const COMPLETE = new RegExp(`^${SEQUENCE_BODY}`);
+const MAX_HELD = 4096;
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 const ALT_SCREEN = /\x1b\[\?(?:1049|1047|47)([hl])/g;
 const MAX_LINE = 400;
@@ -54,8 +57,21 @@ export function classifyPromptLine(raw: string): TerminalPromptMatch | null {
 export class PromptLineTracker {
   private line = '';
   private alternate = false;
+  private held = '';
 
-  feed(data: string): void {
+  private complete(chunk: string): string {
+    const data = this.held + chunk;
+    this.held = '';
+    const last = data.lastIndexOf('\x1b');
+    const rest = data.slice(last);
+    if (last === -1 || COMPLETE.test(rest)) return data;
+    if (rest.length > MAX_HELD || /[\r\n]/.test(rest)) return data;
+    this.held = rest;
+    return data.slice(0, last);
+  }
+
+  feed(chunk: string): void {
+    const data = this.complete(chunk);
     for (const match of data.matchAll(ALT_SCREEN))
       this.alternate = match[1] === 'h';
     const text = data.replace(SEQUENCE, '').replace(CONTROL, '');
