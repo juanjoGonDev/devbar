@@ -95,6 +95,7 @@ async function readSnapshot(
 
 export function createTerminalView(deps: TerminalViewDeps): TerminalView {
   let wanted = deps.readPreference();
+  let forced: string | null = null;
   let loaded: Loaded | null = null;
   let loading: WatchedRun | null = null;
   let token = 0;
@@ -103,7 +104,10 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
   const held: TerminalChunk[] = [];
 
   const active = (): boolean =>
-    wanted && loaded !== null && loaded.interactive && loading === null;
+    loaded !== null &&
+    (wanted || loaded.id === forced) &&
+    loaded.interactive &&
+    loading === null;
 
   let sending: Promise<unknown> = Promise.resolve();
   let refocus = false;
@@ -232,18 +236,16 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
     toggle() {
       if (!loaded?.interactive) return;
       wanted = !active();
+      forced = null;
       deps.writePreference(wanted);
       render();
       if (active()) host?.focus();
     },
     prefer() {
-      wanted = true;
-      refocus = true;
+      forced = deps.watched()?.id ?? null;
+      refocus = loading !== null;
       render();
-      if (active()) {
-        refocus = false;
-        host?.focus();
-      }
+      if (active()) host?.focus();
     },
     refit,
     focused() {

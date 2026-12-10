@@ -128,6 +128,7 @@ function harness(options: { preference?: boolean } = {}) {
 
 const flush = () => new Promise<void>((done) => setTimeout(done, 0));
 const WEB: WatchedRun = { id: 'cmd:g:web', startedAt: 1, running: true };
+const API: WatchedRun = { id: 'cmd:g:api', startedAt: 2, running: true };
 
 describe('renderer/logs/terminal-view.ts', () => {
   it('shows the terminal for an interactive run and replays its output', async () => {
@@ -185,7 +186,7 @@ describe('renderer/logs/terminal-view.ts', () => {
     expect(h.view.isActive()).toBe(false);
   });
 
-  it('switches to the terminal when a notice asks, without changing the saved choice', async () => {
+  it('switches to the terminal when a notice asks, for that service only', async () => {
     const h = harness({ preference: false });
     h.watch(WEB);
     h.view.sync();
@@ -197,6 +198,26 @@ describe('renderer/logs/terminal-view.ts', () => {
     h.view.prefer();
     expect(h.host()?.focused).toBe(2);
     expect(h.saved).toEqual([]);
+    h.watch(API);
+    h.view.sync();
+    await flush();
+    expect(h.view.isActive()).toBe(false);
+  });
+
+  it('forgets a terminal request that found nothing to show', async () => {
+    const h = harness({ preference: false });
+    h.snapshots.set(
+      'cmd:g:web',
+      Promise.resolve(snapshot({ interactive: false })),
+    );
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    h.view.prefer();
+    h.watch(API);
+    h.view.sync();
+    await flush();
+    expect(h.host()?.focused ?? 0).toBe(0);
   });
 
   it('starts on the line view when the reader chose it, and remembers a switch', async () => {
