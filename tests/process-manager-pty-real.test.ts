@@ -54,7 +54,7 @@ describe('src/process-manager.ts — a real pseudo-terminal', () => {
     managers.push(pm);
     pm.start(CMD);
     await until(() => pm.getState(CMD).status !== 'running');
-    expect(text(pm)).toContain('tty=true');
+    expect(text(pm), JSON.stringify(text(pm))).toContain('tty=true');
     expect(text(pm).some((line) => line.includes('no disponible'))).toBe(false);
   });
 
@@ -86,7 +86,7 @@ describe('src/process-manager.ts — a real pseudo-terminal', () => {
     const flake = pm
       .getLogs(CMD)
       .find((entry) => entry.line.startsWith('ERROR: known flake'));
-    expect(flake).toMatchObject({
+    expect(flake, JSON.stringify(text(pm))).toMatchObject({
       silenced: true,
       level: null,
       originalLevel: 'error',
