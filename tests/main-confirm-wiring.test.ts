@@ -1,0 +1,83 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { confirmQueueFor } from '../src/main/confirm-wiring.js';
+import { createWindowRegistry } from '../src/main/renderer-bus.js';
+import type { ConfirmQueue } from '../src/main/confirm-queue.js';
+
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+function setup() {
+  const registry = createWindowRegistry(() => null);
+  const opened: { token: string; tall: boolean }[] = [];
+  const sent: [string, unknown][] = [];
+  const queue = confirmQueueFor(registry, {
+    windows: () => ({
+      ensurePrescriptConfirmWindow: (token, tall) => {
+        opened.push({ token, tall });
+        const win = {
+          isDestroyed: () => false,
+          close: () => undefined,
+          webContents: {
+            send: (channel: string, payload: unknown) =>
+              sent.push([channel, payload]),
+          },
+        };
+        registry.prescriptConfirm.set(token, win as never);
+        return win;
+      },
+    }),
+    logo: () => 'logo',
+    running: () => new Set() as never,
+  });
+  return { queue, opened, sent };
+}
+
+const input = (message: string) => ({
+  kind: 'confirm' as const,
+  name: 'acción Limpiar',
+  message,
+  secs: 60,
+  onTimeout: 'cancel' as const,
+  groupName: 'Back',
+  requestedBy: { label: 'acción Limpiar', verified: true },
+  meta: {
+    source: 'process_ask' as const,
+    runOrigin: null,
+    groupId: 'g1',
+    verified: true,
+  },
+});
+
+describe('src/main/confirm-wiring.ts', () => {
+  let queue: ConfirmQueue | null = null;
+  afterEach(() => {
+    for (const prompt of queue?.prompts() ?? []) queue?.cancelPrompt(prompt.id);
+    queue = null;
+  });
+
+  it('opens a tall window for a question with a message', async () => {
+    const ctx = setup();
+    queue = ctx.queue;
+    ctx.queue.ask(input('Se borrarán 2 GB'));
+    await settle();
+    expect(ctx.opened).toEqual([
+      { token: expect.any(String) as string, tall: true },
+    ]);
+  });
+
+  it('pushes the new context to the open window when a question is escalated', async () => {
+    const ctx = setup();
+    queue = ctx.queue;
+    const { id } = ctx.queue.ask(input('Se borrarán 2 GB'));
+    await settle();
+    ctx.queue.escalatePrompt(
+      id,
+      { clientId: 'c1', clientName: 'Claude Code' },
+      'Decide tú',
+      60,
+    );
+    expect(ctx.sent.at(-1)?.[0]).toBe('prescriptConfirm:context');
+    expect(ctx.sent.at(-1)?.[1]).toMatchObject({
+      escalation: { by: 'Claude Code', note: 'Decide tú' },
+    });
+  });
+});

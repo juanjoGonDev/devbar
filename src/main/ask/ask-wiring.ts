@@ -13,15 +13,15 @@ import { shimFiles } from './ask-shim.js';
 export interface AskWiring {
   appHome: string;
   mainDir: string;
-  execPath: string;
-  platform: NodeJS.Platform;
+  execPath?: string;
+  platform?: NodeJS.Platform;
   prompts: Pick<ConfirmQueue, 'ask' | 'cancelPrompt'>;
   askTimeoutSecs(): number | undefined;
   processManager: {
     spawnOrigins: SpawnOrigins;
     resolveTarget(processId: string): ResolvedTarget | null;
   };
-  log(message: string): void;
+  log?: (message: string) => void;
 }
 
 export interface AskApp {
@@ -53,7 +53,49 @@ function describeTarget(resolved: ResolvedTarget | null) {
   };
 }
 
-export function askFor(wiring: AskWiring): AskApp {
+export function askOptions(
+  app: {
+    confirms: AskWiring['prompts'];
+    configStore: {
+      getGlobalSettings(): { mcp: { askDefaultTimeoutSecs?: number } };
+    };
+    processManager: AskWiring['processManager'];
+  },
+  appHome: string,
+  mainDir: string,
+): AskWiring {
+  return {
+    appHome,
+    mainDir,
+    prompts: app.confirms,
+    askTimeoutSecs: () =>
+      app.configStore.getGlobalSettings().mcp.askDefaultTimeoutSecs,
+    processManager: app.processManager,
+  };
+}
+
+export function withAsk<
+  T extends { startIfEnabled(): Promise<void>; shutdown(): Promise<void> },
+>(control: T, ask: AskApp): T {
+  const startIfEnabled = control.startIfEnabled.bind(control);
+  const shutdown = control.shutdown.bind(control);
+  return Object.assign(control, {
+    startIfEnabled: async () => {
+      await Promise.all([ask.start(), startIfEnabled()]);
+    },
+    shutdown: async () => {
+      await Promise.all([ask.stop(), shutdown()]);
+    },
+  });
+}
+
+export function askFor(options: AskWiring): AskApp {
+  const wiring = {
+    execPath: process.execPath,
+    platform: process.platform,
+    log: (message: string) => console.warn(message),
+    ...options,
+  };
   const home = path.join(wiring.appHome, 'ask');
   const binDir = path.join(home, 'bin');
   const newToken = (): string => randomBytes(32).toString('base64url');

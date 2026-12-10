@@ -33,7 +33,12 @@ import {
 } from './autonomy-keeper.js';
 import type { PromptDesk } from './prompt-desk.js';
 import { watchPromptAnswers } from './prompt-audit.js';
-import { askFor, type AskWiring } from '../ask/ask-wiring.js';
+import {
+  askFor,
+  askOptions,
+  withAsk,
+  type AskWiring,
+} from '../ask/ask-wiring.js';
 
 /**
  * The MCP server wired to the real collaborators: the config store, the disk,
@@ -306,26 +311,8 @@ export function mcpFor(app: McpAppWiring): McpApp {
             }),
     },
   );
-  const ask = askFor({
-    appHome: appHome(),
-    mainDir,
-    execPath: process.execPath,
-    platform: process.platform,
-    prompts: app.confirms,
-    askTimeoutSecs: () =>
-      app.configStore.getGlobalSettings().mcp.askDefaultTimeoutSecs,
-    processManager: app.processManager,
-    log: (message) => console.warn(message),
-  });
-  return Object.assign(parts.control, {
-    tapIpc: tap.tap,
-    startIfEnabled: () =>
-      Promise.all([ask.start(), parts.control.startIfEnabled()]).then(
-        () => undefined,
-      ),
-    shutdown: () =>
-      Promise.all([ask.stop(), parts.control.shutdown()]).then(() => undefined),
-  });
+  const ask = askFor(askOptions(app, appHome(), mainDir));
+  return withAsk(Object.assign(parts.control, { tapIpc: tap.tap }), ask);
 }
 
 /** «Control remoto»'s close, with the MCP endpoint closing alongside: done
