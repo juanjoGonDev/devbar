@@ -11,6 +11,7 @@ import {
   forceKillTrees,
   markStop,
   resolveSpawnEnv,
+  afterOutput,
   exitReport,
 } from './process/spawn.js';
 import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
@@ -347,37 +348,41 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       });
     });
     child.once('close', () => extras.release?.());
-    child.on('exit', (code, signal) => {
-      const state = this.states.get(processId);
-      if (!state || state.child !== child) return;
-      const killed =
-        signal === 'SIGTERM' ||
-        signal === 'SIGKILL' ||
-        (child.pid != null && this.killRequested.delete(child.pid));
-      // A stop asked where no signal tells it (Windows, terminals) is in
-      // killRequested: labelled by what ended it, never as "(null)".
-      const report = exitReport(child, code, signal, killed);
-      this.pushLog(processId, sysLine(report.line, report.level));
-      const lastError = report.error;
-      const ended = { lastError, lastFinishedAt: Date.now(), child: null };
-      const end = (): void => {
-        if (!this.owns(processId, child)) return;
-        // Its job is let go of, never ended: what the root left running on
-        // its own (a turbo or Gradle daemon) is the user's to keep.
-        this.jobs.close(child);
-        if (kind === 'command')
-          return void this.setState(processId, { ...ended, status: 'stopped' });
-        this.setState(processId, {
-          ...ended,
-          status: 'done',
-          lastExitCode: code,
-        });
-        this.emit('action:done', { processId, code, group, target });
-      };
-      // A stop under way settles a service once its job is empty too.
-      if (this.stops.has(child) && this.jobs.holdEnding(child, end)) return;
-      end();
-    });
+    child.on('exit', (code, signal) =>
+      afterOutput(child, spawned.stdout, () => {
+        if (this.states.get(processId)?.child !== child) return;
+        const killed =
+          signal === 'SIGTERM' ||
+          signal === 'SIGKILL' ||
+          (child.pid != null && this.killRequested.delete(child.pid));
+        // A stop asked where no signal tells it (Windows, terminals) is in
+        // killRequested: labelled by what ended it, never as "(null)".
+        const report = exitReport(child, code, signal, killed);
+        this.pushLog(processId, sysLine(report.line, report.level));
+        const lastError = report.error;
+        const ended = { lastError, lastFinishedAt: Date.now(), child: null };
+        const end = (): void => {
+          if (!this.owns(processId, child)) return;
+          // Its job is let go of, never ended: what the root left running on
+          // its own (a turbo or Gradle daemon) is the user's to keep.
+          this.jobs.close(child);
+          if (kind === 'command')
+            return void this.setState(processId, {
+              ...ended,
+              status: 'stopped',
+            });
+          this.setState(processId, {
+            ...ended,
+            status: 'done',
+            lastExitCode: code,
+          });
+          this.emit('action:done', { processId, code, group, target });
+        };
+        // A stop under way settles a service once its job is empty too.
+        if (this.stops.has(child) && this.jobs.holdEnding(child, end)) return;
+        end();
+      }),
+    );
     return { ok: true };
   }
   /**

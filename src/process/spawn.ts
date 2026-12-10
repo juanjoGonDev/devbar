@@ -255,6 +255,15 @@ export function markStop(
 
 const QUIET_SIGNALS: ReadonlySet<string> = new Set(['SIGINT', 'SIGHUP']);
 
+export function afterOutput(
+  child: object,
+  stdout: NodeJS.ReadableStream & { readableEnded?: boolean },
+  run: () => void,
+): void {
+  if (!isPtyChild(child) || stdout.readableEnded) return run();
+  stdout.once('end', run);
+}
+
 /**
  * How a run's exit reads in its log and state. A stop DevBar asked for reads
  * as stopped; a signal from elsewhere (Ctrl+C typed in its terminal) reads by

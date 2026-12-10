@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { spawnChild, withoutJobControl } from '../src/process/spawn-child.js';
-import type { PtyModule } from '../src/process/pty-child.js';
-import { exitReport } from '../src/process/spawn.js';
+import { PtyChild, type PtyModule } from '../src/process/pty-child.js';
+import { afterOutput, exitReport } from '../src/process/spawn.js';
+import { readLines } from '../src/process/line-splitter.js';
+import { fakePtyModule, type FakePty } from './helpers/fake-pty.js';
 
 const posix = process.platform !== 'win32';
 
@@ -96,5 +98,25 @@ describe('src/process/spawn-child.ts', () => {
     expect(exitReport(child, null, 'SIGTERM', true).line).toBe(
       '■ stopped (SIGTERM)',
     );
+  });
+
+  it('logs the last unterminated terminal output before the exit line', async () => {
+    const pty = fakePtyModule().spawn('cmd', [], {
+      name: 'xterm-256color',
+      cols: 80,
+      rows: 24,
+      cwd: '/',
+      env: {},
+    }) as FakePty;
+    const child = new PtyChild(pty, true);
+    const lines: string[] = [];
+    readLines(child.stdout, (line) => lines.push(line));
+    child.on('exit', () =>
+      afterOutput(child, child.stdout, () => lines.push('■ stopped')),
+    );
+    pty.emit('tick\r\n^C');
+    pty.exit(0);
+    await new Promise((resolve) => child.once('close', resolve));
+    expect(lines).toEqual(['tick', '^C', '■ stopped']);
   });
 });
