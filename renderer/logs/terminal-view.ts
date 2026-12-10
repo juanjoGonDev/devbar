@@ -184,7 +184,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       const terminal = ensureHost();
       terminal.reset();
       terminal.setInputEnabled(snapshot.live);
-      terminal.write(snapshot.data);
+      terminal.replay(snapshot.data);
       for (const chunk of held.splice(0)) append(chunk);
     }
     render();

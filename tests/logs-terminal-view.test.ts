@@ -76,6 +76,7 @@ function harness(options: { preference?: boolean } = {}) {
         focused: 0,
         size: { cols: 100, rows: 40 },
         write: (data) => fake.out.push(data),
+        replay: (data) => fake.out.push(data),
         reset: () => {
           fake.resets += 1;
           fake.out = [];

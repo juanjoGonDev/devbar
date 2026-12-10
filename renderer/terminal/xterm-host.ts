@@ -8,6 +8,7 @@ interface TerminalSize {
 
 export interface TerminalHost {
   write(data: string): void;
+  replay(data: string): void;
   reset(): void;
   fit(): TerminalSize | null;
   focus(): void;
@@ -59,6 +60,7 @@ export function mountTerminal(
   options: TerminalHostOptions,
 ): TerminalHost {
   let inputEnabled = true;
+  let replaying = 0;
   const terminal = new Terminal({
     convertEol: false,
     cursorBlink: true,
@@ -94,10 +96,16 @@ export function mountTerminal(
     return false;
   });
   const input = terminal.onData((data) => {
-    if (inputEnabled) options.onInput(data);
+    if (inputEnabled && replaying === 0) options.onInput(data);
   });
   return {
     write: (data) => terminal.write(data),
+    replay: (data) => {
+      replaying += 1;
+      terminal.write(data, () => {
+        replaying -= 1;
+      });
+    },
     reset: () => terminal.reset(),
     fit: () => {
       const size = fitter.proposeDimensions();

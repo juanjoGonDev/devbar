@@ -26,6 +26,7 @@ interface FakeTerminal {
   inputDisposed: boolean;
   keys: ((event: Partial<KeyboardEvent>) => boolean) | null;
   selection: string;
+  pending: (() => void)[];
 }
 
 vi.mock('@xterm/xterm', () => ({
@@ -46,6 +47,7 @@ vi.mock('@xterm/xterm', () => ({
         inputDisposed: false,
         keys: null,
         selection: '',
+        pending: [],
       };
       state.terminals.push(this.fake);
     }
@@ -84,8 +86,9 @@ vi.mock('@xterm/xterm', () => ({
         },
       };
     }
-    write(data: string) {
+    write(data: string, done?: () => void) {
       this.fake.written.push(data);
+      if (done) this.fake.pending.push(done);
     }
     reset() {
       this.fake.resets += 1;
@@ -284,5 +287,21 @@ describe('renderer/terminal/xterm-host.ts', () => {
     state.proposed = { cols: Number.NaN, rows: 10 };
     expect(host.fit()).toBeNull();
     expect(state.fits).toBe(0);
+  });
+
+  it('never sends the replies xterm gives to queries in replayed history', () => {
+    const typed: string[] = [];
+    const host = mountTerminal({} as HTMLElement, {
+      onInput: (d) => typed.push(d),
+      onLeave: () => undefined,
+      platform: 'linux',
+    });
+    const fake = state.terminals[0];
+    host.replay('\x1b[6n');
+    fake?.input?.('\x1b[12;1R');
+    expect(fake?.written).toEqual(['\x1b[6n']);
+    for (const done of fake?.pending.splice(0) ?? []) done();
+    fake?.input?.('a');
+    expect(typed).toEqual(['a']);
   });
 });
