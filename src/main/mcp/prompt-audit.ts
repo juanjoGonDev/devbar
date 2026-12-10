@@ -5,6 +5,7 @@ import type {
   PendingPrompt,
 } from '../prompt-model.js';
 import type { AuditLog } from './audit-log.js';
+import type { ClientStore } from './client-store.js';
 import type { PromptDesk } from './prompt-desk.js';
 import { promptLabel } from './prompt-desk.js';
 
@@ -64,5 +65,17 @@ export function watchPromptAnswers(deps: PromptAuditDeps): () => void {
       answeredBy: ANSWERED_BY[by.kind],
       reason: escalated.note,
     });
+  });
+}
+
+export function dropQuestionsOfRevoked(deps: {
+  clients: Pick<ClientStore, 'get' | 'onChange'>;
+  prompts: Pick<PromptDesk, 'prompts' | 'cancelPrompt'>;
+}): () => void {
+  return deps.clients.onChange((client) => {
+    if (deps.clients.get(client.id)?.status === 'allowed') return;
+    for (const prompt of deps.prompts.prompts())
+      if (prompt.meta.askerClientId === client.id)
+        deps.prompts.cancelPrompt(prompt.id);
   });
 }

@@ -36,7 +36,7 @@ import {
   type AutonomyKeeper,
 } from './autonomy-keeper.js';
 import type { PromptDesk } from './prompt-desk.js';
-import { watchPromptAnswers } from './prompt-audit.js';
+import { dropQuestionsOfRevoked, watchPromptAnswers } from './prompt-audit.js';
 import {
   askFor,
   askOptions,
@@ -190,6 +190,7 @@ export function createMcp(wiring: McpWiring, server: McpServerParts): McpParts {
       ),
   });
   watchPromptAnswers({ prompts: wiring.prompts, audit, banner });
+  dropQuestionsOfRevoked({ clients, prompts: wiring.prompts });
   const settings = (): McpSettings =>
     wiring.configStore.getGlobalSettings().mcp;
   const control = createMcpControl({

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ASK_TOOLS } from '../src/main/mcp/tools/ask-tools.js';
 import { AUTONOMY_TOOLS } from '../src/main/mcp/tools/autonomy-tools.js';
+import { dropQuestionsOfRevoked } from '../src/main/mcp/prompt-audit.js';
 import {
   mcpHarness,
   resultData,
@@ -158,5 +159,21 @@ describe('src/main/mcp/tools/ask-tools.ts', () => {
       answer: 'cancel',
       answered_by: 'user',
     });
+  });
+
+  it('takes down the questions of a client the user revokes', async () => {
+    const h = await harness();
+    dropQuestionsOfRevoked({ clients: h.clients, prompts: h.prompts });
+    await call(h, 'ask_user', {
+      type: 'text',
+      message: '¿Rama?',
+      timeout_seconds: 600,
+      wait_seconds: 0,
+    });
+    expect(h.prompts.prompts()).toHaveLength(1);
+    h.clients.update(h.clients.list()[0]?.id ?? '', { autonomy: {} });
+    expect(h.prompts.prompts()).toHaveLength(1);
+    h.clients.revoke(h.clients.list()[0]?.id ?? '');
+    expect(h.prompts.prompts()).toEqual([]);
   });
 });
