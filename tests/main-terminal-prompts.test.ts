@@ -6,7 +6,11 @@ import {
   wireTerminalPrompts,
   type TerminalPromptsApp,
 } from '../src/main/terminal-prompts.js';
-import type { AskInput, ConfirmAnswer } from '../src/main/prompt-model.js';
+import {
+  askContext,
+  type AskInput,
+  type ConfirmAnswer,
+} from '../src/main/prompt-model.js';
 import type { ResolvedTarget } from '../src/process/state.js';
 
 interface Asked {
@@ -85,6 +89,18 @@ describe('src/main/terminal-prompts.ts', () => {
     h.asked[0]?.answer({ decision: 'confirm', resume: true, value: 'n' });
     await settle();
     expect(h.written).toEqual([[ID, 'n\r']]);
+  });
+
+  it('needs a click to answer, so a stray Enter typed in the terminal answers nothing', () => {
+    const h = harness();
+    h.prompts.output(ID, 'Overwrite? (y/n) ');
+    h.silence();
+    h.prompts.output('cmd:g:api', 'Password: ');
+    h.silence();
+    const [choice, secret] = h.asked.map((asked) => asked.input);
+    if (!choice || !secret) throw new Error('nothing asked');
+    expect(askContext(choice, '').clickToConfirm).toBe(true);
+    expect(askContext(secret, '').clickToConfirm).toBeUndefined();
   });
 
   it('asks for a secret in a hidden field and types it into the terminal', async () => {
