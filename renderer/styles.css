@@ -10574,3 +10574,19 @@ dialog.sub-sheet::backdrop {
   color: var(--sched-text-2);
 }
 /* ── End Schedule editor ───────────────────────────────────────────── */
+
+.mcp-entry-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn);
+  border: 1px solid currentColor;
+}
+.mcp-entry-auto .icon {
+  font-size: 11px;
+}

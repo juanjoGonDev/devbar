@@ -1850,6 +1850,79 @@
             </label>
           </div>
 
+          <section id="mcp-sheet-autonomy-section" hidden>
+            <h3 class="mcp-group-title">Modo autónomo</h3>
+            <div class="mcp-card mcp-access mcp-autonomy">
+              <label class="mcp-access-row">
+                <span class="mcp-row-label"
+                  >Responder por mí confirmaciones y preguntas pendientes</span
+                >
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="mcp-sheet-autonomy"
+                  class="remote-switch"
+                />
+              </label>
+              <p id="mcp-sheet-autonomy-status" class="mcp-hint"></p>
+              <label class="mcp-access-row">
+                <span class="mcp-row-label">Duración</span>
+                <select id="mcp-sheet-autonomy-duration" class="mcp-select">
+                  <option value="30m">30 minutos</option>
+                  <option value="2h">2 horas</option>
+                  <option value="8h">8 horas</option>
+                  <option value="session_ends">
+                    Hasta que termine su sesión
+                  </option>
+                  <option value="devbar_quits">Hasta cerrar DevBar</option>
+                  <option value="indefinite">Sin límite</option>
+                </select>
+              </label>
+              <fieldset class="mcp-autonomy-ops">
+                <legend class="mcp-row-label">Qué puede responder</legend>
+                <label
+                  ><input type="checkbox" data-autonomy-op="mcp_confirm" /> Las
+                  confirmaciones de sus propias llamadas</label
+                >
+                <label
+                  ><input type="checkbox" data-autonomy-op="element_confirm" />
+                  «Confirmar antes de arrancar» de lo que lanza o está
+                  programado</label
+                >
+                <label
+                  ><input
+                    type="checkbox"
+                    data-autonomy-op="prescript_confirm"
+                  />
+                  Las confirmaciones de pre-scripts de sus workflows</label
+                >
+                <label
+                  ><input type="checkbox" data-autonomy-op="process_ask" /> Las
+                  preguntas de procesos (<code>devbar ask</code>)</label
+                >
+              </fieldset>
+              <label class="mcp-access-row">
+                <span class="mcp-row-label">Solo en los grupos elegidos</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  id="mcp-sheet-autonomy-some"
+                  class="remote-switch"
+                />
+              </label>
+              <div
+                id="mcp-sheet-autonomy-groups"
+                class="mcp-group-chips"
+                hidden
+              ></div>
+              <p class="mcp-hint">
+                Cada respuesta queda en Actividad con el motivo que dio. Puede
+                devolverte cualquier pregunta, y las actualizaciones de DevBar
+                siempre te las pregunta a ti.
+              </p>
+            </div>
+          </section>
+
           <h3 class="mcp-group-title">Conexión</h3>
           <div class="mcp-card mcp-connection">
             <span id="mcp-sheet-connection" class="mcp-connection-line"></span>
