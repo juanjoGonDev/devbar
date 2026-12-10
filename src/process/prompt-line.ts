@@ -58,6 +58,7 @@ export class PromptLineTracker {
   private line = '';
   private alternate = false;
   private held = '';
+  private carriage = false;
 
   private complete(chunk: string): string {
     const data = this.held + chunk;
@@ -74,7 +75,9 @@ export class PromptLineTracker {
     const data = this.complete(chunk);
     for (const match of data.matchAll(ALT_SCREEN))
       this.alternate = match[1] === 'h';
-    const text = data.replace(SEQUENCE, '').replace(CONTROL, '');
+    const stripped = data.replace(SEQUENCE, '').replace(CONTROL, '');
+    const text = (this.carriage ? '\r' : '') + stripped;
+    if (stripped) this.carriage = stripped.endsWith('\r');
     const lastBreak = text.lastIndexOf('\n');
     const tail =
       lastBreak === -1 ? this.line + text : text.slice(lastBreak + 1);

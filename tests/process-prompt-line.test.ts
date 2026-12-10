@@ -63,6 +63,17 @@ describe('src/process/prompt-line.ts', () => {
       expect(tracker.lastLine()).toBe('okogress 100%');
     });
 
+    it('overwrites from a carriage return that ended the previous chunk', () => {
+      const tracker = new PromptLineTracker();
+      tracker.feed('Progress 50%\r');
+      tracker.feed('? Pick one › ');
+      expect(tracker.lastLine()).toBe('? Pick one › ');
+      tracker.feed('abc\r');
+      tracker.feed('\x1b[0m');
+      tracker.feed('\n');
+      expect(tracker.lastLine()).toBe('');
+    });
+
     it('knows when a full-screen program takes over', () => {
       const tracker = new PromptLineTracker();
       tracker.feed('\x1b[?1049h');
