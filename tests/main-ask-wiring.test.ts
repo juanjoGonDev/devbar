@@ -116,6 +116,15 @@ describe('src/main/ask/ask-wiring.ts', () => {
     socket.destroy();
   });
 
+  it('links runs DevBar restores before the channel has finished opening', async () => {
+    const opening = start();
+    const early = spawnOrigins.extrasFor('g1::a1', USER_ORIGIN);
+    expect(early.env.DEVBAR_ASK_TOKEN).toMatch(/^[\w-]{40,}$/);
+    expect(early.pathDir).toBe(path.join(appHome, 'ask', 'bin'));
+    await opening;
+    early.release?.();
+  });
+
   it('stops handing out tokens once stopped', async () => {
     await start();
     await app?.stop();

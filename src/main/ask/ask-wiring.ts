@@ -177,6 +177,20 @@ export function askFor(options: AskWiring): AskApp {
       clearTimeout(handle as ReturnType<typeof setTimeout>),
   });
 
+  const link = (): void =>
+    wiring.processManager.spawnOrigins.setHook((processId, origin) => {
+      const run = service.issue(processId, origin);
+      return {
+        env: {
+          DEVBAR_ASK_ENDPOINT: endpoint.socketPath,
+          DEVBAR_ASK_TOKEN: run.token,
+        },
+        pathDir: binDir,
+        release: run.release,
+      };
+    });
+  link();
+
   return {
     command: realCommand(wiring.platform, binDir, os.homedir()),
     start: async () => {
@@ -189,23 +203,13 @@ export function askFor(options: AskWiring): AskApp {
             mode: SHIM_MODE,
           });
         await endpoint.start();
+        link();
       } catch (error) {
+        wiring.processManager.spawnOrigins.setHook(null);
         wiring.log(
           `devbar ask: no se pudo abrir el canal de preguntas (${error instanceof Error ? error.message : String(error)})`,
         );
-        return;
       }
-      wiring.processManager.spawnOrigins.setHook((processId, origin) => {
-        const run = service.issue(processId, origin);
-        return {
-          env: {
-            DEVBAR_ASK_ENDPOINT: endpoint.socketPath,
-            DEVBAR_ASK_TOKEN: run.token,
-          },
-          pathDir: binDir,
-          release: run.release,
-        };
-      });
     },
     stop: async () => {
       wiring.processManager.spawnOrigins.setHook(null);
