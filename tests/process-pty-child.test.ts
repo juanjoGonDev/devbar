@@ -7,6 +7,7 @@ import {
   spawnPty,
 } from '../src/process/pty-child.js';
 import { loadPty, resetPtyCache } from '../src/process/pty-loader.js';
+import { markStop } from '../src/process/spawn.js';
 import { fakePtyModule } from './helpers/fake-pty.js';
 
 const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
@@ -43,6 +44,18 @@ describe('src/process/pty-child.ts', () => {
     expect(seen).toEqual([4242]);
     spawned.whenPid((pid) => seen.push(pid + 1));
     expect(seen).toEqual([4242, 4243]);
+  });
+
+  it('remembers a stop asked before the pid was known, under the real pid', () => {
+    const { spawned, pty } = child();
+    const late = pty as unknown as { pid: number };
+    late.pid = 0;
+    const asked = new Set<number>();
+    markStop(asked, spawned);
+    expect(asked.size).toBe(0);
+    late.pid = 77;
+    pty.emit('ready');
+    expect([...asked]).toEqual([77]);
   });
 
   it('spawns a colour terminal with the given folder and environment', () => {

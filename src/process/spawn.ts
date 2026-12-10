@@ -202,16 +202,18 @@ export function killGroup(
   /** The graceful stop reached the service (true), or could not (false). */
   onSent: (sent: boolean) => void = () => undefined,
 ): Error | null {
+  if (isWin && isPtyChild(child) && signal !== 'SIGKILL') {
+    child.interrupt();
+    onSent(true);
+    return null;
+  }
+  if (isWin && isPtyChild(child) && !child.pid)
+    return child.kill() ? null : new Error('the terminal could not be ended');
   if (!child?.pid) return null;
   if (isWin) {
     if (signal === 'SIGKILL') {
       taskkilled.add(child);
       return forceKillTree(child.pid);
-    }
-    if (isPtyChild(child)) {
-      child.interrupt();
-      onSent(true);
-      return null;
     }
     // An npm/pnpm `.cmd` service makes cmd.exe ask «Terminate batch job
     // (Y/N)?» on stdin after Ctrl+C: an ended stdin answers it with EOF
@@ -246,7 +248,9 @@ export function markStop(
   asked: Set<number>,
   child: object & { pid?: number | undefined },
 ): void {
-  if ((isWin || isPtyChild(child)) && child.pid != null) asked.add(child.pid);
+  if (isPtyChild(child) && !child.pid)
+    return child.whenPid((pid) => asked.add(pid));
+  if ((isWin || isPtyChild(child)) && child.pid) asked.add(child.pid);
 }
 
 /** The services a forced `taskkill /F` was run on. */
@@ -309,7 +313,10 @@ export function forceKillTrees(
 ): void {
   const deadline = now() + budgetMs;
   for (const child of children) {
-    if (!child.pid) continue;
+    if (!child.pid) {
+      if (isPtyChild(child)) child.kill('SIGKILL');
+      continue;
+    }
     const left = deadline - now();
     if (!isWin || left <= 0) {
       killGroup(child, 'SIGKILL');
