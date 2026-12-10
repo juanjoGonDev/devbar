@@ -181,7 +181,7 @@ jobs:
       # shell scripts, taskkill vs signals, file locks), and so does how
       # long a refused loopback connect takes, so their tests run on every
       # runner, not only on the ubuntu `ci` job.
-      - name: Tests — updates, shutdown, session resume, terminals, port checks and gh reports
+      - name: Tests — updates, shutdown, session resume, port checks and gh reports
         run: >-
           pnpm test
           tests/ports-http-probe.test.ts
@@ -199,13 +199,19 @@ jobs:
           tests/process-stop-tree.test.ts
           tests/process-windows-job.test.ts
           tests/process-manager-windows-tree.test.ts
-          tests/process-manager-pty-real.test.ts
-          tests/process-pty-child.test.ts
           tests/prescript-confirm-window.test.ts
           tests/main-confirm-queue.test.ts
           tests/main-startup.test.ts
           tests/postpone-choices.test.ts
           tests/gh-issue.test.ts
+
+      # A real pseudo-terminal per OS (ConPTY on Windows), on its own so its
+      # consoles never race the Ctrl+C tests above.
+      - name: Tests — interactive terminal
+        run: >-
+          pnpm test
+          tests/process-manager-pty-real.test.ts
+          tests/process-pty-child.test.ts
 
       - name: Build and verify macOS release
         if: matrix.os == 'macos'

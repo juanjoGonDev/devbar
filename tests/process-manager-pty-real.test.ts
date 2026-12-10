@@ -6,6 +6,7 @@ import { ProcessManager } from '../src/process-manager.js';
 import { loadPty } from '../src/process/pty-loader.js';
 import { extractLogPorts } from '../src/ports/log-urls.js';
 import { STOP_GRACE_MS } from '../src/process/spawn.js';
+import { stripAnsi } from '../src/process/log-filters.js';
 
 const CMD = makeCommandId('g1', 'c1');
 const posix = process.platform !== 'win32';
@@ -37,6 +38,8 @@ async function until(check: () => boolean, ms = 8000): Promise<void> {
 const text = (pm: ProcessManager): string[] =>
   pm.getLogs(CMD).map((entry) => entry.line);
 
+const plain = (pm: ProcessManager): string[] => text(pm).map(stripAnsi);
+
 describe('src/process-manager.ts — a real pseudo-terminal', () => {
   const managers: ProcessManager[] = [];
   afterEach(async () => {
@@ -54,7 +57,7 @@ describe('src/process-manager.ts — a real pseudo-terminal', () => {
     managers.push(pm);
     pm.start(CMD);
     await until(() => pm.getState(CMD).status !== 'running');
-    expect(text(pm), JSON.stringify(text(pm))).toContain('tty=true');
+    expect(plain(pm), JSON.stringify(text(pm))).toContain('tty=true');
     expect(text(pm).some((line) => line.includes('no disponible'))).toBe(false);
   });
 
@@ -85,7 +88,7 @@ describe('src/process-manager.ts — a real pseudo-terminal', () => {
     expect(pm.getState(CMD).errorCount).toBe(1);
     const flake = pm
       .getLogs(CMD)
-      .find((entry) => entry.line.startsWith('ERROR: known flake'));
+      .find((entry) => stripAnsi(entry.line).startsWith('ERROR: known flake'));
     expect(flake, JSON.stringify(text(pm))).toMatchObject({
       silenced: true,
       level: null,
@@ -108,7 +111,7 @@ describe('src/process-manager.ts — a real pseudo-terminal', () => {
     const pm = setup(`node -e "setInterval(() => console.log('tick'), 100)"`);
     managers.push(pm);
     pm.start(CMD);
-    await until(() => text(pm).includes('tick'));
+    await until(() => plain(pm).includes('tick'));
     const result = await pm.stop(CMD);
     expect(result.ok).toBe(true);
     expect(pm.getState(CMD).status).toBe('stopped');
