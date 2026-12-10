@@ -56,9 +56,10 @@ interface Loaded {
 
 export function systemOf(
   platform: string,
-  version: string,
+  version: unknown,
 ): { platform: string; windowsBuild?: number } {
-  const build = Number(version.split('.')[2]);
+  const build =
+    typeof version === 'string' ? Number(version.split('.')[2]) : Number.NaN;
   return platform === 'win32' && Number.isInteger(build) && build > 0
     ? { platform, windowsBuild: build }
     : { platform };

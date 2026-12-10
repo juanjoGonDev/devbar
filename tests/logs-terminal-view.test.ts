@@ -374,5 +374,6 @@ describe('renderer/logs/terminal-view.ts', () => {
     });
     expect(systemOf('win32', '10.0')).toEqual({ platform: 'win32' });
     expect(systemOf('darwin', '14.5.0')).toEqual({ platform: 'darwin' });
+    expect(systemOf('win32', undefined)).toEqual({ platform: 'win32' });
   });
 });
