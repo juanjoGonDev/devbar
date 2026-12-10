@@ -18,6 +18,33 @@ export interface TerminalHost {
 export interface TerminalHostOptions {
   onInput: (data: string) => void;
   onLeave: () => void;
+  platform: string;
+  windowsBuild?: number;
+}
+
+interface KeyLike {
+  key: string;
+  type: string;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+}
+
+type KeyVerdict = 'leave' | 'copy' | 'paste' | 'terminal';
+
+export function keyVerdict(
+  event: KeyLike,
+  platform: string,
+  hasSelection: boolean,
+): KeyVerdict {
+  if (event.key === 'F6') return 'leave';
+  if (platform === 'darwin' || !event.ctrlKey || event.altKey || event.metaKey)
+    return 'terminal';
+  const key = event.key.toLowerCase();
+  if (key === 'c' && (event.shiftKey || hasSelection)) return 'copy';
+  if (key === 'v') return 'paste';
+  return 'terminal';
 }
 
 const THEME = {
@@ -39,14 +66,31 @@ export function mountTerminal(
     fontSize: 12.5,
     scrollback: 5000,
     allowProposedApi: false,
+    screenReaderMode: true,
     theme: THEME,
+    ...(options.platform === 'win32' && options.windowsBuild
+      ? {
+          windowsPty: {
+            backend: 'conpty' as const,
+            buildNumber: options.windowsBuild,
+          },
+        }
+      : {}),
   });
   const fitter = new FitAddon();
   terminal.loadAddon(fitter);
   terminal.open(element);
   terminal.attachCustomKeyEventHandler((event) => {
-    if (event.key !== 'F6') return true;
-    if (event.type === 'keydown') options.onLeave();
+    const verdict = keyVerdict(
+      event,
+      options.platform,
+      terminal.hasSelection(),
+    );
+    if (verdict === 'terminal') return true;
+    if (event.type !== 'keydown') return false;
+    if (verdict === 'leave') options.onLeave();
+    if (verdict === 'copy' && terminal.hasSelection())
+      void navigator.clipboard.writeText(terminal.getSelection());
     return false;
   });
   const input = terminal.onData((data) => {

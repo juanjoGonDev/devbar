@@ -24,7 +24,8 @@ interface FakeTerminal {
   addons: unknown[];
   input: ((data: string) => void) | null;
   inputDisposed: boolean;
-  keys: ((event: { key: string; type: string }) => boolean) | null;
+  keys: ((event: Partial<KeyboardEvent>) => boolean) | null;
+  selection: string;
 }
 
 vi.mock('@xterm/xterm', () => ({
@@ -44,6 +45,7 @@ vi.mock('@xterm/xterm', () => ({
         input: null,
         inputDisposed: false,
         keys: null,
+        selection: '',
       };
       state.terminals.push(this.fake);
     }
@@ -64,9 +66,15 @@ vi.mock('@xterm/xterm', () => ({
       this.fake.opened = element;
     }
     attachCustomKeyEventHandler(
-      handler: (event: { key: string; type: string }) => boolean,
+      handler: (event: Partial<KeyboardEvent>) => boolean,
     ) {
       this.fake.keys = handler;
+    }
+    hasSelection() {
+      return this.fake.selection !== '';
+    }
+    getSelection() {
+      return this.fake.selection;
     }
     onData(listener: (data: string) => void) {
       this.fake.input = listener;
@@ -107,7 +115,8 @@ vi.mock('@xterm/addon-fit', () => ({
   },
 }));
 
-const { mountTerminal } = await import('../renderer/terminal/xterm-host.js');
+const { keyVerdict, mountTerminal } =
+  await import('../renderer/terminal/xterm-host.js');
 
 describe('renderer/terminal/xterm-host.ts', () => {
   beforeEach(() => {
@@ -122,6 +131,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal(element, {
       onInput: (d) => typed.push(d),
       onLeave: () => undefined,
+      platform: 'linux',
     });
     const fake = state.terminals[0];
     expect(fake?.opened).toBe(element);
@@ -140,6 +150,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => (left += 1),
+      platform: 'linux',
     });
     const keys = state.terminals[0]?.keys;
     expect(keys?.({ key: 'Tab', type: 'keydown' })).toBe(true);
@@ -148,10 +159,97 @@ describe('renderer/terminal/xterm-host.ts', () => {
     expect(left).toBe(1);
   });
 
+  it('copies and pastes with Ctrl on Windows and Linux instead of sending control keys', async () => {
+    const copied: string[] = [];
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        clipboard: {
+          writeText: (text: string) => (copied.push(text), Promise.resolve()),
+        },
+      },
+    });
+    mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+      platform: 'win32',
+    });
+    const fake = state.terminals[0];
+    const keys = fake?.keys;
+    const ctrl = {
+      ctrlKey: true,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+    };
+    expect(keys?.({ ...ctrl, key: 'c', type: 'keydown' })).toBe(true);
+    if (fake) fake.selection = 'npm ERR!';
+    expect(keys?.({ ...ctrl, key: 'c', type: 'keydown' })).toBe(false);
+    expect(keys?.({ ...ctrl, key: 'v', type: 'keydown' })).toBe(false);
+    await Promise.resolve();
+    expect(copied).toEqual(['npm ERR!']);
+  });
+
+  it('decides which keys stay with the program', () => {
+    const ctrl = {
+      ctrlKey: true,
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+    };
+    expect(
+      keyVerdict({ ...ctrl, key: 'c', type: 'keydown' }, 'linux', false),
+    ).toBe('terminal');
+    expect(
+      keyVerdict(
+        { ...ctrl, key: 'C', shiftKey: true, type: 'keydown' },
+        'linux',
+        false,
+      ),
+    ).toBe('copy');
+    expect(
+      keyVerdict({ ...ctrl, key: 'c', type: 'keydown' }, 'darwin', true),
+    ).toBe('terminal');
+    expect(
+      keyVerdict(
+        { ...ctrl, key: 'v', altKey: true, type: 'keydown' },
+        'linux',
+        false,
+      ),
+    ).toBe('terminal');
+    expect(
+      keyVerdict(
+        { ...ctrl, key: 'F6', ctrlKey: false, type: 'keydown' },
+        'darwin',
+        false,
+      ),
+    ).toBe('leave');
+  });
+
+  it('turns on screen reader support and tells xterm about ConPTY on Windows', () => {
+    mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+      platform: 'win32',
+      windowsBuild: 22631,
+    });
+    expect(state.terminals[0]?.options).toMatchObject({
+      screenReaderMode: true,
+      windowsPty: { backend: 'conpty', buildNumber: 22631 },
+    });
+    mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+      platform: 'linux',
+    });
+    expect(state.terminals[1]?.options.windowsPty).toBeUndefined();
+  });
+
   it('writes, resets, focuses and disposes the terminal', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      platform: 'linux',
     });
     const fake = state.terminals[0];
     host.write('hi');
@@ -169,6 +267,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      platform: 'linux',
     });
     expect(host.fit()).toEqual({ cols: 100, rows: 40 });
     expect(state.fits).toBe(1);
@@ -178,6 +277,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      platform: 'linux',
     });
     state.proposed = undefined;
     expect(host.fit()).toBeNull();

@@ -30,6 +30,7 @@ export interface TerminalViewDeps {
   mount: (element: HTMLElement, options: TerminalHostOptions) => TerminalHost;
   watched: () => WatchedRun | null;
   hasFocus: () => boolean;
+  system: { platform: string; windowsBuild?: number };
   readPreference: () => boolean;
   writePreference: (terminal: boolean) => void;
   onModeChange: (terminal: boolean) => void;
@@ -51,6 +52,16 @@ interface Loaded {
   live: boolean;
   end: number;
   run: number;
+}
+
+export function systemOf(
+  platform: string,
+  version: string,
+): { platform: string; windowsBuild?: number } {
+  const build = Number(version.split('.')[2]);
+  return platform === 'win32' && Number.isInteger(build) && build > 0
+    ? { platform, windowsBuild: build }
+    : { platform };
 }
 
 const NO_TERMINAL: TerminalSnapshot = {
@@ -95,6 +106,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
         if (loaded?.live) void deps.api.writeTerminal(loaded.id, data);
       },
       onLeave: () => deps.button.focus(),
+      ...deps.system,
     });
     return host;
   }

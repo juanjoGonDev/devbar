@@ -252,6 +252,10 @@ const api: DevBarApi = {
   // OS synchronously at load time.
   platform: process.platform,
   arch: process.arch,
+  systemVersion:
+    typeof process.getSystemVersion === 'function'
+      ? process.getSystemVersion()
+      : '',
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   getChangelog: () => ipcRenderer.invoke('updates:changelog'),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),

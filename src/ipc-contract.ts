@@ -415,6 +415,8 @@ export interface DevBarApi
   /** The CPU architecture (Node's `process.arch`: 'arm64' | 'x64' | …). Static
    *  value, shown next to the platform in «Acerca de». */
   arch: string;
+  /** The OS version (`process.getSystemVersion()`), e.g. «10.0.22631». */
+  systemVersion: string;
   /**
    * Whether this build shipped the dev simulation panel — true for any dev run
    * and for a `DEVBAR_DEV_PANEL=1` package, false for a normal build. Gates

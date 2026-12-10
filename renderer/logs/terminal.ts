@@ -2,7 +2,7 @@ import { mountTerminal } from '../terminal/xterm-host.js';
 import { isRunning } from '../log-status.js';
 import { terminalEl, terminalToggleBtn } from './elements.js';
 import { readPref, writePref } from './row-prefs.js';
-import { createTerminalView } from './terminal-view.js';
+import { createTerminalView, systemOf } from './terminal-view.js';
 import { installScopeHooks, itemById, view } from './view.js';
 
 const VIEW_KEY = 'devbar.logs.view';
@@ -23,6 +23,7 @@ export const terminalView = createTerminalView({
     };
   },
   hasFocus: () => document.hasFocus(),
+  system: systemOf(window.api.platform, window.api.systemVersion),
   readPreference: () => readPref(VIEW_KEY) !== 'lines',
   writePreference: (terminal) =>
     writePref(VIEW_KEY, terminal ? 'terminal' : 'lines'),

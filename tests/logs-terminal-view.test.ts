@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   createTerminalView,
+  systemOf,
   type TerminalViewDeps,
   type WatchedRun,
 } from '../renderer/logs/terminal-view.js';
@@ -95,6 +96,7 @@ function harness(options: { preference?: boolean } = {}) {
     },
     watched: () => run,
     hasFocus: () => focus,
+    system: { platform: 'linux' },
     readPreference: () => options.preference ?? true,
     writePreference: (terminal) => saved.push(terminal),
     onModeChange: (terminal) => modes.push(terminal),
@@ -363,5 +365,14 @@ describe('renderer/logs/terminal-view.ts', () => {
     h.host()?.leave();
     expect(document.activeElement).toBe(h.button);
     h.button.remove();
+  });
+
+  it('reads the Windows build xterm needs from the OS version', () => {
+    expect(systemOf('win32', '10.0.22631')).toEqual({
+      platform: 'win32',
+      windowsBuild: 22631,
+    });
+    expect(systemOf('win32', '10.0')).toEqual({ platform: 'win32' });
+    expect(systemOf('darwin', '14.5.0')).toEqual({ platform: 'darwin' });
   });
 });
