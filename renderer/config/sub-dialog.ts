@@ -43,6 +43,7 @@ export interface SubDialogElements {
   envEditor: HTMLElement;
   inheritGroupEnvRow: HTMLElement;
   inheritGroupEnv: HTMLInputElement;
+  terminal: HTMLSelectElement;
   cwd: HTMLInputElement;
   cwdPick: HTMLButtonElement;
   warn: HTMLInputElement;
@@ -231,6 +232,8 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
       !isCommand && item && 'inheritGroupEnv' in item
         ? item.inheritGroupEnv
         : false;
+
+    els.terminal.value = item?.terminal ?? '';
 
     // (auto-start lives in the commands list, not in this sheet.)
 
@@ -425,6 +428,10 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
       args,
       env: envEditorHandle ? envEditorHandle.getEntries() : [],
       inheritGroupEnv: els.inheritGroupEnv.checked,
+      terminal:
+        els.terminal.value === 'pty' || els.terminal.value === 'pipe'
+          ? els.terminal.value
+          : null,
       cwd: els.cwd.value.trim(),
       warnRegex: els.warn.value.trim(),
       errorRegex: els.error.value.trim(),

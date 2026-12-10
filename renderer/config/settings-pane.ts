@@ -17,6 +17,7 @@ export interface SettingsPaneElements {
   silenceWarnings: HTMLInputElement;
   silenceErrors: HTMLInputElement;
   maxLogLines: HTMLInputElement;
+  interactiveTerminal: HTMLInputElement;
   notifySuccess: HTMLInputElement;
   showHiddenGroupsFold: HTMLInputElement;
   showHiddenWorkflowsFold: HTMLInputElement;
@@ -89,6 +90,7 @@ export function createSettingsPane(
       els.silenceWarnings,
       els.silenceErrors,
       els.maxLogLines,
+      els.interactiveTerminal,
       els.notifySuccess,
       els.showHiddenGroupsFold,
       els.showHiddenWorkflowsFold,
@@ -108,6 +110,7 @@ export function createSettingsPane(
     els.silenceWarnings.checked = !!s.silenceWarnings;
     els.silenceErrors.checked = !!s.silenceErrors;
     els.notifySuccess.checked = s.notifySuccess !== false;
+    els.interactiveTerminal.checked = s.interactiveTerminal !== false;
     els.showHiddenGroupsFold.checked = s.showHiddenGroupsFold !== false;
     els.showHiddenWorkflowsFold.checked = s.showHiddenWorkflowsFold === true;
   }
@@ -167,6 +170,7 @@ export function createSettingsPane(
       silenceWarnings: els.silenceWarnings.checked,
       silenceErrors: els.silenceErrors.checked,
       maxLogLines,
+      interactiveTerminal: els.interactiveTerminal.checked,
       notifySuccess: els.notifySuccess ? els.notifySuccess.checked : true,
       showHiddenGroupsFold: els.showHiddenGroupsFold.checked,
       showHiddenWorkflowsFold: els.showHiddenWorkflowsFold.checked,
@@ -311,6 +315,7 @@ export function createSettingsPane(
   els.autostart.addEventListener('change', persistSettings);
   els.resumeWindow.addEventListener('change', persistSettings);
   els.autoUpdate.addEventListener('change', persistSettings);
+  els.interactiveTerminal.addEventListener('change', persistSettings);
   els.silenceWarnings.addEventListener('change', persistSettings);
   els.silenceErrors.addEventListener('change', persistSettings);
   if (els.maxLogLines) {

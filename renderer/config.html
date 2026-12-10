@@ -286,6 +286,23 @@
             </section>
           </div>
           <div class="settings-group">
+            <h2 class="settings-group-title">Ejecución</h2>
+            <section class="settings-card settings-group-card">
+              <label class="toggle">
+                <input type="checkbox" id="set-interactive-terminal" />
+                <span class="settings-row-label"
+                  >Terminal interactiva
+                  <small
+                    >Los procesos se lanzan en una terminal: pueden preguntarte
+                    y les respondes desde los logs, flechas incluidas. Cada
+                    comando o acción puede volver al modo clásico. Aplica al
+                    reiniciar el proceso.</small
+                  ></span
+                >
+              </label>
+            </section>
+          </div>
+          <div class="settings-group">
             <h2 class="settings-group-title">Filtros globales</h2>
             <section class="settings-card settings-group-card">
               <label class="toggle">
@@ -1380,6 +1397,14 @@
               </button>
             </div>
             <div class="sheet-section-body" id="sf-sec-exec-body">
+              <div class="sheet-row">
+                <label for="sf-terminal">Terminal</label>
+                <select id="sf-terminal">
+                  <option value="">Según los ajustes</option>
+                  <option value="pty">Terminal interactiva</option>
+                  <option value="pipe">Clásico (sin terminal)</option>
+                </select>
+              </div>
               <!-- Pre-scripts only. -->
               <div class="sheet-row" id="sf-timeout-row" hidden>
                 <label for="sf-timeout-secs">Timeout</label>

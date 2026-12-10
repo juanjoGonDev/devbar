@@ -26,6 +26,7 @@ import type {
   Action,
   Command,
   ConfirmConfig,
+  TerminalChoice,
   EnvEntry,
   Group,
   PreScript,
@@ -139,6 +140,10 @@ export function normalizeSchedule(value: unknown): Schedule {
   };
 }
 
+function normalizeTerminal(value: unknown): { terminal?: TerminalChoice } {
+  return value === 'pty' || value === 'pipe' ? { terminal: value } : {};
+}
+
 function normalizeConfirm(value: UnknownRecord): ConfirmConfig {
   const confirm = value.confirm === true;
   const confirmSecs = !confirm
@@ -219,6 +224,7 @@ export function normalizeCommand(value: unknown): Command {
     schedule: normalizeSchedule(raw.schedule),
     maxLogLines: clampMaxLogLinesOrNull(raw.maxLogLines),
     link: normalizeCommandLink(raw.link),
+    ...normalizeTerminal(raw.terminal),
     ...normalizeConfirm(raw),
   };
 }
@@ -241,6 +247,7 @@ export function normalizeAction(value: unknown): Action {
     env: normalizeEnvEntries(raw.env),
     inheritGroupEnv,
     schedule: normalizeSchedule(raw.schedule),
+    ...normalizeTerminal(raw.terminal),
     ...normalizeConfirm(raw),
   };
 }
@@ -256,6 +263,7 @@ export function normalizePreScript(value: unknown): PreScript {
     inheritGroupEnv:
       typeof raw.inheritGroupEnv === 'boolean' ? raw.inheritGroupEnv : false,
     timeoutMs: clampTimeoutOrNull(raw.timeoutMs),
+    ...normalizeTerminal(raw.terminal),
     ...normalizeConfirm(raw),
   };
 }

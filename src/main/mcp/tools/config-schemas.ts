@@ -123,6 +123,12 @@ const runFields = {
   command: z.string().min(1).max(10_000).describe('The command line.'),
   args: z.array(z.string().max(10_000)).max(200).optional(),
   env: env.optional(),
+  terminal: z
+    .enum(['default', 'pty', 'pipe'])
+    .optional()
+    .describe(
+      '`pty`: a pseudo-terminal (it can ask, colours on); `pipe`: plain pipes; `default`: the global setting.',
+    ),
 };
 
 export const GROUP_INPUT = {

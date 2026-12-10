@@ -22,6 +22,9 @@ export interface Schedule {
 
 type ConfirmOnTimeout = 'confirm' | 'cancel';
 
+/** How one item runs: absent follows Settings › Ejecución › Terminal interactiva. */
+export type TerminalChoice = 'pty' | 'pipe';
+
 export interface ConfirmConfig {
   confirm: boolean;
   confirmSecs: number | null;
@@ -81,6 +84,7 @@ export interface Command extends ConfirmConfig {
   maxLogLines: number | null;
   /** Absent in old stores and backups; the normaliser fills `{ mode: 'auto' }`. */
   link?: CommandLink;
+  terminal?: TerminalChoice;
 }
 
 export interface Action extends ConfirmConfig {
@@ -93,6 +97,7 @@ export interface Action extends ConfirmConfig {
   env: EnvEntry[];
   inheritGroupEnv: boolean;
   schedule: Schedule;
+  terminal?: TerminalChoice;
 }
 
 export interface PreScript extends ConfirmConfig {
@@ -103,6 +108,7 @@ export interface PreScript extends ConfirmConfig {
   env: EnvEntry[];
   inheritGroupEnv: boolean;
   timeoutMs: number | null;
+  terminal?: TerminalChoice;
 }
 
 /** A pipeline's reference to a script defined in its OWN group's `preScripts`. */
@@ -346,6 +352,11 @@ export interface GlobalSettings {
    * a kill) DevBar brings back what was running when it opens again.
    */
   resumeWindow: ResumeWindow;
+  /**
+   * Run commands, actions and pre-scripts in a pseudo-terminal, so they can
+   * ask and be answered from the logs. Each one can opt out (`terminal`).
+   */
+  interactiveTerminal: boolean;
   /** The MCP server for AI assistants; changed only by `setMcpEnabled`. */
   mcp: McpSettings;
 }

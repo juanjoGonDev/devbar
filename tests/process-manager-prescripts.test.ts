@@ -63,6 +63,7 @@ const GLOBAL_SETTINGS: GlobalSettings = {
   showHiddenWorkflowsFold: false,
   autoUpdate: true,
   resumeWindow: '10m',
+  interactiveTerminal: false,
   mcp: {
     enabled: false,
     transport: 'stdio',

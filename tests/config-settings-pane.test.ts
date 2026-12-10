@@ -20,6 +20,7 @@ function settings(extra: Partial<GlobalSettings> = {}): GlobalSettings {
     showHiddenWorkflowsFold: true,
     autoUpdate: false,
     resumeWindow: '10m',
+    interactiveTerminal: true,
     mcp: {
       enabled: false,
       transport: 'stdio',
@@ -191,6 +192,19 @@ describe('renderer/config/settings-pane.ts', () => {
       expect(win.callCount('saveSettings')).toBe(1);
       await win.settle('saveSettings', settings());
       expect(toastText()).toBe('Ajustes guardados');
+    });
+
+    it('shows the interactive terminal on and saves it off', async () => {
+      win = await openConfigWindow();
+      await answerBystanderSettingsReads(win);
+      await win.settle('getSettings', settings());
+      const toggle = input('set-interactive-terminal');
+      expect(toggle.checked).toBe(true);
+      toggle.checked = false;
+      toggle.dispatchEvent(new Event('change'));
+      expect(win.argsFor('saveSettings').at(-1)?.[0]).toMatchObject({
+        interactiveTerminal: false,
+      });
     });
 
     it('puts the stored values back and says so when a save fails', async () => {

@@ -65,6 +65,7 @@ const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   showHiddenWorkflowsFold: false,
   autoUpdate: true,
   resumeWindow: DEFAULT_RESUME_WINDOW,
+  interactiveTerminal: true,
   mcp: {
     enabled: false,
     transport: 'stdio',
@@ -388,6 +389,7 @@ export function saveGlobalSettings(
   next.showHiddenGroupsFold = Boolean(next.showHiddenGroupsFold);
   next.showHiddenWorkflowsFold = Boolean(next.showHiddenWorkflowsFold);
   next.autoUpdate = Boolean(next.autoUpdate);
+  next.interactiveTerminal = next.interactiveTerminal !== false;
   next.resumeWindow = isResumeWindow(next.resumeWindow)
     ? next.resumeWindow
     : DEFAULT_RESUME_WINDOW;

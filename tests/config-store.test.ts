@@ -330,6 +330,7 @@ describe('src/config-store/store.ts', () => {
         showHiddenWorkflowsFold: false,
         autoUpdate: true,
         resumeWindow: '10m',
+        interactiveTerminal: true,
         mcp: {
           enabled: false,
           transport: 'stdio',
