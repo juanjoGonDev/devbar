@@ -94,7 +94,7 @@ export const AUTONOMY_TOOLS: readonly ToolDef[] = [
     requiresAutonomy: true,
     title: 'List pending prompts',
     description:
-      'List the confirmations and questions waiting for an answer that you may answer in autonomous mode: confirmations of what you started, scheduled runs, and questions raised by processes (marked `verified: false` when DevBar did not launch the asker).',
+      'List the confirmations and questions waiting for an answer that you may answer in autonomous mode: confirmations of what you started, scheduled runs, questions raised by processes and prompts detected in their terminals (marked `verified: false` when DevBar did not launch the asker).',
     input: {},
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (_args, ctx) =>
