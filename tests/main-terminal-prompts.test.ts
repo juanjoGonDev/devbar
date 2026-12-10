@@ -101,6 +101,8 @@ describe('src/main/terminal-prompts.ts', () => {
     if (!choice || !secret) throw new Error('nothing asked');
     expect(askContext(choice, '').clickToConfirm).toBe(true);
     expect(askContext(secret, '').clickToConfirm).toBeUndefined();
+    expect(askContext(secret, '').opensInactive).toBe(true);
+    expect(askContext(choice, '').opensInactive).toBe(true);
   });
 
   it('answers with the word a «yes/no» prompt expects', async () => {

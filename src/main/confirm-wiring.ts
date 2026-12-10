@@ -36,7 +36,7 @@ export function confirmQueueFor(
 }
 
 function isQuiet(context: PrescriptConfirmContext): boolean {
-  return context.clickToConfirm === true && context.postpone !== true;
+  return context.opensInactive === true && context.postpone !== true;
 }
 
 function isTall(context: PrescriptConfirmContext): boolean {

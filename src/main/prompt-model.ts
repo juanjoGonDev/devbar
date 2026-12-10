@@ -152,8 +152,11 @@ export function askContext(
       (input.kind === 'confirm' ? 'Aceptar' : 'Responder'),
     cancelLabel: input.cancelLabel ?? 'Cancelar',
     ...(input.meta.secret ? { secret: true } : {}),
-    ...(input.meta.source === 'terminal_prompt' && input.kind !== 'text'
-      ? { clickToConfirm: true }
+    ...(input.meta.source === 'terminal_prompt'
+      ? {
+          opensInactive: true,
+          ...(input.kind === 'text' ? {} : { clickToConfirm: true }),
+        }
       : {}),
     ...(input.options ? { options: [...input.options] } : {}),
     ...(input.defaultValue === undefined

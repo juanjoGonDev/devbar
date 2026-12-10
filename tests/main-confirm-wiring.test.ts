@@ -77,6 +77,18 @@ describe('src/main/confirm-wiring.ts', () => {
     expect(ctx.opened[0]).toMatchObject({ quiet: true });
   });
 
+  it('opens a detected password prompt without taking the keyboard either', async () => {
+    const ctx = setup();
+    queue = ctx.queue;
+    ctx.queue.ask({
+      ...input('Password:'),
+      kind: 'text',
+      meta: { ...input('').meta, source: 'terminal_prompt', secret: true },
+    });
+    await settle();
+    expect(ctx.opened[0]).toMatchObject({ quiet: true });
+  });
+
   it('pushes the new context to the open window when a question is escalated', async () => {
     const ctx = setup();
     queue = ctx.queue;

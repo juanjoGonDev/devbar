@@ -151,6 +151,7 @@ export interface PrescriptConfirmContext {
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;
+  opensInactive?: boolean;
   kind?: PromptKind;
   message?: string;
   options?: string[];
