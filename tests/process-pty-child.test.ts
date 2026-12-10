@@ -6,7 +6,11 @@ import {
   PtyChild,
   spawnPty,
 } from '../src/process/pty-child.js';
-import { loadPty, resetPtyCache } from '../src/process/pty-loader.js';
+import {
+  loadPty,
+  resetPtyCache,
+  unpackedPath,
+} from '../src/process/pty-loader.js';
 import { markStop } from '../src/process/spawn.js';
 import { fakePtyModule } from './helpers/fake-pty.js';
 
@@ -248,5 +252,21 @@ describe('src/process/pty-loader.ts', () => {
     resetPtyCache();
     expect(loadPty(() => ({}))).toBeNull();
     resetPtyCache();
+  });
+
+  it('loads node-pty from outside the asar, where its worker can start', () => {
+    expect(
+      unpackedPath(
+        'C:\\D\\resources\\app.asar\\node_modules\\node-pty\\lib\\index.js',
+      ),
+    ).toBe(
+      'C:\\D\\resources\\app.asar.unpacked\\node_modules\\node-pty\\lib\\index.js',
+    );
+    expect(unpackedPath('/opt/D/resources/app.asar/node_modules/x.js')).toBe(
+      '/opt/D/resources/app.asar.unpacked/node_modules/x.js',
+    );
+    expect(unpackedPath('/repo/node_modules/node-pty/lib/index.js')).toBe(
+      '/repo/node_modules/node-pty/lib/index.js',
+    );
   });
 });
