@@ -54,6 +54,7 @@ export interface AppWindows {
   ensurePrescriptConfirmWindow: (
     token: string,
     tall?: boolean,
+    quiet?: boolean,
   ) => BrowserWindow;
   /** Drop the config window's unsaved-changes veto (shutdown, explicit close). */
   releaseConfigCloseGuard: () => void;
@@ -206,7 +207,11 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
       return win;
     },
 
-    ensurePrescriptConfirmWindow(token, tall = false): BrowserWindow {
+    ensurePrescriptConfirmWindow(
+      token,
+      tall = false,
+      quiet = false,
+    ): BrowserWindow {
       const win = deps.createWindow({
         width: tall ? 420 : 380,
         // Fixed; CSS ellipsis/wrap handles long commands. Tall enough for
@@ -252,6 +257,7 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
         lost('la ventana se cerró inesperadamente'),
       );
       win.once('ready-to-show', () => {
+        if (quiet) return win.showInactive();
         win.show();
         win.focus();
       });

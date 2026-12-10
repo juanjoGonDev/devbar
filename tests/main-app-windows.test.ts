@@ -310,6 +310,14 @@ describe('src/main/app-windows.ts', () => {
       expect(h.windows[0]?.visible).toBe(true);
     });
 
+    it('shows a quiet one without taking the focus', () => {
+      const h = harness();
+      h.appWindows.ensurePrescriptConfirmWindow('t1', false, true);
+      h.windows[0]?.emit('ready-to-show');
+      expect(h.windows[0]?.visible).toBe(true);
+      expect(h.windows[0]?.focused).toBe(false);
+    });
+
     it('cancels a prompt whose page fails to load, so no queue waits on it', async () => {
       const error = vi
         .spyOn(console, 'error')

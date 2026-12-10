@@ -7,12 +7,12 @@ const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 function setup() {
   const registry = createWindowRegistry(() => null);
-  const opened: { token: string; tall: boolean }[] = [];
+  const opened: { token: string; tall: boolean; quiet?: boolean }[] = [];
   const sent: [string, unknown][] = [];
   const queue = confirmQueueFor(registry, {
     windows: () => ({
-      ensurePrescriptConfirmWindow: (token, tall) => {
-        opened.push({ token, tall });
+      ensurePrescriptConfirmWindow: (token, tall, quiet) => {
+        opened.push({ token, tall, ...(quiet ? { quiet } : {}) });
         const win = {
           isDestroyed: () => false,
           close: () => undefined,
@@ -62,6 +62,19 @@ describe('src/main/confirm-wiring.ts', () => {
     expect(ctx.opened).toEqual([
       { token: expect.any(String) as string, tall: true },
     ]);
+  });
+
+  it('opens a terminal notice without taking the keyboard from what the user types', async () => {
+    const ctx = setup();
+    queue = ctx.queue;
+    ctx.queue.ask({
+      ...input('Overwrite? (y/n)'),
+      kind: 'choice',
+      options: ['y', 'n'],
+      meta: { ...input('').meta, source: 'terminal_prompt' },
+    });
+    await settle();
+    expect(ctx.opened[0]).toMatchObject({ quiet: true });
   });
 
   it('pushes the new context to the open window when a question is escalated', async () => {

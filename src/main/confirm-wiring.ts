@@ -9,6 +9,7 @@ export interface ConfirmWiring {
     ensurePrescriptConfirmWindow: (
       token: string,
       tall: boolean,
+      quiet: boolean,
     ) => ConfirmWindowLike;
   };
   logo: () => string;
@@ -21,7 +22,9 @@ export function confirmQueueFor(
 ): ConfirmQueue {
   return createConfirmQueue({
     openWindow: (token, context) =>
-      wiring.windows().ensurePrescriptConfirmWindow(token, isTall(context)),
+      wiring
+        .windows()
+        .ensurePrescriptConfirmWindow(token, isTall(context), isQuiet(context)),
     logo: wiring.logo,
     running: wiring.running,
     contextChanged: (token, context) => {
@@ -30,6 +33,10 @@ export function confirmQueueFor(
         win.webContents.send('prescriptConfirm:context', context);
     },
   });
+}
+
+function isQuiet(context: PrescriptConfirmContext): boolean {
+  return context.clickToConfirm === true && context.postpone !== true;
 }
 
 function isTall(context: PrescriptConfirmContext): boolean {
