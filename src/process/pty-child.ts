@@ -36,10 +36,11 @@ export interface PtyModule {
 const PTY_COLS = 120;
 const PTY_ROWS = 30;
 export const CTRL_C = '\x03';
-const BATCH_PROMPT = /\(([A-Z])\/[A-Z]\)\?\s*$/;
+const BATCH_PROMPT = /\(([A-Z])\/[A-Z]\)\s*\?\s*$/;
 const ANSI_CSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const BATCH_PROMPT_MS = 5_000;
 const PAGERS = ['PAGER', 'GIT_PAGER', 'SYSTEMD_PAGER'] as const;
+const WINDOWS_PAGERS = ['GIT_PAGER'] as const;
 
 function signalName(signal: number | undefined): NodeJS.Signals | null {
   if (!signal) return null;
@@ -159,7 +160,8 @@ export function spawnPty(
   const env = plainEnv(options.env);
   env.TERM = env.TERM && env.TERM !== 'dumb' ? env.TERM : 'xterm-256color';
   env.COLORTERM = env.COLORTERM ?? 'truecolor';
-  for (const pager of PAGERS) env[pager] = env[pager] ?? 'cat';
+  for (const pager of options.windows ? WINDOWS_PAGERS : PAGERS)
+    env[pager] = env[pager] ?? 'cat';
   return new PtyChild(
     pty.spawn(spec.file, options.windows ? spec.args.join(' ') : spec.args, {
       name: 'xterm-256color',

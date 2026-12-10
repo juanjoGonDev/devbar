@@ -101,6 +101,11 @@ describe('src/process/pty-child.ts', () => {
       { cwd: 'C:\\r', env: {}, windows: true },
     );
     expect(module.spawned[0]?.args).toBe('/d /s /c "pnpm dev"');
+    expect(module.spawned[0]?.options.env).toEqual({
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      GIT_PAGER: 'cat',
+    });
   });
 
   it('streams what the terminal prints to stdout and to raw listeners', async () => {
@@ -148,6 +153,18 @@ describe('src/process/pty-child.ts', () => {
     expect(pty.written).toEqual([CTRL_C, 'S\r']);
     expect(spawned.kill('SIGTERM')).toBe(true);
     expect(pty.killed).toEqual([undefined]);
+  });
+
+  it('answers the batch prompt where the language puts a space before «?»', () => {
+    const module = fakePtyModule();
+    const spawned = spawnPty(
+      module,
+      { file: 'cmd.exe', args: ['/d', '/s', '/c', '"pnpm dev"'] },
+      { cwd: 'C:\\r', env: {}, windows: true },
+    );
+    spawned.interrupt();
+    module.spawned[0]?.emit('Terminer le programme de commandes (O/N) ? ');
+    expect(module.spawned[0]?.written).toEqual([CTRL_C, 'O\r']);
   });
 
   it('never answers a batch prompt on POSIX', () => {
