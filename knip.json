@@ -4,6 +4,7 @@
     "src/entry.ts",
     "src/preload.ts",
     "src/mcp/cli.ts",
+    "src/ask/library.ts",
     "renderer/*.ts",
     "scripts/*.ts",
     "tests/**/*.test.ts"

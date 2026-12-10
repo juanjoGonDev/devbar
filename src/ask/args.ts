@@ -1,6 +1,6 @@
 import { ASK_LIMITS, type AskKind } from './protocol.js';
 
-export interface AskCommand {
+export interface AskQuestion {
   kind: AskKind;
   title: string;
   message?: string;
@@ -9,8 +9,11 @@ export interface AskCommand {
   placeholder?: string;
   timeoutSecs?: number;
   from?: string;
-  json: boolean;
   home?: string;
+}
+
+export interface AskCommand extends AskQuestion {
+  json: boolean;
 }
 
 export type ParsedArgs =
@@ -40,7 +43,7 @@ const VALUE_FLAGS = new Set([
 
 const fail = (error: string): ParsedArgs => ({ ok: false, error });
 
-function checkLimits(command: AskCommand): string | null {
+function checkLimits(command: AskQuestion): string | null {
   if (command.title.trim() === '') return 'La pregunta no puede estar vacía.';
   if (command.title.length > ASK_LIMITS.title)
     return `La pregunta admite como mucho ${String(ASK_LIMITS.title)} caracteres.`;
@@ -51,7 +54,7 @@ function checkLimits(command: AskCommand): string | null {
   return null;
 }
 
-function checkKind(command: AskCommand): string | null {
+function checkKind(command: AskQuestion): string | null {
   const options = command.options ?? [];
   if (command.kind !== 'choice' && options.length > 0)
     return '--option solo vale para choice.';
@@ -72,6 +75,18 @@ function checkKind(command: AskCommand): string | null {
   )
     return '--default de confirm debe ser confirm o cancel.';
   return null;
+}
+
+export function validateQuestion(question: AskQuestion): string | null {
+  const secs = question.timeoutSecs;
+  if (
+    secs !== undefined &&
+    (!Number.isInteger(secs) ||
+      secs < ASK_LIMITS.minSecs ||
+      secs > ASK_LIMITS.maxSecs)
+  )
+    return 'timeoutSecs debe ser un entero entre 1 y 600.';
+  return checkLimits(question) ?? checkKind(question);
 }
 
 function parseTimeout(value: string): number | null {
@@ -122,6 +137,6 @@ export function parseAskArgs(argv: readonly string[]): ParsedArgs {
     ...(options.length > 0 ? { options } : {}),
     ...(timeoutSecs === undefined ? {} : { timeoutSecs }),
   };
-  const error = checkLimits(command) ?? checkKind(command);
+  const error = validateQuestion(command);
   return error ? fail(error) : { ok: true, command };
 }

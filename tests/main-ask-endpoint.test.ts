@@ -5,6 +5,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAsk } from '../src/ask/client.js';
+import { askDevBar, AskUsageError } from '../src/ask/library.js';
 import { askTokenPath } from '../src/ask/protocol.js';
 import { connectSocket } from '../src/mcp/bridge.js';
 import { createConfirmQueue } from '../src/main/confirm-queue.js';
@@ -251,5 +252,46 @@ describe('src/main/ask/ask-endpoint.ts', () => {
     expect(unreachable.code).toBe(3);
     const usage = await ask(['ask', 'confirm']).done;
     expect(usage.code).toBe(4);
+  });
+
+  it('answers a JS caller through the library, like browser-recoder would', async () => {
+    const result = askDevBar(
+      {
+        kind: 'confirm',
+        title: 'https://ejemplo.com quiere usar la cámara',
+        from: 'browser-recoder',
+        timeoutSecs: 30,
+      },
+      { env: { DEVBAR_ASK_HOME: home } },
+    );
+    await until(() => prompts.prompts().length === 1);
+    prompts.answerPrompt(
+      prompts.prompts()[0]?.id ?? '',
+      { decision: 'confirm' },
+      { kind: 'user' },
+    );
+    await expect(result).resolves.toEqual({
+      outcome: 'answered',
+      answer: 'confirm',
+      answeredBy: 'user',
+    });
+  });
+
+  it('refuses a malformed question before calling, and says when DevBar is away', async () => {
+    await expect(
+      askDevBar({ kind: 'choice', title: 'E', options: ['a'] }),
+    ).rejects.toBeInstanceOf(AskUsageError);
+    await expect(
+      askDevBar({ kind: 'text', title: 'R', timeoutSecs: 0 }),
+    ).rejects.toThrow('timeoutSecs');
+    await endpoint.stop();
+    await expect(
+      askDevBar(
+        { kind: 'confirm', title: '¿Sí?' },
+        { env: { DEVBAR_ASK_HOME: home } },
+      ),
+    ).resolves.toEqual({
+      outcome: 'unavailable',
+    });
   });
 });
