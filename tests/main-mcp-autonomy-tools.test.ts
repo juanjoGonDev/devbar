@@ -223,7 +223,7 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
     });
   });
 
-  it('answers a terminal prompt but never sees one that asks for a secret', async () => {
+  it('answers a terminal prompt but never sees a secret or a menu only the terminal can answer', async () => {
     const { h } = await harness();
     const terminal = (secret: boolean) =>
       h.prompts.ask({
@@ -244,6 +244,22 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
         },
       });
     terminal(true);
+    h.prompts.ask({
+      kind: 'confirm',
+      name: 'web',
+      message: '? Pick a template ›',
+      secs: 60,
+      onTimeout: 'cancel',
+      groupName: null,
+      requestedBy: { label: 'web', verified: true },
+      meta: {
+        source: 'terminal_prompt',
+        runOrigin: null,
+        groupId: null,
+        verified: true,
+        needsTerminal: true,
+      },
+    });
     const plain = terminal(false);
     const listed = resultData(await call(h, 'list_pending', {})) as {
       items: { id: string; message: string }[];

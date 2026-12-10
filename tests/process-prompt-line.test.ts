@@ -45,6 +45,20 @@ describe('src/process/prompt-line.ts', () => {
     });
   });
 
+  it('offers the words the prompt asked for, with its default', () => {
+    expect(classifyPromptLine('Continue connecting (yes/no)?')).toMatchObject({
+      answers: ['yes', 'no'],
+    });
+    expect(classifyPromptLine('Really? [YES/no]')).toMatchObject({
+      answers: ['yes', 'no'],
+      defaultValue: 'yes',
+    });
+    expect(classifyPromptLine('Keep it? (N/y)')).toMatchObject({
+      answers: ['y', 'n'],
+      defaultValue: 'n',
+    });
+  });
+
   describe('PromptLineTracker', () => {
     it('follows the last line across chunks, without colours or cursor codes', () => {
       const tracker = new PromptLineTracker();
@@ -93,6 +107,13 @@ describe('src/process/prompt-line.ts', () => {
       tracker.feed('\x1b[?10');
       tracker.feed('49h');
       expect(tracker.inAlternateScreen()).toBe(true);
+    });
+
+    it('holds a title whose terminator is cut right after its escape', () => {
+      const tracker = new PromptLineTracker();
+      tracker.feed('\x1b]0;my title\x1b');
+      tracker.feed('\\? Pick one › ');
+      expect(tracker.lastLine()).toBe('? Pick one › ');
     });
 
     it('drops a broken escape code instead of holding the line back', () => {

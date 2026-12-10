@@ -37,6 +37,7 @@ export function canAnswer(
   if (source === 'terminal_prompt')
     return (
       prompt.meta.secret !== true &&
+      prompt.meta.needsTerminal !== true &&
       autonomyCovers(client, 'process_ask', groupId)
     );
   if (startedByOthers(client, prompt)) return false;

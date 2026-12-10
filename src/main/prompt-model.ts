@@ -40,6 +40,7 @@ export interface PromptMeta {
   askedAt: number;
   askerClientId?: string;
   secret?: boolean;
+  needsTerminal?: boolean;
 }
 
 export interface PendingPrompt {

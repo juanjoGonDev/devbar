@@ -37,7 +37,10 @@ function clean(text: string): string {
   return text.replace(SEQUENCE, replaceSequence).replace(CONTROL, '');
 }
 
-function split(input: string): { ready: string; held: string } {
+export function splitEscapes(input: string): {
+  ready: string;
+  held: string;
+} {
   let text = input;
   let from = 0;
   for (;;) {
@@ -61,7 +64,7 @@ export function createTerminalSanitizer(): TerminalSanitizer {
   let held = '';
   return {
     write(chunk) {
-      const parts = split(held + chunk);
+      const parts = splitEscapes(held + chunk);
       held = parts.held;
       return clean(parts.ready);
     },

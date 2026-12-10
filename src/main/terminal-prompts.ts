@@ -63,13 +63,14 @@ function askInput(
       groupId: target.groupId,
       verified: true,
       ...(match.kind === 'secret' ? { secret: true } : {}),
+      ...(match.kind === 'menu' ? { needsTerminal: true } : {}),
     },
   };
   if (match.kind === 'yesno')
     return {
       ...base,
       kind: 'choice',
-      options: ['y', 'n'],
+      options: match.answers ?? ['y', 'n'],
       ...(match.defaultValue ? { defaultValue: match.defaultValue } : {}),
     };
   if (match.kind === 'secret')

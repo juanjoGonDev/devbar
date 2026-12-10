@@ -103,6 +103,16 @@ describe('src/main/terminal-prompts.ts', () => {
     expect(askContext(secret, '').clickToConfirm).toBeUndefined();
   });
 
+  it('answers with the word a «yes/no» prompt expects', async () => {
+    const h = harness();
+    h.prompts.output(ID, 'Continue connecting (yes/no)? ');
+    h.silence();
+    expect(h.asked[0]?.input.options).toEqual(['yes', 'no']);
+    h.asked[0]?.answer({ decision: 'confirm', resume: true, value: 'yes' });
+    await settle();
+    expect(h.written).toEqual([[ID, 'yes\r']]);
+  });
+
   it('asks for a secret in a hidden field and types it into the terminal', async () => {
     const h = harness();
     h.prompts.output(ID, '[sudo] password for juan: ');
@@ -134,6 +144,7 @@ describe('src/main/terminal-prompts.ts', () => {
     h.prompts.output(ID, '? Pick a framework › - Use arrow-keys');
     h.silence();
     expect(h.asked[0]?.input.confirmLabel).toBe('Abrir terminal');
+    expect(h.asked[0]?.input.meta.needsTerminal).toBe(true);
     h.asked[0]?.answer({ decision: 'confirm', resume: true });
     await settle();
     expect(h.opened).toEqual([ID]);
