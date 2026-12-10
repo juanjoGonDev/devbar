@@ -48,7 +48,7 @@ export type AskReply =
       answer: string | null;
       answeredBy: AskAnsweredBy;
     }
-  | { outcome: 'error'; message: string };
+  | { outcome: 'error'; message: string; denied?: true };
 
 const SOCKET_FILE = 'devbar-ask.sock';
 const TOKEN_FILE = 'token';
@@ -201,7 +201,11 @@ export function parseAskReply(line: string): AskReply | null {
     const value = JSON.parse(line) as Partial<Record<string, unknown>>;
     if (value.outcome === 'error')
       return typeof value.message === 'string'
-        ? { outcome: 'error', message: value.message }
+        ? {
+            outcome: 'error',
+            message: value.message,
+            ...(value.denied === true ? { denied: true as const } : {}),
+          }
         : null;
     if (
       (value.outcome === 'answered' ||

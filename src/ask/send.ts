@@ -25,11 +25,15 @@ interface Target {
   token: string;
 }
 
-function targetFor(question: AskQuestion, deps: SendDeps): Target | null {
+function runTarget(question: AskQuestion, deps: SendDeps): Target | null {
   const endpoint = deps.env.DEVBAR_ASK_ENDPOINT;
   const runToken = deps.env.DEVBAR_ASK_TOKEN;
-  if (!question.home && endpoint && runToken)
-    return { socketPath: endpoint, token: runToken };
+  return !question.home && endpoint && runToken
+    ? { socketPath: endpoint, token: runToken }
+    : null;
+}
+
+function externalTarget(question: AskQuestion, deps: SendDeps): Target | null {
   const home =
     question.home ??
     deps.env.DEVBAR_ASK_HOME ??
@@ -94,7 +98,20 @@ export async function sendAsk(
   question: AskQuestion,
   deps: SendDeps,
 ): Promise<AskReply | null> {
-  const target = targetFor(question, deps);
+  const run = runTarget(question, deps);
+  if (!run) return sendTo(externalTarget(question, deps), question, deps);
+  const reply = await sendTo(run, question, deps);
+  if (reply?.outcome !== 'error' || reply.denied !== true) return reply;
+  return (
+    (await sendTo(externalTarget(question, deps), question, deps)) ?? reply
+  );
+}
+
+async function sendTo(
+  target: Target | null,
+  question: AskQuestion,
+  deps: SendDeps,
+): Promise<AskReply | null> {
   if (!target) return null;
   const socket = await deps.connect(target.socketPath).catch(() => null);
   if (!socket) return null;

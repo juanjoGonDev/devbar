@@ -66,7 +66,7 @@ export function createAskEndpoint(deps: AskEndpointDeps): AskEndpoint {
     const token = sameToken(external, request.token) ? external : '';
     const call = deps.service.ask(request, token);
     if (!call) {
-      send(socket, { outcome: 'error', message: DENIED });
+      send(socket, { outcome: 'error', message: DENIED, denied: true });
       return;
     }
     let answered = false;

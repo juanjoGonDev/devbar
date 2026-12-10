@@ -170,6 +170,9 @@ describe('src/ask/protocol.ts', () => {
       outcome: 'error',
       message: 'no',
     });
+    expect(
+      parseAskReply('{"outcome":"error","message":"no","denied":true}'),
+    ).toEqual({ outcome: 'error', message: 'no', denied: true });
   });
 
   it('finds DevBar’s ask folder on each system', () => {

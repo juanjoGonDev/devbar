@@ -217,15 +217,31 @@ describe('src/main/ask/ask-endpoint.ts', () => {
     expect(prompts.prompts()).toEqual([]);
   });
 
-  it('refuses a token it does not know', async () => {
+  it('refuses a token it does not know when there is no outside door', async () => {
     const { done } = ask(['ask', 'confirm', '¿Sí?'], {
       DEVBAR_ASK_ENDPOINT: endpoint.socketPath,
       DEVBAR_ASK_TOKEN: 'forged',
+      DEVBAR_ASK_HOME: path.join(home, 'missing'),
     });
     const run = await done;
     expect(run.code).toBe(3);
     expect(run.stderr).toContain('Token no válido');
     expect(prompts.prompts()).toEqual([]);
+  });
+
+  it('asks as an outside process once the run that set its token has ended', async () => {
+    const { done } = ask(['ask', 'confirm', '¿Sí?'], {
+      DEVBAR_ASK_ENDPOINT: endpoint.socketPath,
+      DEVBAR_ASK_TOKEN: 'released',
+    });
+    await until(() => prompts.prompts().length === 1);
+    expect(prompts.prompts()[0]?.meta).toMatchObject({ verified: false });
+    prompts.answerPrompt(
+      prompts.prompts()[0]?.id ?? '',
+      { decision: 'confirm' },
+      { kind: 'user' },
+    );
+    await expect(done).resolves.toMatchObject({ code: 0 });
   });
 
   it('cancels the question when the asking process goes away', async () => {
