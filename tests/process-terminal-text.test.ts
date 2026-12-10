@@ -43,8 +43,18 @@ describe('src/process/terminal-text.ts', () => {
     );
   });
 
-  it('flushes an unfinished sequence at the end instead of hiding text', () => {
+  it('drops an unfinished sequence at the end but keeps the text after it', () => {
     expect(clean('tail\x1b[')).toBe('tail');
+    expect(clean('tail\x1b[ été')).toBe('tailété');
+  });
+
+  it('never leaks a title whose terminator is cut between chunks', () => {
+    expect(clean('a\x1b]0;title\x1b', '\\b\n')).toBe('ab\n');
+  });
+
+  it('lets text through at once when a broken code is followed by a line end', () => {
+    const sanitizer = createTerminalSanitizer();
+    expect(sanitizer.write('x\x1b[\nready\n')).toBe('x[\nready\n');
   });
 
   it('cleans a whole stream, UTF-8 split across chunks included', async () => {

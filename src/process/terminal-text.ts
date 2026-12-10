@@ -12,7 +12,9 @@ const ESC = '\x1b';
 const SEQUENCE =
   /\x1b(?:\[([0-?]*)([ -/]*)([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\|[ -/]*[0-OQ-Z\\^-~])/g;
 
-const LEADING = new RegExp(`^(?:${SEQUENCE.source})`);
+const AT = new RegExp(SEQUENCE.source, 'y');
+
+const UNFINISHED = /^\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*|P[^\x1b]*|[ -/]*)/;
 
 const PLAIN_PARAMS = /^[0-9;]*$/;
 
@@ -35,25 +37,38 @@ function clean(text: string): string {
   return text.replace(SEQUENCE, replaceSequence).replace(CONTROL, '');
 }
 
+function split(input: string): { ready: string; held: string } {
+  let text = input;
+  let from = 0;
+  for (;;) {
+    const at = text.indexOf(ESC, from);
+    if (at === -1) return { ready: text, held: '' };
+    AT.lastIndex = at;
+    const sequence = AT.exec(text);
+    if (sequence) {
+      from = at + sequence[0].length;
+      continue;
+    }
+    const rest = text.slice(at);
+    if (rest.length < MAX_HELD && !rest.includes('\n'))
+      return { ready: text.slice(0, at), held: rest };
+    text = text.slice(0, at) + text.slice(at + 1);
+    from = at;
+  }
+}
+
 export function createTerminalSanitizer(): TerminalSanitizer {
   let held = '';
   return {
     write(chunk) {
-      const text = held + chunk;
-      held = '';
-      const lastEsc = text.lastIndexOf(ESC);
-      if (lastEsc !== -1) {
-        const tail = text.slice(lastEsc);
-        if (!LEADING.test(tail) && tail.length < MAX_HELD) {
-          held = tail;
-          return clean(text.slice(0, lastEsc));
-        }
-      }
-      return clean(text);
+      const parts = split(held + chunk);
+      held = parts.held;
+      return clean(parts.ready);
     },
     end() {
+      const rest = held.replace(UNFINISHED, '');
       held = '';
-      return '';
+      return clean(rest);
     },
   };
 }
