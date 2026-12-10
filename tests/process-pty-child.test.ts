@@ -61,6 +61,22 @@ describe('src/process/pty-child.ts', () => {
       TERM: 'xterm-256color',
       PATH: '/bin',
       COLORTERM: 'truecolor',
+      PAGER: 'cat',
+      GIT_PAGER: 'cat',
+      SYSTEMD_PAGER: 'cat',
+    });
+  });
+
+  it('keeps a pager the user chose', () => {
+    const module = fakePtyModule();
+    spawnPty(
+      module,
+      { file: '/bin/sh', args: ['-ic', 'git log'] },
+      { cwd: '/', env: { GIT_PAGER: 'less' }, windows: false },
+    );
+    expect(module.spawned[0]?.options.env).toMatchObject({
+      GIT_PAGER: 'less',
+      PAGER: 'cat',
     });
   });
 
