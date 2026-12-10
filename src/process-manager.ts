@@ -415,7 +415,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
       if (!live(state.status) || !state.child) {
-        this.states.delete(id);
+        this.removeState(id);
         this.logs.delete(id);
       }
     }

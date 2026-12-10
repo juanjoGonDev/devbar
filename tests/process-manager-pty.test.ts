@@ -95,6 +95,8 @@ describe('src/process-manager.ts — interactive terminal', () => {
     pty?.exit(0);
     await tick();
     expect(pm.terminal.snapshot(CMD).live).toBe(false);
+    await pm.stopAll();
+    expect(pm.terminal.snapshot(CMD).interactive).toBe(false);
   });
 
   it('offers no terminal for a run on the classic pipes', async () => {
