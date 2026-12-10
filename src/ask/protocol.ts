@@ -53,15 +53,38 @@ export type AskReply =
 const SOCKET_FILE = 'devbar-ask.sock';
 const TOKEN_FILE = 'token';
 
-export function askSocketPath(home: string, platform: NodeJS.Platform): string {
+const PIPE_PREFIX = '\\\\.\\pipe\\devbar-ask-';
+const PIPE_NAME = /^\\\\\.\\pipe\\devbar-ask-[\w-]{16,64}$/;
+
+export function askSocketPath(
+  home: string,
+  platform: NodeJS.Platform,
+  nonce?: string,
+): string {
   if (platform === 'win32') {
     const digest = createHash('sha256')
       .update(path.win32.resolve(home).toLowerCase())
       .digest('hex')
       .slice(0, 24);
-    return `\\\\.\\pipe\\devbar-ask-${digest}`;
+    return `${PIPE_PREFIX}${nonce ?? digest}`;
   }
   return path.posix.join(home, SOCKET_FILE);
+}
+
+export function tokenFileContent(token: string, socketPath: string): string {
+  return PIPE_NAME.test(socketPath) ? `${token}\n${socketPath}` : token;
+}
+
+export function readTokenFile(
+  content: string,
+  home: string,
+  platform: NodeJS.Platform,
+): { token: string; socketPath: string } | null {
+  const [token = '', pipe = ''] = content.split(/\r?\n/).map((s) => s.trim());
+  if (!token) return null;
+  if (platform !== 'win32')
+    return { token, socketPath: askSocketPath(home, platform) };
+  return PIPE_NAME.test(pipe) ? { token, socketPath: pipe } : null;
 }
 
 export function askTokenPath(home: string, platform: NodeJS.Platform): string {

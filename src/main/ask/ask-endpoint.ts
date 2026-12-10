@@ -5,6 +5,7 @@ import {
   askSocketPath,
   askTokenPath,
   parseAskRequest,
+  tokenFileContent,
   type AskReply,
 } from '../../ask/protocol.js';
 import type { ListeningServer } from '../mcp/socket-endpoint.js';
@@ -46,7 +47,11 @@ function send(socket: Duplex, reply: AskReply): void {
 }
 
 export function createAskEndpoint(deps: AskEndpointDeps): AskEndpoint {
-  const socketPath = askSocketPath(deps.home, deps.platform);
+  const socketPath = askSocketPath(
+    deps.home,
+    deps.platform,
+    deps.platform === 'win32' ? deps.newToken() : undefined,
+  );
   const tokenPath = askTokenPath(deps.home, deps.platform);
   const sockets = new Set<Duplex>();
   let server: ListeningServer | null = null;
@@ -107,7 +112,7 @@ export function createAskEndpoint(deps: AskEndpointDeps): AskEndpoint {
         deps.removeSocket(socketPath);
       }
       external = deps.newToken();
-      deps.writeToken(tokenPath, external);
+      deps.writeToken(tokenPath, tokenFileContent(external, socketPath));
       const candidate = deps.createServer(accept);
       await new Promise<void>((resolve, reject) => {
         const onError = (error: Error): void => reject(error);

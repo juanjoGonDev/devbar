@@ -6,6 +6,8 @@ import {
   exitCodeFor,
   parseAskReply,
   parseAskRequest,
+  readTokenFile,
+  tokenFileContent,
 } from '../src/ask/protocol.js';
 import { isAskLaunch, isBridgeLaunch } from '../src/mcp/launch.js';
 import { shimFiles } from '../src/main/ask/ask-shim.js';
@@ -196,6 +198,27 @@ describe('src/ask/protocol.ts', () => {
     expect(askSocketPath('C:\\a', 'win32')).toMatch(
       /^\\\\\.\\pipe\\devbar-ask-[0-9a-f]{24}$/,
     );
+  });
+
+  it('keeps the random Windows pipe name next to the token, so no one can guess it', () => {
+    const pipe = askSocketPath('C:\\a', 'win32', 'x'.repeat(43));
+    const content = tokenFileContent('tok', pipe);
+    expect(content).toBe(`tok\n${pipe}`);
+    expect(readTokenFile(content, 'C:\\a', 'win32')).toEqual({
+      token: 'tok',
+      socketPath: pipe,
+    });
+    expect(readTokenFile('tok', 'C:\\a', 'win32')).toBeNull();
+    expect(
+      readTokenFile('tok\n\\\\.\\pipe\\other', 'C:\\a', 'win32'),
+    ).toBeNull();
+    const sock = askSocketPath('/h', 'linux');
+    expect(tokenFileContent('tok', sock)).toBe('tok');
+    expect(readTokenFile('tok\n', '/h', 'linux')).toEqual({
+      token: 'tok',
+      socketPath: sock,
+    });
+    expect(readTokenFile('  ', '/h', 'linux')).toBeNull();
   });
 });
 

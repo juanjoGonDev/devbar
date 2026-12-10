@@ -2,7 +2,7 @@ import type { Duplex } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import type { AskQuestion } from './args.js';
 import {
-  askSocketPath,
+  readTokenFile,
   askTokenPath,
   defaultAskHome,
   parseAskReply,
@@ -35,9 +35,11 @@ function targetFor(question: AskQuestion, deps: SendDeps): Target | null {
     deps.env.DEVBAR_ASK_HOME ??
     defaultAskHome(deps.platform, deps.env, deps.userHome);
   try {
-    const token = deps.readFile(askTokenPath(home, deps.platform)).trim();
-    if (!token) return null;
-    return { socketPath: askSocketPath(home, deps.platform), token };
+    return readTokenFile(
+      deps.readFile(askTokenPath(home, deps.platform)),
+      home,
+      deps.platform,
+    );
   } catch {
     return null;
   }
