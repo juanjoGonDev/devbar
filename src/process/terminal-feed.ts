@@ -1,8 +1,11 @@
 import { isPtyChild, type PtyChild } from './pty-child.js';
-import type { TerminalSnapshot } from '../ipc-contract/terminal-api.js';
+import type {
+  TerminalChunk,
+  TerminalSnapshot,
+} from '../ipc-contract/terminal-api.js';
 
 export interface TerminalFeedHooks {
-  data: (id: string, data: string, end: number) => void;
+  data: (chunk: TerminalChunk) => void;
   input?: (id: string) => void;
   ended?: (id: string) => void;
 }
@@ -11,6 +14,7 @@ interface TerminalRun {
   child: PtyChild;
   buffer: string;
   end: number;
+  run: number;
   cols: number;
   rows: number;
   stop: () => void;
@@ -41,6 +45,7 @@ function dimension(value: unknown, max: number): number | null {
 
 export class TerminalFeed {
   private readonly runs = new Map<string, TerminalRun>();
+  private lastRun = 0;
 
   constructor(
     private readonly hooks: TerminalFeedHooks,
@@ -53,6 +58,7 @@ export class TerminalFeed {
       child,
       buffer: '',
       end: 0,
+      run: ++this.lastRun,
       cols: DEFAULT_COLS,
       rows: DEFAULT_ROWS,
       stop: () => undefined,
@@ -60,7 +66,7 @@ export class TerminalFeed {
     const stopRaw = child.onRaw((data) => {
       run.buffer = trimToCap(run.buffer + data, this.cap);
       run.end += data.length;
-      this.hooks.data(id, data, run.end);
+      this.hooks.data({ id, data, end: run.end, run: run.run });
     });
     const exited = (): void => {
       if (this.runs.get(id) === run) this.hooks.ended?.(id);
@@ -91,6 +97,7 @@ export class TerminalFeed {
         live: false,
         data: '',
         end: 0,
+        run: 0,
         cols: DEFAULT_COLS,
         rows: DEFAULT_ROWS,
       };
@@ -99,6 +106,7 @@ export class TerminalFeed {
       live: isLive(run.child),
       data: run.buffer,
       end: run.end,
+      run: run.run,
       cols: run.cols,
       rows: run.rows,
     };

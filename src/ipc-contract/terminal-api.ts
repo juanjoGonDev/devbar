@@ -5,6 +5,7 @@ export interface TerminalSnapshot {
   live: boolean;
   data: string;
   end: number;
+  run: number;
   cols: number;
   rows: number;
 }
@@ -13,6 +14,7 @@ export interface TerminalChunk {
   id: string;
   data: string;
   end: number;
+  run: number;
 }
 
 export interface TerminalApi {

@@ -48,6 +48,7 @@ interface Loaded {
   interactive: boolean;
   live: boolean;
   end: number;
+  run: number;
 }
 
 const NO_TERMINAL: TerminalSnapshot = {
@@ -55,6 +56,7 @@ const NO_TERMINAL: TerminalSnapshot = {
   live: false,
   data: '',
   end: 0,
+  run: 0,
   cols: 0,
   rows: 0,
 };
@@ -115,6 +117,11 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
 
   function append(chunk: TerminalChunk): void {
     if (!loaded || chunk.id !== loaded.id) return;
+    if (chunk.run !== loaded.run) {
+      const run = deps.watched();
+      if (chunk.run > loaded.run && run?.id === chunk.id) void load(run);
+      return;
+    }
     const start = chunk.end - chunk.data.length;
     if (chunk.end <= loaded.end || start > loaded.end) return;
     const fresh = chunk.data.slice(loaded.end - start);
@@ -136,6 +143,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       interactive: snapshot.interactive,
       live: snapshot.live,
       end: snapshot.end,
+      run: snapshot.run,
     };
     size = null;
     if (snapshot.interactive) {

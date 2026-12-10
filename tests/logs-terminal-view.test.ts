@@ -26,6 +26,7 @@ function snapshot(partial: Partial<TerminalSnapshot> = {}): TerminalSnapshot {
     live: true,
     data: '',
     end: 0,
+    run: 1,
     cols: 120,
     rows: 30,
     ...partial,
@@ -196,12 +197,34 @@ describe('renderer/logs/terminal-view.ts', () => {
     h.watch(WEB);
     h.view.sync();
     await flush();
-    h.view.receive({ id: 'cmd:g:web', data: 'bc', end: 3 });
-    h.view.receive({ id: 'cmd:g:web', data: 'cde', end: 5 });
-    h.view.receive({ id: 'cmd:g:api', data: 'x', end: 6 });
-    h.view.receive({ id: 'cmd:g:web', data: 'zz', end: 9 });
-    h.view.receive({ id: 'cmd:g:web', data: 'f', end: 6 });
+    h.view.receive({ id: 'cmd:g:web', data: 'bc', end: 3, run: 1 });
+    h.view.receive({ id: 'cmd:g:web', data: 'cde', end: 5, run: 1 });
+    h.view.receive({ id: 'cmd:g:api', data: 'x', end: 6, run: 1 });
+    h.view.receive({ id: 'cmd:g:web', data: 'zz', end: 9, run: 1 });
+    h.view.receive({ id: 'cmd:g:web', data: 'f', end: 6, run: 1 });
     expect(h.host()?.out).toEqual(['abc', 'de', 'f']);
+  });
+
+  it('reloads instead of drawing a restarted run over the old screen', async () => {
+    const h = harness();
+    h.snapshots.set(
+      'cmd:g:web',
+      Promise.resolve(snapshot({ data: 'old run', end: 7 })),
+    );
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    h.snapshots.set(
+      'cmd:g:web',
+      Promise.resolve(snapshot({ data: 'new run', end: 7, run: 2 })),
+    );
+    h.view.receive({ id: 'cmd:g:web', data: 'new run', end: 7, run: 2 });
+    h.view.receive({ id: 'cmd:g:web', data: 'x', end: 8, run: 0 });
+    await flush();
+    expect(h.host()?.out).toEqual(['new run']);
+    h.view.receive({ id: 'cmd:g:web', data: 'stale', end: 12, run: 1 });
+    h.view.receive({ id: 'cmd:g:web', data: '!', end: 8, run: 2 });
+    expect(h.host()?.out).toEqual(['new run', '!']);
   });
 
   it('holds output that arrives while the snapshot loads', async () => {
@@ -210,9 +233,9 @@ describe('renderer/logs/terminal-view.ts', () => {
     h.snapshots.set('cmd:g:web', pending.promise);
     h.watch(WEB);
     h.view.sync();
-    h.view.receive({ id: 'cmd:g:web', data: 'ab', end: 2 });
-    h.view.receive({ id: 'cmd:g:web', data: 'cd', end: 4 });
-    h.view.receive({ id: 'cmd:g:api', data: 'x', end: 1 });
+    h.view.receive({ id: 'cmd:g:web', data: 'ab', end: 2, run: 1 });
+    h.view.receive({ id: 'cmd:g:web', data: 'cd', end: 4, run: 1 });
+    h.view.receive({ id: 'cmd:g:api', data: 'x', end: 1, run: 1 });
     pending.resolve(snapshot({ data: 'abc', end: 3 }));
     await flush();
     expect(h.host()?.out).toEqual(['abc', 'd']);

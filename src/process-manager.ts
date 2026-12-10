@@ -66,7 +66,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   private closing = false;
   readonly spawnOrigins = new SpawnOrigins();
   readonly terminal = new TerminalFeed({
-    data: (id, data, end) => this.emit('terminal', { id, data, end }),
+    data: (chunk) => this.emit('terminal', chunk),
     input: (id) => this.emit('terminal:input', id),
     ended: (id) => this.emit('terminal:end', id),
   });

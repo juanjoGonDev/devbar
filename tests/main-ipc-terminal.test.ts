@@ -14,6 +14,7 @@ function harness() {
           interactive: id === 'cmd:g1:web',
           live: true,
           data: 'hi',
+          run: 1,
           end: 2,
           cols: 120,
           rows: 30,

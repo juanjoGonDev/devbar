@@ -83,7 +83,7 @@ describe('src/process-manager.ts — interactive terminal', () => {
     const pty = module.spawned[0];
     pty?.emit('\x1b[2J? Continue (y/n) ');
     expect(pushed).toEqual([
-      { id: CMD, data: '\x1b[2J? Continue (y/n) ', end: 21 },
+      { id: CMD, data: '\x1b[2J? Continue (y/n) ', end: 21, run: 1 },
     ]);
     expect(pm.terminal.snapshot(CMD)).toMatchObject({
       interactive: true,
