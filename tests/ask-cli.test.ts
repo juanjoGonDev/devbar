@@ -93,6 +93,14 @@ describe('src/ask/args.ts', () => {
     [['ask', 'text', 'Rama', '--nope'], 'Opción desconocida: --nope'],
     [['ask', 'text', 'Rama', '--default'], 'Falta el valor de --default.'],
     [['ask', 'text', '   '], 'La pregunta no puede estar vacía.'],
+    [
+      ['ask', 'text', 'Rama', '--placeholder', 'x'.repeat(201)],
+      '--placeholder admite como mucho 200 caracteres.',
+    ],
+    [
+      ['ask', 'text', 'Rama', '--default', 'x'.repeat(4001)],
+      '--default admite como mucho 4000 caracteres.',
+    ],
   ])('refuses %j', (argv, error) => {
     expect(parseAskArgs(argv)).toEqual({ ok: false, error });
   });

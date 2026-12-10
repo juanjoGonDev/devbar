@@ -51,6 +51,10 @@ function checkLimits(command: AskQuestion): string | null {
     return `--message admite como mucho ${String(ASK_LIMITS.message)} caracteres.`;
   if ((command.from?.length ?? 0) > ASK_LIMITS.from)
     return `--from admite como mucho ${String(ASK_LIMITS.from)} caracteres.`;
+  if ((command.placeholder?.length ?? 0) > ASK_LIMITS.option)
+    return `--placeholder admite como mucho ${String(ASK_LIMITS.option)} caracteres.`;
+  if ((command.default?.length ?? 0) > ASK_LIMITS.value)
+    return `--default admite como mucho ${String(ASK_LIMITS.value)} caracteres.`;
   return null;
 }
 
