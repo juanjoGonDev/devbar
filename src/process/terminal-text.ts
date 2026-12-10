@@ -14,6 +14,8 @@ const SEQUENCE =
 
 const LEADING = new RegExp(`^(?:${SEQUENCE.source})`);
 
+const PLAIN_PARAMS = /^[0-9;]*$/;
+
 const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1a\x1c-\x1f\x7f]/g;
 
 function replaceSequence(
@@ -23,7 +25,8 @@ function replaceSequence(
   final: string | undefined,
 ): string {
   if (final === undefined) return '';
-  if (final === 'm' && !intermediate && !params?.startsWith('?')) return match;
+  if (final === 'm' && !intermediate && PLAIN_PARAMS.test(params ?? ''))
+    return match;
   if (final === 'G' && (params === '' || params === '1')) return '\r';
   return '';
 }

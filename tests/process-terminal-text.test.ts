@@ -37,6 +37,12 @@ describe('src/process/terminal-text.ts', () => {
     expect(clean('\x1b[?1049h\x1b=\x1b>x\x1b[?2004l\n')).toBe('x\n');
   });
 
+  it('drops colour forms the log view cannot strip, keeping plain ones', () => {
+    expect(clean('\x1b[38:2::255:0:0mred\x1b[0m \x1b[38;5;208mo\x1b[m\n')).toBe(
+      'red\x1b[0m \x1b[38;5;208mo\x1b[m\n',
+    );
+  });
+
   it('flushes an unfinished sequence at the end instead of hiding text', () => {
     expect(clean('tail\x1b[')).toBe('tail');
   });
