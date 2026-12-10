@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { autonomyActive, autonomyCovers } from './autonomy-model.js';
+import { autonomyActive, autonomyAllows } from './autonomy-model.js';
 import type {
   McpAnsweredBy,
   McpClient,
@@ -129,7 +129,7 @@ export function createCalls(
       const once = `${client.id}|${key}`;
       if (policy === 'never') return;
       if (policy === 'first' && deps.firstApprovals.has(once)) return;
-      if (autonomous() && autonomyCovers(client, 'mcp_confirm', null)) {
+      if (autonomous() && autonomyAllows(client, 'mcp_confirm')) {
         pendingAudit.answeredBy = 'auto';
         if (reason) pendingAudit.reason = reason;
         return;

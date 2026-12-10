@@ -136,14 +136,22 @@ export function autonomyActive(client: McpClient | null, now: number): boolean {
   return enabled && (until === null || until > now);
 }
 
+export function autonomyAllows(
+  client: McpClient,
+  operation: McpAutonomyOperation,
+): boolean {
+  return client.autonomy.operations.includes(operation);
+}
+
 export function autonomyCovers(
   client: McpClient,
   operation: McpAutonomyOperation,
   groupId: string | null,
 ): boolean {
   const { autonomy } = client;
-  if (!autonomy.operations.includes(operation)) return false;
-  if (groupId === null) return true;
+  if (!autonomyAllows(client, operation)) return false;
+  if (groupId === null)
+    return client.groups === 'all' && autonomy.groups === 'all';
   const visible = client.groups === 'all' || client.groups.includes(groupId);
   const scoped = autonomy.groups === 'all' || autonomy.groups.includes(groupId);
   return visible && scoped;
