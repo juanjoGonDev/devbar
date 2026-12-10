@@ -25,10 +25,8 @@ Todas las novedades relevantes de DevBar. El formato sigue
   solo si el proceso sigue adelante o si respondes en la terminal.
 - **`devbar ask`: cualquier proceso puede preguntarte.** Un script lanzado
   desde DevBar, o desde tu terminal, puede abrir un diálogo de DevBar con
-  una confirmación, una elección o un texto, y recibir tu respuesta. Para
-  herramientas JavaScript hay también una función que hace lo mismo sin
-  pasar por la línea de comandos. El comando `devbar` se instala en tu PATH
-  desde Ajustes › MCP.
+  una confirmación, una elección o un texto, y recibir tu respuesta. El
+  comando `devbar` se instala en tu PATH desde Ajustes › MCP.
 - **Tu IA puede preguntarte con un diálogo de DevBar.** Un asistente
   conectado por MCP puede hacerte una pregunta (confirmar, elegir o
   escribir) y esperar tu respuesta.
