@@ -27,6 +27,12 @@ import { localEndpoint } from './local-endpoint.js';
 import { mcpRuntime, type McpRuntimeWiring } from './runtime.js';
 import { MCP_TOOLS } from './tools/catalog.js';
 import type { ProblemReports } from '../problem-reports.js';
+import {
+  createAutonomyKeeper,
+  type AutonomyKeeper,
+} from './autonomy-keeper.js';
+import type { PromptDesk } from './prompt-desk.js';
+import { watchPromptAnswers } from './prompt-audit.js';
 
 /**
  * The MCP server wired to the real collaborators: the config store, the disk,
@@ -51,6 +57,7 @@ export interface McpWiring {
   sendSettings(settings: GlobalSettings): void;
   /** Brings Settings up on its MCP section, for a confirmation. */
   showConfirmations(): void;
+  prompts: PromptDesk;
   /** The desktop banner (src/main/notification-banner.ts). */
   showBanner(
     title: string,
@@ -66,6 +73,9 @@ export interface McpParts {
   audit: AuditLog;
   desk: ConfirmDesk;
   home: string;
+  prompts: PromptDesk;
+  settings(): McpSettings;
+  presence: AutonomyKeeper['presence'];
 }
 
 const AUDIT_FILE = 'audit.jsonl';
@@ -109,6 +119,8 @@ export function createMcp(wiring: McpWiring, server: McpServerParts): McpParts {
     now: () => Date.now(),
     newId: () => randomUUID(),
     ...timers,
+    autonomyMaxHours: () =>
+      wiring.configStore.getGlobalSettings().mcp.autonomyMaxHours,
     waiting: (client) =>
       wiring.showBanner(
         'DevBar — MCP',
@@ -146,6 +158,29 @@ export function createMcp(wiring: McpWiring, server: McpServerParts): McpParts {
     },
     closed: (closed) => wiring.send('mcp:confirmClosed', closed),
   });
+  const banner = (title: string, body: string): void =>
+    wiring.showBanner(title, body, {
+      cta: { label: 'Ver', action: 'open-mcp' },
+      record: false,
+    });
+  const keeper = createAutonomyKeeper({
+    clients,
+    now: () => Date.now(),
+    ...timers,
+    started: (client) =>
+      banner(
+        'DevBar — modo autónomo',
+        `«${client.name}» puede responder confirmaciones y preguntas pendientes.`,
+      ),
+    ended: (client, why) =>
+      banner(
+        'DevBar — modo autónomo',
+        `«${client.name}» ya no responde por ti${why === 'expired' ? ': ha caducado' : why === 'session' ? ': terminó su sesión' : ''}.`,
+      ),
+  });
+  watchPromptAnswers({ prompts: wiring.prompts, audit, banner });
+  const settings = (): McpSettings =>
+    wiring.configStore.getGlobalSettings().mcp;
   const control = createMcpControl({
     settings: {
       get: () => wiring.configStore.getGlobalSettings().mcp,
@@ -156,7 +191,15 @@ export function createMcp(wiring: McpWiring, server: McpServerParts): McpParts {
     audit,
     tools: MCP_TOOLS,
     desk,
-    endpoint: server.endpointFor({ clients, audit, desk, home }),
+    endpoint: server.endpointFor({
+      clients,
+      audit,
+      desk,
+      home,
+      prompts: wiring.prompts,
+      settings,
+      presence: keeper.presence,
+    }),
     connectCommand: () =>
       connectCommands({
         platform: wiring.platform,
@@ -167,7 +210,16 @@ export function createMcp(wiring: McpWiring, server: McpServerParts): McpParts {
     restore: (entry) => server.restore(entry),
     changed: (state) => wiring.send('mcp:update', state),
   });
-  return { control, clients, audit, desk, home };
+  return {
+    control,
+    clients,
+    audit,
+    desk,
+    home,
+    prompts: wiring.prompts,
+    settings,
+    presence: keeper.presence,
+  };
 }
 
 /** What main.ts already has at hand. */
@@ -187,6 +239,7 @@ interface McpAppWiring extends McpRuntimeWiring {
   notifications: { showBannerNotification: McpWiring['showBanner'] };
   /** A bug report an assistant proposes: a notice for the user. */
   problemReports: Pick<ProblemReports, 'assistantProposed'>;
+  confirms: McpRuntimeWiring['confirms'] & PromptDesk;
 }
 
 /** The MCP control surface, plus the tap its config tools write through. */
@@ -225,6 +278,7 @@ export function mcpFor(app: McpAppWiring): McpApp {
       sendSettings: settingsPushes(app.registry).sendSettings,
       showConfirmations: () =>
         app.appWindows.ensureConfigWindow({ goto: 'mcp', urgent: true }),
+      prompts: app.confirms,
       showBanner: app.notifications.showBannerNotification,
     },
     {

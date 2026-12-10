@@ -27,6 +27,9 @@ function harness(
     enabled: false,
     transport: 'stdio',
     auditRetentionDays: 30,
+    escalationMinSeconds: 60,
+    autonomyMaxHours: 0,
+    askDefaultTimeoutSecs: 60,
   };
   let listening = false;
   const pushes: McpState[] = [];
@@ -140,7 +143,14 @@ describe('src/main/mcp/mcp-control.ts', () => {
     h.clients.identify({ name: 'claude-code' });
 
     expect(h.control.state()).toMatchObject({
-      settings: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
+      settings: {
+        enabled: false,
+        transport: 'stdio',
+        auditRetentionDays: 30,
+        escalationMinSeconds: 60,
+        autonomyMaxHours: 0,
+        askDefaultTimeoutSecs: 60,
+      },
       clients: [{ id: 'c1', status: 'pending' }],
       connectCommand: COMMANDS,
       listening: false,
@@ -299,6 +309,9 @@ describe('src/main/mcp/mcp-control.ts', () => {
           enabled: true,
           transport: 'stdio',
           auditRetentionDays: 30,
+          escalationMinSeconds: 60,
+          autonomyMaxHours: 0,
+          askDefaultTimeoutSecs: 60,
         }),
         save: () => undefined,
       },
@@ -478,6 +491,9 @@ describe('src/main/mcp/mcp-control.ts', () => {
           enabled: true,
           transport: 'stdio',
           auditRetentionDays: 30,
+          escalationMinSeconds: 60,
+          autonomyMaxHours: 0,
+          askDefaultTimeoutSecs: 60,
         }),
         save: () => undefined,
       },

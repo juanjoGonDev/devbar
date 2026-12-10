@@ -1,8 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { autonomyActive, autonomyCovers } from './autonomy-model.js';
 import type {
+  McpAnsweredBy,
   McpClient,
   McpConfirmPolicy,
 } from '../../ipc-contract/mcp-api.js';
+
+interface PendingAudit {
+  id: string | null;
+  answeredBy?: McpAnsweredBy;
+  reason?: string;
+}
 import type { ConfirmDesk, ConfirmOutcome } from './confirm-desk.js';
 import {
   createRedactor,
@@ -12,6 +21,7 @@ import {
 } from './redact.js';
 import type { SessionDeps } from './session.js';
 import {
+  EarlyOutcome,
   ToolError,
   type ConfigProposal,
   type RunConfirmation,
@@ -60,7 +70,7 @@ export interface Calls {
   call: (def: ToolDef, args: unknown) => Promise<CallToolResult>;
   contextFor: (
     client: McpClient,
-    pendingAudit: { id: string | null },
+    pendingAudit: PendingAudit,
     tool: string,
   ) => ToolContext;
 }
@@ -73,9 +83,10 @@ export function createCalls(
   const allowed = isAllowed;
   const contextFor = (
     client: McpClient,
-    pendingAudit: { id: string | null },
+    pendingAudit: PendingAudit,
     tool: string,
   ): ToolContext => {
+    const callId = randomUUID();
     const groupAllowed = (groupId: string): boolean =>
       client.groups === 'all' || client.groups.includes(groupId);
     const redact: Redactor = client.redactSecrets
@@ -106,15 +117,23 @@ export function createCalls(
       if (outcome !== 'applied')
         throw new ToolError(OUTCOME_ERRORS[outcome], 'rejected', target);
     };
+    const autonomous = (): boolean =>
+      autonomyActive(deps.clients.get(client.id), deps.now());
     /** Asks per the client's policy: never, once per key, or always. */
     const gate = async (
       policy: McpConfirmPolicy,
       key: string,
       asking: () => Promise<void>,
+      reason?: string,
     ): Promise<void> => {
       const once = `${client.id}|${key}`;
       if (policy === 'never') return;
       if (policy === 'first' && deps.firstApprovals.has(once)) return;
+      if (autonomous() && autonomyCovers(client, 'mcp_confirm', null)) {
+        pendingAudit.answeredBy = 'auto';
+        if (reason) pendingAudit.reason = reason;
+        return;
+      }
       await asking();
       if (policy === 'first') deps.firstApprovals.add(once);
     };
@@ -126,34 +145,42 @@ export function createCalls(
         deps.runtime.listGroups().filter((group) => groupAllowed(group.id)),
       groupAllowed,
       confirmRun: (question: RunConfirmation) =>
-        gate(client.confirm[question.scope], question.key, () =>
-          ask(
-            {
-              clientName: client.name,
-              title: question.title,
-              subtitle: question.subtitle,
-              risk: 'executes',
-              diff: [],
-              ...(question.reason ? { reason: question.reason } : {}),
-            },
-            question.subtitle,
-            undefined,
-          ),
+        gate(
+          client.confirm[question.scope],
+          question.key,
+          () =>
+            ask(
+              {
+                clientName: client.name,
+                title: question.title,
+                subtitle: question.subtitle,
+                risk: 'executes',
+                diff: [],
+                ...(question.reason ? { reason: question.reason } : {}),
+              },
+              question.subtitle,
+              undefined,
+            ),
+          question.reason,
         ),
       confirmChange: (proposal: ConfigProposal) =>
-        gate(client.confirm.config, `cfg:${tool}:${proposal.subtitle}`, () =>
-          ask(
-            {
-              clientName: client.name,
-              title: proposal.title,
-              subtitle: proposal.subtitle,
-              risk: proposal.risk,
-              diff: proposal.diff,
-              ...(proposal.reason ? { reason: proposal.reason } : {}),
-            },
-            proposal.subtitle,
-            proposal.diff,
-          ),
+        gate(
+          client.confirm.config,
+          `cfg:${tool}:${proposal.subtitle}`,
+          () =>
+            ask(
+              {
+                clientName: client.name,
+                title: proposal.title,
+                subtitle: proposal.subtitle,
+                risk: proposal.risk,
+                diff: proposal.diff,
+                ...(proposal.reason ? { reason: proposal.reason } : {}),
+              },
+              proposal.subtitle,
+              proposal.diff,
+            ),
+          proposal.reason,
         ),
       now: () => deps.now(),
       sleep: (ms) => deps.sleep(ms),
@@ -169,6 +196,16 @@ export function createCalls(
       // The name the user approved it under, never one the draft claims.
       proposeReport: (draft) =>
         deps.proposeReport({ ...draft, client: client.name }),
+      prompts: deps.prompts,
+      callId,
+      origin: {
+        via: 'mcp',
+        clientId: client.id,
+        clientName: client.name,
+        callId,
+      },
+      autonomous,
+      settings: () => deps.settings(),
       markTemporary: (slice, lifetime) => {
         deps.temporary.add({
           slice,
@@ -188,13 +225,15 @@ export function createCalls(
   const settle = (
     client: McpClient,
     tool: string,
-    pendingAudit: { id: string | null },
+    pendingAudit: PendingAudit,
     entry: {
       target: string;
       result: 'ok' | 'warning' | 'error' | 'rejected';
       summary: string;
       diff?: ToolOutcome['diff'];
       undoToken?: string | undefined;
+      answeredBy?: McpAnsweredBy | undefined;
+      reason?: string | undefined;
     },
   ): void => {
     const summary = entry.summary.slice(0, MAX_SUMMARY);
@@ -208,6 +247,10 @@ export function createCalls(
       summary,
       ...(diff ? { diff } : {}),
       ...(entry.undoToken ? { undoToken: entry.undoToken } : {}),
+      ...answerFields(
+        entry.answeredBy ?? pendingAudit.answeredBy,
+        entry.reason ?? pendingAudit.reason,
+      ),
     };
     if (pendingAudit.id) deps.audit.update(pendingAudit.id, fields);
     else
@@ -221,7 +264,9 @@ export function createCalls(
 
   const call = async (def: ToolDef, args: unknown): Promise<CallToolResult> => {
     const client = current();
-    if (!allowed(client) || !client.scopes[def.scope]) {
+    const blocked =
+      def.requiresAutonomy === true && !autonomyActive(client, deps.now());
+    if (!allowed(client) || !client.scopes[def.scope] || blocked) {
       if (client)
         deps.audit.record({
           clientId: client.id,
@@ -234,7 +279,7 @@ export function createCalls(
       return text(PERMISSION_DENIED(def.name), true);
     }
     deps.clients.recordCall(client.id);
-    const pendingAudit = { id: null as string | null };
+    const pendingAudit: PendingAudit = { id: null };
     try {
       const outcome = await def.run(
         args as never,
@@ -246,9 +291,20 @@ export function createCalls(
         summary: outcome.summary,
         diff: outcome.diff,
         undoToken: outcome.undoToken,
+        answeredBy: outcome.answeredBy,
+        reason: outcome.reason,
       });
       return text(outcome.data, outcome.result === 'error');
     } catch (error) {
+      if (error instanceof EarlyOutcome) {
+        const early = error.outcome;
+        settle(client, def.name, pendingAudit, {
+          target: early.target,
+          result: early.result ?? 'ok',
+          summary: early.summary,
+        });
+        return text(early.data);
+      }
       const failure =
         error instanceof ToolError
           ? error
@@ -265,4 +321,16 @@ export function createCalls(
   };
 
   return { call, contextFor };
+}
+
+const MAX_REASON = 300;
+
+function answerFields(
+  answeredBy: McpAnsweredBy | undefined,
+  reason: string | undefined,
+): { answeredBy?: McpAnsweredBy; reason?: string } {
+  return {
+    ...(answeredBy ? { answeredBy } : {}),
+    ...(reason ? { reason: reason.slice(0, MAX_REASON) } : {}),
+  };
 }

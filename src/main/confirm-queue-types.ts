@@ -63,7 +63,6 @@ export interface ConfirmQueueDeps {
   running?: () => RunningSet;
   newPromptId?: () => string;
   contextChanged?: (token: string, context: PrescriptConfirmContext) => void;
-  answered?: (prompt: PendingPrompt, answer: ConfirmAnswer) => void;
 }
 
 export interface ConfirmQueue {
@@ -115,6 +114,9 @@ export interface ConfirmQueue {
   ) => boolean;
   cancelPrompt: (id: string) => boolean;
   onPromptsChange: (listener: () => void) => () => void;
+  onAnswered: (
+    listener: (prompt: PendingPrompt, answer: ConfirmAnswer) => void,
+  ) => () => void;
   cancelConfirm: () => void;
   /** `at` goes with `later` (the time a postponed install was set to);
    *  `resume`, with an install's answer (default: bring everything back). */

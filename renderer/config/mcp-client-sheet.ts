@@ -99,6 +99,11 @@ const SCOPES: Readonly<Record<ScopeKey, ScopeMeta>> = {
       ['always', 'Preguntar siempre con diff'],
     ],
   },
+  ask: {
+    icon: 'bell',
+    hint: 'Preguntarte cosas en una ventana de DevBar y, en modo autónomo, responder preguntas pendientes.',
+    policies: [['never', 'Sin preguntar']],
+  },
 };
 
 interface Draft {

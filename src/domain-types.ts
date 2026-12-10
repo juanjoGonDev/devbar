@@ -312,6 +312,9 @@ export interface McpSettings {
   transport: McpTransport;
   /** How many days «Actividad» keeps an entry (1–365). */
   auditRetentionDays: number;
+  escalationMinSeconds: number;
+  autonomyMaxHours: number;
+  askDefaultTimeoutSecs: number;
 }
 
 /** «Volver a iniciar lo que estaba en marcha»: how long it holds. */

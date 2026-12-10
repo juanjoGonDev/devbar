@@ -1,3 +1,5 @@
+import { createConfirmQueue } from '../src/main/confirm-queue.js';
+import { DEFAULT_MCP_SETTINGS } from './helpers/mcp-fakes.js';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -71,6 +73,12 @@ function core(temporaryList?: unknown[]) {
       requested: () => undefined,
       closed: () => undefined,
     }),
+    prompts: createConfirmQueue({
+      openWindow: () => ({ isDestroyed: () => false, close: () => undefined }),
+      logo: () => '',
+    }),
+    settings: () => DEFAULT_MCP_SETTINGS,
+    presence: { opened: () => undefined, closed: () => undefined },
   };
 }
 

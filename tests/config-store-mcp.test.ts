@@ -46,6 +46,9 @@ describe('src/config-store/store.ts (MCP)', () => {
       enabled: false,
       transport: 'stdio',
       auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
     });
   });
 
@@ -57,12 +60,18 @@ describe('src/config-store/store.ts (MCP)', () => {
       enabled: true,
       transport: unknown,
       auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
     });
 
     expect(saved.mcp).toEqual({
       enabled: true,
       transport: 'stdio',
       auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
     });
     const reopened = await harness.open({ home: harness.home() });
     expect(reopened.getGlobalSettings().mcp.enabled).toBe(true);
@@ -74,11 +83,21 @@ describe('src/config-store/store.ts (MCP)', () => {
       enabled: true,
       transport: 'stdio',
       auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
     });
 
     const saved = store.saveGlobalSettings({
       theme: 'dark',
-      mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
+      mcp: {
+        enabled: false,
+        transport: 'stdio',
+        auditRetentionDays: 30,
+        escalationMinSeconds: 60,
+        autonomyMaxHours: 0,
+        askDefaultTimeoutSecs: 60,
+      },
     });
 
     expect(saved.theme).toBe('dark');
@@ -101,6 +120,9 @@ describe('src/config-store/store.ts (MCP)', () => {
       enabled: false,
       transport: 'stdio',
       auditRetentionDays: 7,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
     });
     expect(saved.mcp.auditRetentionDays).toBe(7);
     expect(

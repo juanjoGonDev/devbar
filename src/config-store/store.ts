@@ -14,6 +14,12 @@ import type {
 } from '../domain-types.js';
 import { normalizeCustomIcons } from '../custom-icons.js';
 import { AUDIT_RETENTION_DAYS, retentionDays } from '../mcp-audit-labels.js';
+import {
+  ASK_TIMEOUT_SECS,
+  AUTONOMY_MAX_HOURS,
+  clampSetting,
+  ESCALATION_MIN_SECONDS,
+} from '../mcp-prompt-settings.js';
 import { OWNER_ONLY, restrictToOwner } from './owner-only.js';
 import { normalizeWorkflows, pruneWorkflowRefs } from '../workflows.js';
 import {
@@ -63,6 +69,9 @@ const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
     enabled: false,
     transport: 'stdio',
     auditRetentionDays: AUDIT_RETENTION_DAYS.default,
+    escalationMinSeconds: ESCALATION_MIN_SECONDS.default,
+    autonomyMaxHours: AUTONOMY_MAX_HOURS.default,
+    askDefaultTimeoutSecs: ASK_TIMEOUT_SECS.default,
   },
 };
 
@@ -79,6 +88,15 @@ function normalizeMcpSettings(value: unknown): McpSettings {
     enabled: raw.enabled === true,
     transport: 'stdio',
     auditRetentionDays: retentionDays(raw.auditRetentionDays),
+    escalationMinSeconds: clampSetting(
+      raw.escalationMinSeconds,
+      ESCALATION_MIN_SECONDS,
+    ),
+    autonomyMaxHours: clampSetting(raw.autonomyMaxHours, AUTONOMY_MAX_HOURS),
+    askDefaultTimeoutSecs: clampSetting(
+      raw.askDefaultTimeoutSecs,
+      ASK_TIMEOUT_SECS,
+    ),
   };
 }
 

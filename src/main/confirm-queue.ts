@@ -12,6 +12,7 @@ import {
   USER,
   withBy,
   type ConfirmAnswer,
+  type PendingPrompt,
   type PromptMeta,
   type PromptSource,
 } from './prompt-model.js';
@@ -73,6 +74,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
   const pendingConfirms = new Map<string, PendingConfirm>();
   const listeners = new Set<() => void>();
   const promptListeners = new Set<() => void>();
+  const answerListeners = new Set<
+    (prompt: PendingPrompt, answer: ConfirmAnswer) => void
+  >();
   const promptsChanged = (): void => {
     for (const listener of [...promptListeners]) listener();
   };
@@ -92,7 +96,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       if (entry) armEntry(token, entry, ms);
     },
     ...(deps.contextChanged ? { contextChanged: deps.contextChanged } : {}),
-    ...(deps.answered ? { answered: deps.answered } : {}),
+    answered: (prompt, answer) => {
+      for (const listener of [...answerListeners]) listener(prompt, answer);
+    },
     changed: promptsChanged,
   });
   let confirmChain: Promise<void> = Promise.resolve();
@@ -392,6 +398,10 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     onPromptsChange: (listener) => {
       promptListeners.add(listener);
       return () => promptListeners.delete(listener);
+    },
+    onAnswered: (listener) => {
+      answerListeners.add(listener);
+      return () => answerListeners.delete(listener);
     },
     ask: (input) => {
       stepAsideFor('interactive');

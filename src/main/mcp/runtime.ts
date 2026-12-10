@@ -7,6 +7,7 @@ import type {
 } from '../../ipc-contract.js';
 import type { WindowRegistry } from '../renderer-bus.js';
 import { record } from '../remote/validate.js';
+import type { RunOrigin } from '../../run-origin.js';
 import {
   createRuntimeActions,
   type RuntimeActions,
@@ -54,7 +55,7 @@ export interface McpRuntime {
   stopProcess: RuntimeActions['stopProcess'];
   runAction: RuntimeActions['runAction'];
   /** Resolves when the run ends. */
-  runWorkflow(workflowId: string): Promise<unknown>;
+  runWorkflow(workflowId: string, origin?: RunOrigin): Promise<unknown>;
   stopWorkflow(workflowId: string): Outcome;
   /** Groups or workflows changed (status, ports, config): the bus' pulse. */
   onChange(listener: (what: 'groups' | 'workflows') => void): () => void;
@@ -157,10 +158,11 @@ export function mcpRuntime(app: McpRuntimeWiring): McpRuntime {
     },
     logs: (id) => app.processManager.getLogs(id),
     processState: (id) => app.processManager.getState(id),
-    startProcess: (id) => actions.startProcess(id),
+    startProcess: (id, origin) => actions.startProcess(id, origin),
     stopProcess: (id) => actions.stopProcess(id),
-    runAction: (groupId, actionId) => actions.runAction(groupId, actionId),
-    runWorkflow: (id) => actions.runWorkflow(id),
+    runAction: (groupId, actionId, origin) =>
+      actions.runAction(groupId, actionId, origin),
+    runWorkflow: (id, origin) => actions.runWorkflow(id, origin),
     stopWorkflow: (id) => actions.stopWorkflow(id),
     onChange: (listener) => {
       listeners.add(listener);

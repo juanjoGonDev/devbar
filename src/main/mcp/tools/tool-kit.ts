@@ -8,6 +8,7 @@ import type {
   Workflow,
 } from '../../../domain-types.js';
 import type {
+  McpAnsweredBy,
   McpAuditEntry,
   McpAuditResult,
   McpClient,
@@ -15,6 +16,9 @@ import type {
   McpRisk,
   McpScopes,
 } from '../../../ipc-contract/mcp-api.js';
+import type { McpSettings } from '../../../domain-types.js';
+import type { RunOrigin } from '../../../run-origin.js';
+import type { PromptDesk } from '../prompt-desk.js';
 import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
@@ -43,6 +47,12 @@ export class ToolError extends Error {
   }
 }
 
+export class EarlyOutcome extends Error {
+  constructor(readonly outcome: ToolOutcome) {
+    super(outcome.summary);
+  }
+}
+
 export interface ToolOutcome {
   data: unknown;
   target: string;
@@ -50,6 +60,8 @@ export interface ToolOutcome {
   result?: Extract<McpAuditResult, 'ok' | 'warning' | 'error'>;
   diff?: McpDiffLine[];
   undoToken?: string;
+  answeredBy?: McpAnsweredBy;
+  reason?: string;
 }
 
 /** A question for the user before a control or workflow call goes ahead. */
@@ -99,6 +111,11 @@ export interface ToolContext {
   /** Shows the user this client's bug report to review; false when it
    *  sent one too recently. */
   proposeReport(draft: Omit<AssistantDraft, 'client'>): boolean;
+  prompts: PromptDesk;
+  callId: string;
+  origin: RunOrigin;
+  autonomous(): boolean;
+  settings(): McpSettings;
 }
 
 export interface ToolDef<S extends Shape = Shape> {
@@ -108,6 +125,7 @@ export interface ToolDef<S extends Shape = Shape> {
   description: string;
   input: S;
   annotations?: ToolAnnotations;
+  requiresAutonomy?: boolean;
   run(args: z.infer<z.ZodObject<S>>, ctx: ToolContext): Promise<ToolOutcome>;
 }
 

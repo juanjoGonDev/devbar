@@ -20,7 +20,14 @@ function settings(extra: Partial<GlobalSettings> = {}): GlobalSettings {
     showHiddenWorkflowsFold: true,
     autoUpdate: false,
     resumeWindow: '10m',
-    mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
+    mcp: {
+      enabled: false,
+      transport: 'stdio',
+      auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
+    },
     ...extra,
   };
 }

@@ -53,8 +53,8 @@ function harness() {
         secs: context.secs,
         ...(context.escalation ? { note: context.escalation.note } : {}),
       }),
-    answered: (prompt) => answered.push(prompt.id),
   });
+  queue.onAnswered((prompt) => answered.push(prompt.id));
   return { queue, windows, timers, clock, pushed, answered };
 }
 

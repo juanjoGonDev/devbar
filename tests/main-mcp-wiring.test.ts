@@ -1,3 +1,4 @@
+import { createConfirmQueue } from '../src/main/confirm-queue.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,6 +48,13 @@ function harness() {
       },
       showBanner: (title, body, options) =>
         banners.push({ title, body, options }),
+      prompts: createConfirmQueue({
+        openWindow: () => ({
+          isDestroyed: () => false,
+          close: () => undefined,
+        }),
+        logo: () => '',
+      }),
     },
     {
       endpointFor: () => ({
@@ -141,6 +149,9 @@ describe('src/main/mcp/mcp-wiring.ts', () => {
       enabled: true,
       transport: 'stdio',
       auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
     });
     expect(h.sent.at(-1)?.channel).toBe('mcp:update');
   });

@@ -13,6 +13,7 @@ import {
   type ToolDef,
 } from './tool-kit.js';
 import { lineView } from './views.js';
+import { awaitOrAsk } from './autonomy-tools.js';
 
 /**
  * The `control` and `workflows` scopes: start, stop and restart commands, run
@@ -95,7 +96,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      const result = await ctx.runtime.startProcess(t.processId);
+      const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
+      const result = await awaitOrAsk(ctx, starting, t.target);
       if (result.cancelled)
         throw new ToolError(CANCELLED, 'rejected', t.target);
       if (!result.ok)
@@ -170,7 +172,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
           'error',
           t.target,
         );
-      const started = await ctx.runtime.startProcess(t.processId);
+      const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
+      const started = await awaitOrAsk(ctx, starting, t.target);
       if (started.cancelled)
         throw new ToolError(CANCELLED, 'rejected', t.target);
       if (!started.ok)
@@ -227,7 +230,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         processId,
         args.reason,
       );
-      const result = await ctx.runtime.runAction(group.id, action.id);
+      const launching = ctx.runtime.runAction(group.id, action.id, ctx.origin);
+      const result = await awaitOrAsk(ctx, launching, target);
       if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', target);
       if (!result.ok)
         throw new ToolError(
@@ -340,7 +344,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         `wf:${workflow.id}`,
         args.reason,
       );
-      const running = ctx.runtime.runWorkflow(workflow.id);
+      const running = ctx.runtime.runWorkflow(workflow.id, ctx.origin);
+      await awaitOrAsk(ctx, args.wait && running, workflow.name);
       if (!args.wait) {
         running.catch(() => undefined);
         return {
