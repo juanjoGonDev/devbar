@@ -88,7 +88,7 @@ function manager(): InstanceType<typeof ProcessManager> {
   return new ProcessManager({
     getGroup: (id: string) => (id === 'g1' ? current : null),
     listGroups: () => [current],
-    getGlobalSettings: () => ({}) as GlobalSettings,
+    getGlobalSettings: () => ({ interactiveTerminal: false }) as GlobalSettings,
   });
 }
 

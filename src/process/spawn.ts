@@ -19,6 +19,7 @@ import { materializeEnv } from '../groups-model.js';
 import { holdProcess } from './windows-job.js';
 import type { ResolvedTarget } from './state.js';
 import type { SpawnExtras } from './spawn-origins.js';
+import { isPtyChild } from './pty-child.js';
 
 /**
  * The interpreter that runs a user command, per platform.
@@ -206,6 +207,11 @@ export function killGroup(
     if (signal === 'SIGKILL') {
       taskkilled.add(child);
       return forceKillTree(child.pid);
+    }
+    if (isPtyChild(child)) {
+      child.interrupt();
+      onSent(true);
+      return null;
     }
     // An npm/pnpm `.cmd` service makes cmd.exe ask «Terminate batch job
     // (Y/N)?» on stdin after Ctrl+C: an ended stdin answers it with EOF

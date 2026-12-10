@@ -1,17 +1,15 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { isWin } from './platform.js';
 import { expandTilde } from './path-helper.js';
 import { buildCmdline, buildCmdlineWindows } from './parse-command.js';
-import { matchesPattern, stripAnsi } from './process/log-filters.js';
 import { readLines } from './process/line-splitter.js';
+import { recountLevels } from './process/recount.js';
 import { levelDetectors, outputLines } from './process/output-lines.js';
 import {
   buildSpawnArgs,
   forceKillTrees,
   resolveSpawnEnv,
-  serviceSpawnOptions,
-  serviceStdioOptions,
   stopLabel,
 } from './process/spawn.js';
 import { rootExited, stopTree, type StopResult } from './process/stop-tree.js';
@@ -32,6 +30,13 @@ import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
 import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
 import { SpawnOrigins } from './process/spawn-origins.js';
+import {
+  spawnChild,
+  wantedMode,
+  type SpawnedChild,
+} from './process/spawn-child.js';
+import { loadPty } from './process/pty-loader.js';
+import type { PtyModule } from './process/pty-child.js';
 import { live, STOP_FAILED, STOP_STUCK } from './process/stop-messages.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
@@ -59,6 +64,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   /** The quit's cleanup began: nothing new may start behind its stopAll. */
   private closing = false;
   readonly spawnOrigins = new SpawnOrigins();
+  loadPty: () => PtyModule | null = () => loadPty();
   shutdown(): void {
     this.closing = true;
   }
@@ -138,30 +144,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   recount(id: string): void {
     const state = this.states.get(id);
     if (!state) return;
-    const buffer = this.logs.get(id) ?? [],
-      resolved = this.resolveTarget(id),
-      patterns =
-        resolved?.kind === 'command'
-          ? resolved.target.silencedPatterns
-          : { warn: [], error: [] };
-    // Like `outputLines`: a workflow script's levels colour, never count.
-    const counted = resolved?.kind !== 'prescript';
-    let warns = 0,
-      errors = 0;
-    for (const entry of buffer) {
-      const level = entry.originalLevel ?? entry.level;
-      if (!level) continue;
-      const cleaned = stripAnsi(entry.line),
-        silenced = patterns[level].some((pattern) =>
-          matchesPattern(pattern, cleaned),
-        );
-      entry.silenced = silenced;
-      entry.level = silenced ? null : level;
-      if (!silenced && counted) {
-        if (level === 'error') errors++;
-        else warns++;
-      }
-    }
+    const { warns, errors } = recountLevels(
+      this.logs.get(id) ?? [],
+      this.resolveTarget(id),
+    );
     state.warnCount = warns;
     state.errorCount = errors;
     this.emit('change', state);
@@ -270,26 +256,25 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Only services get a job: what an action or a pre-script launches
     // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
     const makeJob = kind === 'command' ? this.jobs.factory() : null;
-    let child: ChildProcessWithoutNullStreams;
-    let childStdio: ReturnType<typeof serviceStdioOptions> | null = null;
+    let spawned: SpawnedChild;
     try {
-      childStdio = serviceStdioOptions(kind === 'command');
-      // Slots 0–2 are always pipes; only internal fd 3 may be extra.
-      child = spawn(spawnSpec.file, spawnSpec.args, {
+      spawned = spawnChild(spawnSpec, {
         cwd,
         env: spawnEnv,
-        shell: false,
-        stdio: childStdio.stdio,
-        ...serviceSpawnOptions(),
-      }) as ChildProcessWithoutNullStreams;
+        isService: kind === 'command',
+        mode: wantedMode(
+          target.terminal,
+          this.configStore.getGlobalSettings().interactiveTerminal !== false,
+        ),
+        pty: this.loadPty,
+      });
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       extras.release?.();
       this.setState(processId, { status: 'stopped', lastError: message });
       return { ok: false, error: message };
-    } finally {
-      childStdio?.release();
     }
+    const { child } = spawned;
     // Into a job at once: everything it starts from now on inherits it. A
     // process it spawns in the microseconds before this call would not.
     this.jobs.attach(child, child.pid, makeJob);
@@ -310,6 +295,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       processId,
       sysLine(`▶ start: ${spawnSpec.description}  (cwd=${cwd})`),
     );
+    if (spawned.fellBack)
+      this.pushLog(
+        processId,
+        sysLine('Terminal interactiva no disponible: se usa el modo clásico'),
+      );
     this.emit('change', this.getState(processId));
     const lines = {
       warnRegex,
@@ -333,8 +323,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       redraw: (entry: LogEntry) => this.replaceLog(processId, entry),
       countsChanged: (state: InternalState) => this.emit('change', state),
     };
-    readLines(child.stdout, outputLines('stdout', lines));
-    readLines(child.stderr, outputLines('stderr', lines));
+    readLines(spawned.stdout, outputLines('stdout', lines));
+    readLines(spawned.stderr, outputLines('stderr', lines));
     child.on('error', (error) => {
       this.pushLog(
         processId,
