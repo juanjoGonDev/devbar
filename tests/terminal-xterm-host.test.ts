@@ -134,6 +134,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal(element, {
       onInput: (d) => typed.push(d),
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'linux',
     });
     const fake = state.terminals[0];
@@ -153,6 +154,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => (left += 1),
+      onLink: () => undefined,
       platform: 'linux',
     });
     const keys = state.terminals[0]?.keys;
@@ -175,6 +177,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'win32',
     });
     const fake = state.terminals[0];
@@ -233,6 +236,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'win32',
       windowsBuild: 22631,
     });
@@ -243,6 +247,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'linux',
     });
     expect(state.terminals[1]?.options.windowsPty).toBeUndefined();
@@ -252,6 +257,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'linux',
     });
     const fake = state.terminals[0];
@@ -259,8 +265,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     host.reset();
     host.focus();
     host.dispose();
-    expect(fake?.written).toEqual(['hi']);
-    expect(fake?.resets).toBe(1);
+    expect(fake?.written).toEqual(['hi', '\x1bc']);
     expect(fake?.focused).toBe(1);
     expect(fake?.disposed).toBe(true);
     expect(fake?.inputDisposed).toBe(true);
@@ -270,6 +275,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'linux',
     });
     expect(host.fit()).toEqual({ cols: 100, rows: 40 });
@@ -280,6 +286,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: () => undefined,
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'linux',
     });
     state.proposed = undefined;
@@ -294,6 +301,7 @@ describe('renderer/terminal/xterm-host.ts', () => {
     const host = mountTerminal({} as HTMLElement, {
       onInput: (d) => typed.push(d),
       onLeave: () => undefined,
+      onLink: () => undefined,
       platform: 'linux',
     });
     const fake = state.terminals[0];
@@ -303,5 +311,22 @@ describe('renderer/terminal/xterm-host.ts', () => {
     for (const done of fake?.pending.splice(0) ?? []) done();
     fake?.input?.('a');
     expect(typed).toEqual(['a']);
+  });
+
+  it('opens links from program output in the browser, never inside DevBar', () => {
+    const links: string[] = [];
+    mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+      onLink: (uri) => links.push(uri),
+      platform: 'linux',
+    });
+    const handler = state.terminals[0]?.options.linkHandler as {
+      activate: (event: unknown, uri: string) => void;
+      allowNonHttpProtocols: boolean;
+    };
+    handler.activate({}, 'https://example.com');
+    expect(links).toEqual(['https://example.com']);
+    expect(handler.allowNonHttpProtocols).toBe(false);
   });
 });

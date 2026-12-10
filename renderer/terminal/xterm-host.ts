@@ -19,6 +19,7 @@ export interface TerminalHost {
 export interface TerminalHostOptions {
   onInput: (data: string) => void;
   onLeave: () => void;
+  onLink: (uri: string) => void;
   platform: string;
   windowsBuild?: number;
 }
@@ -70,6 +71,10 @@ export function mountTerminal(
     allowProposedApi: false,
     screenReaderMode: true,
     theme: THEME,
+    linkHandler: {
+      activate: (_event, uri) => options.onLink(uri),
+      allowNonHttpProtocols: false,
+    },
     ...(options.platform === 'win32' && options.windowsBuild
       ? {
           windowsPty: {
@@ -106,7 +111,7 @@ export function mountTerminal(
         replaying -= 1;
       });
     },
-    reset: () => terminal.reset(),
+    reset: () => terminal.write('\x1bc'),
     fit: () => {
       const size = fitter.proposeDimensions();
       if (!size || !Number.isFinite(size.cols) || !Number.isFinite(size.rows))

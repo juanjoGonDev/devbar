@@ -16,6 +16,7 @@ export interface WatchedRun {
 interface TerminalViewApi {
   getTerminal(processId: string): Promise<TerminalSnapshot>;
   writeTerminal(processId: string, data: string): Promise<unknown>;
+  openExternal(url: string): Promise<unknown>;
   resizeTerminal(
     processId: string,
     cols: number,
@@ -123,6 +124,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
         if (loaded?.live) send(loaded.id, data);
       },
       onLeave: () => deps.button.focus(),
+      onLink: (uri) => void deps.api.openExternal(uri),
       ...deps.system,
     });
     return host;
