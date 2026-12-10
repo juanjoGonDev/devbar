@@ -10,7 +10,7 @@ const MAX_HELD = 4096;
 const ESC = '\x1b';
 
 const SEQUENCE =
-  /\x1b(?:\[([0-?]*)([ -/]*)([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\|[ -/]*[0-OQ-Z\\^-~])/g;
+  /\x1b(?:\[([0-?]*)([ -/]*)([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)|P[^\x1b]*\x1b\\|[ -/]*[0-9:;<=>?@A-OQ-Z\\^-~])/g;
 
 const AT = new RegExp(SEQUENCE.source, 'y');
 
