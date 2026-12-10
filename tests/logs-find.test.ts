@@ -111,6 +111,15 @@ describe('renderer/logs/find.ts', () => {
       expect(elements.findEl.hidden).toBe(false);
     });
 
+    it('leaves Ctrl+F and F3 alone while the terminal hides the lines', () => {
+      document.body.classList.add('terminal-mode');
+      const event = key(document, 'f', { ctrlKey: true });
+      key(document, 'F3');
+      expect(event.defaultPrevented).toBe(false);
+      expect(elements.findEl.hidden).toBe(true);
+      document.body.classList.remove('terminal-mode');
+    });
+
     it('says whether it is open on the root, for the header button', () => {
       expect(document.documentElement.dataset.findOpen).toBe('');
       find.openFind();
