@@ -17,6 +17,7 @@ export interface TerminalHost {
 
 export interface TerminalHostOptions {
   onInput: (data: string) => void;
+  onLeave: () => void;
 }
 
 const THEME = {
@@ -43,6 +44,11 @@ export function mountTerminal(
   const fitter = new FitAddon();
   terminal.loadAddon(fitter);
   terminal.open(element);
+  terminal.attachCustomKeyEventHandler((event) => {
+    if (event.key !== 'F6') return true;
+    if (event.type === 'keydown') options.onLeave();
+    return false;
+  });
   const input = terminal.onData((data) => {
     if (inputEnabled) options.onInput(data);
   });

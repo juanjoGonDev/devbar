@@ -29,6 +29,7 @@ export interface TerminalViewDeps {
   api: TerminalViewApi;
   mount: (element: HTMLElement, options: TerminalHostOptions) => TerminalHost;
   watched: () => WatchedRun | null;
+  hasFocus: () => boolean;
   readPreference: () => boolean;
   writePreference: (terminal: boolean) => void;
   onModeChange: (terminal: boolean) => void;
@@ -39,6 +40,7 @@ export interface TerminalView {
   receive(chunk: TerminalChunk): void;
   toggle(): void;
   refit(): void;
+  focused(): void;
   isActive(): boolean;
 }
 
@@ -92,6 +94,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       onInput: (data) => {
         if (loaded?.live) void deps.api.writeTerminal(loaded.id, data);
       },
+      onLeave: () => deps.button.focus(),
     });
     return host;
   }
@@ -109,7 +112,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
   function refit(): void {
     if (!active() || !host || !loaded) return;
     const next = host.fit();
-    if (!next || !loaded.live) return;
+    if (!next || !loaded.live || !deps.hasFocus()) return;
     if (size && size.cols === next.cols && size.rows === next.rows) return;
     size = next;
     void deps.api.resizeTerminal(loaded.id, next.cols, next.rows);
@@ -198,6 +201,10 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       if (active()) host?.focus();
     },
     refit,
+    focused() {
+      size = null;
+      refit();
+    },
     isActive: active,
   };
 }

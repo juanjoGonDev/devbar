@@ -24,6 +24,7 @@ interface FakeTerminal {
   addons: unknown[];
   input: ((data: string) => void) | null;
   inputDisposed: boolean;
+  keys: ((event: { key: string; type: string }) => boolean) | null;
 }
 
 vi.mock('@xterm/xterm', () => ({
@@ -42,6 +43,7 @@ vi.mock('@xterm/xterm', () => ({
         addons: [],
         input: null,
         inputDisposed: false,
+        keys: null,
       };
       state.terminals.push(this.fake);
     }
@@ -60,6 +62,11 @@ vi.mock('@xterm/xterm', () => ({
     }
     open(element: unknown) {
       this.fake.opened = element;
+    }
+    attachCustomKeyEventHandler(
+      handler: (event: { key: string; type: string }) => boolean,
+    ) {
+      this.fake.keys = handler;
     }
     onData(listener: (data: string) => void) {
       this.fake.input = listener;
@@ -112,7 +119,10 @@ describe('renderer/terminal/xterm-host.ts', () => {
   it('opens a terminal in the element and forwards what is typed', () => {
     const typed: string[] = [];
     const element = { id: 'terminal' } as unknown as HTMLElement;
-    const host = mountTerminal(element, { onInput: (d) => typed.push(d) });
+    const host = mountTerminal(element, {
+      onInput: (d) => typed.push(d),
+      onLeave: () => undefined,
+    });
     const fake = state.terminals[0];
     expect(fake?.opened).toBe(element);
     expect(fake?.addons).toHaveLength(1);
@@ -125,8 +135,24 @@ describe('renderer/terminal/xterm-host.ts', () => {
     expect(typed).toEqual(['a', 'c']);
   });
 
+  it('gives up the keyboard on F6 and keeps every other key', () => {
+    let left = 0;
+    mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => (left += 1),
+    });
+    const keys = state.terminals[0]?.keys;
+    expect(keys?.({ key: 'Tab', type: 'keydown' })).toBe(true);
+    expect(keys?.({ key: 'F6', type: 'keydown' })).toBe(false);
+    expect(keys?.({ key: 'F6', type: 'keyup' })).toBe(false);
+    expect(left).toBe(1);
+  });
+
   it('writes, resets, focuses and disposes the terminal', () => {
-    const host = mountTerminal({} as HTMLElement, { onInput: () => undefined });
+    const host = mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+    });
     const fake = state.terminals[0];
     host.write('hi');
     host.reset();
@@ -140,13 +166,19 @@ describe('renderer/terminal/xterm-host.ts', () => {
   });
 
   it('fits to the element and reports the size it settled on', () => {
-    const host = mountTerminal({} as HTMLElement, { onInput: () => undefined });
+    const host = mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+    });
     expect(host.fit()).toEqual({ cols: 100, rows: 40 });
     expect(state.fits).toBe(1);
   });
 
   it('reports no size while the element cannot be measured', () => {
-    const host = mountTerminal({} as HTMLElement, { onInput: () => undefined });
+    const host = mountTerminal({} as HTMLElement, {
+      onInput: () => undefined,
+      onLeave: () => undefined,
+    });
     state.proposed = undefined;
     expect(host.fit()).toBeNull();
     state.proposed = { cols: Number.NaN, rows: 10 };

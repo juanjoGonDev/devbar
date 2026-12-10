@@ -18,6 +18,7 @@ interface FakeHost extends TerminalHost {
   focused: number;
   size: { cols: number; rows: number } | null;
   type(data: string): void;
+  leave(): void;
 }
 
 function snapshot(partial: Partial<TerminalSnapshot> = {}): TerminalSnapshot {
@@ -42,6 +43,7 @@ function deferred<T>() {
 }
 
 function harness(options: { preference?: boolean } = {}) {
+  let focus = true;
   const button = document.createElement('button');
   const container = document.createElement('div');
   const snapshots = new Map<string, Promise<TerminalSnapshot>>();
@@ -86,11 +88,13 @@ function harness(options: { preference?: boolean } = {}) {
         },
         dispose: () => undefined,
         type: (data) => hostOptions.onInput(data),
+        leave: () => hostOptions.onLeave(),
       };
       host = fake;
       return fake;
     },
     watched: () => run,
+    hasFocus: () => focus,
     readPreference: () => options.preference ?? true,
     writePreference: (terminal) => saved.push(terminal),
     onModeChange: (terminal) => modes.push(terminal),
@@ -108,6 +112,9 @@ function harness(options: { preference?: boolean } = {}) {
     host: () => host,
     watch: (next: WatchedRun | null) => {
       run = next;
+    },
+    focus: (next: boolean) => {
+      focus = next;
     },
   };
 }
@@ -310,5 +317,33 @@ describe('renderer/logs/terminal-view.ts', () => {
       ['cmd:g:web', 100, 40],
       ['cmd:g:web', 90, 20],
     ]);
+  });
+
+  it('lets only the focused window size the terminal, and claims it on focus', async () => {
+    const h = harness();
+    h.focus(false);
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    h.view.refit();
+    expect(h.resizes).toEqual([]);
+    h.focus(true);
+    h.view.focused();
+    h.view.focused();
+    expect(h.resizes).toEqual([
+      ['cmd:g:web', 100, 40],
+      ['cmd:g:web', 100, 40],
+    ]);
+  });
+
+  it('hands the keyboard back to the toolbar on F6', async () => {
+    const h = harness();
+    document.body.append(h.button);
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    h.host()?.leave();
+    expect(document.activeElement).toBe(h.button);
+    h.button.remove();
   });
 });

@@ -22,6 +22,7 @@ export const terminalView = createTerminalView({
       running: item ? isRunning(item) : true,
     };
   },
+  hasFocus: () => document.hasFocus(),
   readPreference: () => readPref(VIEW_KEY) !== 'lines',
   writePreference: (terminal) =>
     writePref(VIEW_KEY, terminal ? 'terminal' : 'lines'),
@@ -33,3 +34,4 @@ installScopeHooks({ shown: () => terminalView.sync() });
 terminalToggleBtn.addEventListener('click', () => terminalView.toggle());
 window.api.onTerminalData((chunk) => terminalView.receive(chunk));
 new ResizeObserver(() => terminalView.refit()).observe(terminalEl);
+window.addEventListener('focus', () => terminalView.focused());
