@@ -53,7 +53,6 @@ function plainEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 }
 
 export class PtyChild extends EventEmitter {
-  readonly pid: number;
   readonly stdout = new PassThrough();
   readonly stderr = new PassThrough();
   readonly stdin: Writable;
@@ -63,7 +62,6 @@ export class PtyChild extends EventEmitter {
 
   constructor(private readonly pty: PtyProcess) {
     super();
-    this.pid = pty.pid;
     this.stdin = new Writable({
       write: (chunk: Buffer | string, _encoding, done) => {
         if (this.exitCode === null && this.signalCode === null)
@@ -83,6 +81,19 @@ export class PtyChild extends EventEmitter {
       this.stdout.end();
       this.stderr.end();
       setImmediate(() => this.emit('close', this.exitCode, this.signalCode));
+    });
+  }
+
+  get pid(): number {
+    return this.pty.pid;
+  }
+
+  whenPid(listener: (pid: number) => void): void {
+    if (this.pid > 0) return listener(this.pid);
+    const stop = this.onRaw(() => {
+      if (this.pid <= 0) return;
+      stop();
+      listener(this.pid);
     });
   }
 

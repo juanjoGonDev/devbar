@@ -28,6 +28,23 @@ function child() {
 }
 
 describe('src/process/pty-child.ts', () => {
+  it('reads the pid a Windows terminal only learns once it connects', () => {
+    const { spawned, pty } = child();
+    const late = pty as unknown as { pid: number };
+    late.pid = 0;
+    const seen: number[] = [];
+    spawned.whenPid((pid) => seen.push(pid));
+    pty.emit('booting');
+    expect(spawned.pid).toBe(0);
+    late.pid = 4242;
+    pty.emit('ready');
+    pty.emit('more');
+    expect(spawned.pid).toBe(4242);
+    expect(seen).toEqual([4242]);
+    spawned.whenPid((pid) => seen.push(pid + 1));
+    expect(seen).toEqual([4242, 4243]);
+  });
+
   it('spawns a colour terminal with the given folder and environment', () => {
     const { spawned, pty } = child();
     expect(isPtyChild(spawned)).toBe(true);

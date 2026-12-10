@@ -285,7 +285,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     this.terminal.follow(processId, child);
     // Into a job at once: everything it starts from now on inherits it. A
     // process it spawns in the microseconds before this call would not.
-    this.jobs.attach(child, child.pid, makeJob);
+    this.jobs.attachWhenKnown(child, makeJob);
     const { warnRegex, errorRegex } = levelDetectors(resolved);
     // Until the process prints a real line, on either stream, a blank one is
     // an rc file starting up — however long that takes.
