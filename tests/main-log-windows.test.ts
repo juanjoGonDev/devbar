@@ -115,6 +115,19 @@ describe('src/main/log-windows.ts', () => {
       });
     });
 
+    it('opens or switches the window onto the terminal when a notice asks', () => {
+      const h = harness();
+      h.logWindows.ensureLogsWindow('cmd:g1:web', { terminal: true });
+      expect(h.windows[0]?.loaded[0]?.options).toEqual({
+        query: { id: 'cmd:g1:web', terminal: '1' },
+      });
+      h.logWindows.ensureLogsWindow('cmd:g1:web', { terminal: true });
+      expect(h.windows[0]?.sent[0]).toEqual({
+        channel: 'logs:select',
+        payload: { processId: 'cmd:g1:web', terminal: true },
+      });
+    });
+
     it('re-selects a detached window even for the same service', () => {
       const h = harness();
       h.logWindows.ensureLogsWindow('cmd:g1:web', { detached: true });

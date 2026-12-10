@@ -269,7 +269,8 @@ describe('src/main/terminal-prompts.ts', () => {
         },
       }),
       logWindows: {
-        ensureLogsWindow: (id) => opened.push(id),
+        ensureLogsWindow: (id, options) =>
+          opened.push(`${id}:${String(options.terminal)}`),
       },
     };
     const prompts = wireTerminalPrompts(app);
@@ -281,7 +282,7 @@ describe('src/main/terminal-prompts.ts', () => {
       groupId: 'g',
       runOrigin: { via: 'user' },
     });
-    expect(opened).toEqual([ID]);
+    expect(opened).toEqual([`${ID}:true`]);
     emitter.emit('terminal:input', ID);
     emitter.emit('terminal:end', ID);
     status = 'stopping';

@@ -64,6 +64,7 @@ installNav({ openScope, jumpToLine });
       logsParams.filter || undefined,
       logsParams.level ?? undefined,
     );
+    if (logsParams.terminal) terminalView.prefer();
   }
 })();
 
@@ -85,7 +86,13 @@ window.api.onLogsSelect((payload) => {
     filterBy(payload.filter);
     return;
   }
-  void selectLog(pid, payload.filter, payload.level ?? undefined);
+  if (payload.terminal && pid === view.processId) {
+    terminalView.prefer();
+    return;
+  }
+  void selectLog(pid, payload.filter, payload.level ?? undefined).then(() => {
+    if (payload.terminal) terminalView.prefer();
+  });
 });
 
 window.api.onLog((payload) => {

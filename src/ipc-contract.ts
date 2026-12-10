@@ -461,6 +461,7 @@ export interface DevBarApi
       scope?: 'all' | 'group';
       groupId?: string | null;
       level?: SilenceLevel | null;
+      terminal?: boolean;
     }) => void,
   ): () => void;
   onBranchesChanged(

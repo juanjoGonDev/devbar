@@ -181,6 +181,20 @@ describe('renderer/logs/terminal-view.ts', () => {
     expect(h.view.isActive()).toBe(false);
   });
 
+  it('switches to the terminal when a notice asks, without changing the saved choice', async () => {
+    const h = harness({ preference: false });
+    h.watch(WEB);
+    h.view.sync();
+    h.view.prefer();
+    expect(h.view.isActive()).toBe(false);
+    await flush();
+    expect(h.view.isActive()).toBe(true);
+    expect(h.host()?.focused).toBe(1);
+    h.view.prefer();
+    expect(h.host()?.focused).toBe(2);
+    expect(h.saved).toEqual([]);
+  });
+
   it('starts on the line view when the reader chose it, and remembers a switch', async () => {
     const h = harness({ preference: false });
     h.watch(WEB);

@@ -187,7 +187,9 @@ export interface TerminalPromptsApp {
     resolveTarget(processId: string): ResolvedTarget | null;
     spawnOrigins: { originOf(processId: string): RunOrigin | null };
   };
-  logWindows: { ensureLogsWindow(processId: string): unknown };
+  logWindows: {
+    ensureLogsWindow(processId: string, options: { terminal: true }): unknown;
+  };
 }
 
 export function wireTerminalPrompts(app: TerminalPromptsApp): TerminalPrompts {
@@ -206,7 +208,8 @@ export function wireTerminalPrompts(app: TerminalPromptsApp): TerminalPrompts {
         runOrigin: processManager.spawnOrigins.originOf(id),
       };
     },
-    openTerminal: (id) => void app.logWindows.ensureLogsWindow(id),
+    openTerminal: (id) =>
+      void app.logWindows.ensureLogsWindow(id, { terminal: true }),
   });
   processManager.on('terminal', ({ id, data }) => prompts.output(id, data));
   processManager.on('terminal:input', (id) => prompts.input(id));

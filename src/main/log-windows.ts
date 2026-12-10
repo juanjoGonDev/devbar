@@ -44,6 +44,7 @@ export interface LogWindows {
       filter?: string | undefined;
       detached?: boolean | undefined;
       level?: 'warn' | 'error' | undefined;
+      terminal?: boolean | undefined;
     },
   ) => BrowserWindow;
   ensureLogsScopeWindow: (
@@ -181,10 +182,12 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
       filter,
       detached,
       level,
+      terminal,
     }: {
       filter?: string | undefined;
       detached?: boolean | undefined;
       level?: 'warn' | 'error' | undefined;
+      terminal?: boolean | undefined;
     } = {},
   ): BrowserWindow {
     const key = detached ? processId : MAIN_LOGS_KEY;
@@ -192,9 +195,10 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
     if (existing && !existing.isDestroyed()) {
       // Re-selecting the log already on screen would clear and refetch it for
       // nothing; only tell the renderer when something actually changes.
-      if (detached || processId !== mainLogsWatching || filter || level) {
+      if (terminal)
+        existing.webContents.send('logs:select', { processId, terminal });
+      else if (detached || processId !== mainLogsWatching || filter || level)
         existing.webContents.send('logs:select', { processId, filter, level });
-      }
       if (!detached) mainLogsWatching = processId;
       existing.show();
       existing.focus();
@@ -203,6 +207,7 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
     const query: Record<string, string> = { id: processId };
     if (filter) query.filter = filter;
     if (level) query.level = level;
+    if (terminal) query.terminal = '1';
     if (detached) query.detached = '1';
     else mainLogsWatching = processId;
     const win = buildLogsWindow({

@@ -40,6 +40,7 @@ export interface TerminalView {
   sync(): void;
   receive(chunk: TerminalChunk): void;
   toggle(): void;
+  prefer(): void;
   refit(): void;
   focused(): void;
   isActive(): boolean;
@@ -232,6 +233,15 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       deps.writePreference(wanted);
       render();
       if (active()) host?.focus();
+    },
+    prefer() {
+      wanted = true;
+      refocus = true;
+      render();
+      if (active()) {
+        refocus = false;
+        host?.focus();
+      }
     },
     refit,
     focused() {
