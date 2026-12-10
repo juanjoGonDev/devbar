@@ -30,18 +30,12 @@ import {
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
 import { createProbeNoise } from './ports/probe-noise.js';
+import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
+import { SpawnOrigins } from './process/spawn-origins.js';
+import { live, STOP_FAILED, STOP_STUCK } from './process/stop-messages.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 
-/** What a service's log says when its stop gave up: its root exited
- * (stuck «Deteniendo…», forced by a retry) or still runs. */
-const STOP_STUCK =
-  '■ No se pudo detener del todo: queda algún proceso. Pulsa «Forzar la detención» para terminarlo.';
-const STOP_FAILED =
-  '■ No se pudo detener. Pulsa Detener para intentarlo de nuevo.';
-/** Running, or still on its way out after a stop. */
-const live = (status: string): boolean =>
-  status === 'running' || status === 'stopping';
 export { deriveColor } from './process/tray-color.js';
 export type { ProcessEntry } from './process/state.js';
 
@@ -64,6 +58,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   readonly probeNoise = createProbeNoise();
   /** The quit's cleanup began: nothing new may start behind its stopAll. */
   private closing = false;
+  readonly spawnOrigins = new SpawnOrigins();
   shutdown(): void {
     this.closing = true;
   }
@@ -242,7 +237,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       DEFAULT_LOG_BUFFER_LIMIT
     );
   }
-  start(processId: string): { ok: boolean; error?: string | undefined } {
+  start(processId: string, origin: RunOrigin = USER_ORIGIN) {
     if (this.closing) return { ok: false, error: 'DevBar se está cerrando' };
     const resolved = this.resolveTarget(processId);
     if (!resolved) return { ok: false, error: 'Process not found' };
@@ -270,7 +265,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
         ? buildCmdlineWindows(target.command, target.args)
         : buildCmdline(target.command, target.args),
       spawnSpec = buildSpawnArgs(cmdline);
-    const spawnEnv = resolveSpawnEnv(resolved);
+    const spawnEnv = resolveSpawnEnv(
+      resolved,
+      this.spawnOrigins.envFor(processId, origin),
+    );
     // Only services get a job: what an action or a pre-script launches
     // (`code .`, `start <app>`, a daemon) breaks away, outliving it.
     const makeJob = kind === 'command' ? this.jobs.factory() : null;

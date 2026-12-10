@@ -237,6 +237,7 @@ const api: DevBarApi = {
       decision,
       ...extras,
     }),
+  onPrescriptConfirmContext: (cb) => subscribe('prescriptConfirm:context', cb),
   quit: () => ipcRenderer.invoke('app:quit'),
   // Static platform value (not IPC) so renderers can adapt their text to the
   // OS synchronously at load time.

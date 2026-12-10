@@ -28,10 +28,12 @@ export interface RuntimeIpcDeps extends RuntimeActionsDeps {
     resolveConfirm: (
       token: string,
       decision: ConfirmDecision,
-      extras?: { at?: number; resume?: boolean },
+      extras?: { at?: number; resume?: boolean; value?: string },
     ) => void;
   };
 }
+
+const MAX_PROMPT_VALUE = 4000;
 
 export function registerRuntimeIpc(
   ipc: IpcRegistrar,
@@ -66,6 +68,10 @@ export function registerRuntimeIpc(
         });
       else if (resume !== undefined)
         deps.confirms.resolveConfirm(token, decision, { resume });
+      else if (typeof raw.value === 'string')
+        deps.confirms.resolveConfirm(token, decision, {
+          value: raw.value.slice(0, MAX_PROMPT_VALUE),
+        });
       else deps.confirms.resolveConfirm(token, decision);
       return { ok: true };
     },

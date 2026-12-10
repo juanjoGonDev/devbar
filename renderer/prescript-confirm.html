@@ -15,9 +15,20 @@
     <div class="pc-card" id="pc-ask">
       <img id="pc-logo" alt="" />
       <p id="pc-group"></p>
+      <p id="pc-asker" hidden></p>
       <h1 id="pc-title"></h1>
+      <p id="pc-escalation" role="status" hidden></p>
       <code id="pc-cmd"></code>
       <p id="pc-detail" hidden></p>
+      <div id="pc-message" tabindex="0" hidden></div>
+      <div
+        id="pc-options"
+        class="pc-options"
+        role="radiogroup"
+        aria-label="Opciones"
+        hidden
+      ></div>
+      <input id="pc-text" type="text" aria-label="Respuesta" hidden />
       <label id="pc-resume" class="pc-resume" hidden>
         <input type="checkbox" id="pc-resume-check" checked />
         <span

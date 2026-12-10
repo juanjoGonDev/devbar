@@ -23,6 +23,7 @@ function handle(): RunHandle {
     totalScripts: 1,
     status: 'running',
     _timedOutScripts: new Set(),
+    origin: { via: 'user' },
   };
 }
 

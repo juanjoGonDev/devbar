@@ -150,6 +150,19 @@ export interface PrescriptConfirmContext {
   /** Only a click says yes: the modal takes focus while the user may be
    *  typing elsewhere, and a stray Enter must not restart DevBar. */
   clickToConfirm?: boolean;
+  kind?: PromptKind;
+  message?: string;
+  options?: string[];
+  defaultValue?: string;
+  placeholder?: string;
+  requestedBy?: PromptRequester;
+  escalation?: { by: string; note: string };
+}
+export type PromptKind = 'confirm' | 'choice' | 'text';
+export interface PromptRequester {
+  label: string;
+  verified: boolean;
+  detail?: string;
 }
 interface ChangelogPayload {
   releases: ReleaseSummary[];
@@ -384,8 +397,11 @@ export interface DevBarApi
     decision: 'confirm' | 'cancel' | 'later',
     /** `at` with `later` (when to install, epoch ms); `resume` with an
      *  update install (bring back what runs). */
-    extras?: { at?: number; resume?: boolean },
+    extras?: { at?: number; resume?: boolean; value?: string },
   ): Promise<SimpleResult>;
+  onPrescriptConfirmContext(
+    callback: (context: PrescriptConfirmContext) => void,
+  ): () => void;
   quit(): Promise<SimpleResult>;
   /**
    * The OS this instance is running on (Node's `process.platform`:

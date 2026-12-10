@@ -146,7 +146,10 @@ export function serviceStdioOptions(isService: boolean): {
  * A command always inherits its group's env; an action or pre-script only
  * does so when it opted in.
  */
-export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
+export function resolveSpawnEnv(
+  resolved: ResolvedTarget,
+  extra: Record<string, string> = {},
+): NodeJS.ProcessEnv {
   let env: NodeJS.ProcessEnv;
   if (resolved.kind === 'command')
     env = enhancedEnv({
@@ -160,7 +163,7 @@ export function resolveSpawnEnv(resolved: ResolvedTarget): NodeJS.ProcessEnv {
     env = enhancedEnv({ ...groupEnv, ...materializeEnv(resolved.target.env) });
   }
   delete env.DEVBAR_INTERNAL_ISOLATED_SERVICE_CONSOLE;
-  return env;
+  return { ...env, ...extra };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
 /**
  * One workflow run's state, and the pure steps over it: a fresh run of a
  * graph, the statuses a settled script or block reads as, the snapshot sent
@@ -89,7 +90,11 @@ export function scriptStatusOf(
 }
 
 /** A fresh run of `pipeline`: every runnable block waiting. */
-export function freshRun(pipeline: Pipeline, runId: number): LiveRun {
+export function freshRun(
+  pipeline: Pipeline,
+  runId: number,
+  origin: RunOrigin = USER_ORIGIN,
+): LiveRun {
   const order = runnableBlocks(pipeline);
   const runnable = new Set(order);
   const blocks = new Map<string, WorkflowBlockRunState>();
@@ -125,6 +130,7 @@ export function freshRun(pipeline: Pipeline, runId: number): LiveRun {
       totalScripts: runnableScriptCount(pipeline),
       status: 'running',
       _timedOutScripts: new Set(),
+      origin,
     },
     // A block the run never reaches is never pending: `readyBlocks` only
     // looks at runnable ones anyway.

@@ -22,14 +22,16 @@ function harness(groups: Group[]) {
   const failing = new Set<string>();
   const calls: string[] = [];
   const states = new Map<string, ProcessState>();
+  const origins: string[] = [];
   const deps: RuntimeActionsDeps = {
     configStore: {
       getGroup: (id) => groups.find((g) => g.id === id) ?? null,
       listGroups: () => groups,
     },
     processManager: {
-      start: (pid) => {
+      start: (pid, origin) => {
         calls.push(`start:${pid}`);
+        origins.push(`start:${origin?.via ?? 'none'}`);
         return { ok: true };
       },
       stop: (pid) => {
@@ -39,8 +41,9 @@ function harness(groups: Group[]) {
       getState: (id) => states.get(id) ?? makeState({ id }),
     },
     workflowRunner: {
-      run: (id, cause) => {
+      run: (id, cause, origin) => {
         calls.push(`run:${id}:${cause}`);
+        origins.push(`run:${origin?.via ?? 'none'}`);
         return Promise.resolve({ ok: true });
       },
       stop: (id) => {
@@ -55,15 +58,22 @@ function harness(groups: Group[]) {
       refreshRemotes: () => Promise.resolve({ changed: false }),
     },
     confirms: {
-      confirmIfNeeded: vi.fn<() => Promise<boolean>>(() =>
-        Promise.resolve(true),
-      ),
+      confirmIfNeeded: (_target, _group, origin) => {
+        origins.push(`confirm:${origin?.via ?? 'none'}`);
+        return Promise.resolve(true);
+      },
     },
     groupErrors: new Map(),
     broadcast: () => calls.push('broadcast'),
     branchesChanged: vi.fn(),
   };
-  return { runtime: createRuntimeActions(deps), calls, states, failing };
+  return {
+    runtime: createRuntimeActions(deps),
+    calls,
+    states,
+    failing,
+    origins,
+  };
 }
 
 const guarded = makeGroup({
@@ -79,6 +89,27 @@ const guarded = makeGroup({
 });
 
 describe('src/main/runtime-actions.ts', () => {
+  describe('run origin', () => {
+    it('says the user started it when nobody says otherwise', async () => {
+      const { runtime, origins } = harness([guarded]);
+      await runtime.startProcess('cmd:g1:web');
+      expect(origins).toEqual(['confirm:user', 'start:user']);
+    });
+
+    it('carries an assistant origin to the confirmation and the spawn', async () => {
+      const { runtime, origins } = harness([guarded]);
+      const mcp = {
+        via: 'mcp' as const,
+        clientId: 'c1',
+        clientName: 'Claude Code',
+        callId: 'x',
+      };
+      await runtime.runAction('g1', 'seed', mcp);
+      await runtime.runWorkflow('wf1', mcp);
+      expect(origins).toEqual(['confirm:mcp', 'start:mcp', 'run:mcp']);
+    });
+  });
+
   describe('needsConfirm', () => {
     it('is true for a command or an action that asks before starting', () => {
       const { runtime } = harness([guarded]);

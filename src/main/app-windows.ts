@@ -51,7 +51,10 @@ export interface AppWindows {
     groupId: string,
     commandId: string,
   ) => BrowserWindow | null;
-  ensurePrescriptConfirmWindow: (token: string) => BrowserWindow;
+  ensurePrescriptConfirmWindow: (
+    token: string,
+    tall?: boolean,
+  ) => BrowserWindow;
   /** Drop the config window's unsaved-changes veto (shutdown, explicit close). */
   releaseConfigCloseGuard: () => void;
   /** The renderer answered the dirty-close prompt: really close now. */
@@ -203,12 +206,12 @@ export function createAppWindows(deps: AppWindowsDeps): AppWindows {
       return win;
     },
 
-    ensurePrescriptConfirmWindow(token): BrowserWindow {
+    ensurePrescriptConfirmWindow(token, tall = false): BrowserWindow {
       const win = deps.createWindow({
-        width: 380,
+        width: tall ? 420 : 380,
         // Fixed; CSS ellipsis/wrap handles long commands. Tall enough for
         // an update install's «Posponer…» view without a scroll.
-        height: 360,
+        height: tall ? 520 : 360,
         frame: false,
         resizable: false,
         alwaysOnTop: true,
