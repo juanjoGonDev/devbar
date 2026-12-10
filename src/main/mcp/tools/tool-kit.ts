@@ -71,6 +71,7 @@ export interface RunConfirmation {
   key: string;
   title: string;
   subtitle: string;
+  groupId: string | null;
   reason?: string | undefined;
 }
 
@@ -80,6 +81,7 @@ export interface ConfigProposal {
   subtitle: string;
   risk: McpRisk;
   diff: McpDiffLine[];
+  groupId: string | null;
   reason?: string | undefined;
 }
 

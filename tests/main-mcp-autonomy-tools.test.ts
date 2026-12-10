@@ -373,4 +373,21 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
       reason: 'run the UI',
     });
   });
+
+  it('still asks for its own call on a group outside the autonomy scope', async () => {
+    const { h, started } = await harness({ enabled: true, groups: ['back'] });
+    h.clients.update(h.clients.list()[0]?.id ?? '', {
+      confirm: { control: 'always' },
+    });
+    h.runtime.startProcess = (id) => {
+      started.push(id);
+      return Promise.resolve({ ok: true });
+    };
+    const pending = call(h, 'start', { group: 'Front', command: 'Vite' });
+    await settle();
+    expect(h.requests).toHaveLength(1);
+    h.desk.answer(h.requests[0]?.id ?? '', 'reject');
+    await pending;
+    expect(started).toEqual([]);
+  });
 });

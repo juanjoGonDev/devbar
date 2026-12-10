@@ -333,6 +333,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
         subtitle: `${entry.tool} · ${entry.target}`,
         risk: 'executes',
         diff,
+        groupId: null,
         reason: args.reason,
       });
       const result = await ctx.changes.restore(entry.undoToken);

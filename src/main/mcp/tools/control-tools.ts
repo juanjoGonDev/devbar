@@ -58,7 +58,7 @@ function ask(
   ctx: ToolContext,
   verb: string,
   noun: keyof typeof NOUNS,
-  subtitle: string,
+  on: { group: Group | null; name: string },
   key: string,
   why: string | undefined,
 ): Promise<void> {
@@ -66,13 +66,13 @@ function ask(
     scope: noun === 'workflow' ? 'workflows' : 'control',
     key: `${verb}:${key}`,
     title: `${ctx.client.name} quiere ${verb} ${NOUNS[noun]}`,
-    subtitle,
+    subtitle: on.group
+      ? `Grupo ${on.group.name} · ${noun} ${on.name}`
+      : `Workflow ${on.name}`,
+    groupId: on.group?.id ?? null,
     reason: why,
   });
 }
-
-const groupSubtitle = (group: Group, noun: string, name: string): string =>
-  `Grupo ${group.name} · ${noun} ${name}`;
 
 const settled = (status: string): boolean =>
   status !== 'running' && status !== 'starting' && status !== 'stopping';
@@ -92,7 +92,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'arrancar',
         'comando',
-        groupSubtitle(t.group, 'comando', t.command.name),
+        { group: t.group, name: t.command.name },
         t.processId,
         args.reason,
       );
@@ -130,7 +130,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'parar',
         'comando',
-        groupSubtitle(t.group, 'comando', t.command.name),
+        { group: t.group, name: t.command.name },
         t.processId,
         args.reason,
       );
@@ -161,7 +161,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'reiniciar',
         'comando',
-        groupSubtitle(t.group, 'comando', t.command.name),
+        { group: t.group, name: t.command.name },
         t.processId,
         args.reason,
       );
@@ -226,7 +226,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'lanzar',
         'acción',
-        groupSubtitle(group, 'acción', action.name),
+        { group, name: action.name },
         processId,
         args.reason,
       );
@@ -340,7 +340,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'lanzar',
         'workflow',
-        `Workflow ${workflow.name}`,
+        { group: null, name: workflow.name },
         `wf:${workflow.id}`,
         args.reason,
       );
@@ -398,7 +398,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         ctx,
         'detener',
         'workflow',
-        `Workflow ${workflow.name}`,
+        { group: null, name: workflow.name },
         `wf:${workflow.id}`,
         args.reason,
       );

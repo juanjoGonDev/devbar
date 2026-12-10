@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { autonomyActive, autonomyAllows } from './autonomy-model.js';
+import { autonomyActive, autonomyCovers } from './autonomy-model.js';
 import type {
   McpAnsweredBy,
   McpClient,
@@ -119,17 +119,26 @@ export function createCalls(
     };
     const autonomous = (): boolean =>
       autonomyActive(deps.clients.get(client.id), deps.now());
+    const covered = (groupId: string | null): boolean => {
+      const live = deps.clients.get(client.id);
+      return (
+        live !== null &&
+        autonomyActive(live, deps.now()) &&
+        autonomyCovers(live, 'mcp_confirm', groupId)
+      );
+    };
     /** Asks per the client's policy: never, once per key, or always. */
     const gate = async (
       policy: McpConfirmPolicy,
       key: string,
       asking: () => Promise<void>,
+      groupId: string | null,
       reason?: string,
     ): Promise<void> => {
       const once = `${client.id}|${key}`;
       if (policy === 'never') return;
       if (policy === 'first' && deps.firstApprovals.has(once)) return;
-      if (autonomous() && autonomyAllows(client, 'mcp_confirm')) {
+      if (covered(groupId)) {
         pendingAudit.answeredBy = 'auto';
         if (reason) pendingAudit.reason = reason;
         return;
@@ -161,6 +170,7 @@ export function createCalls(
               question.subtitle,
               undefined,
             ),
+          question.groupId,
           question.reason,
         ),
       confirmChange: (proposal: ConfigProposal) =>
@@ -180,6 +190,7 @@ export function createCalls(
               proposal.subtitle,
               proposal.diff,
             ),
+          proposal.groupId,
           proposal.reason,
         ),
       now: () => deps.now(),
