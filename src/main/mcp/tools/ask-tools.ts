@@ -91,10 +91,11 @@ async function waitFor(
   ]);
 }
 
-function summaryOf(result: AskResult): string {
+function summaryOf(result: AskResult, kind: Entry['kind']): string {
   if (result.status === 'waiting') return 'esperando respuesta';
   if (result.status === 'cancelled') return 'cancelada';
-  const answer = result.answer ?? '—';
+  const typed = kind === 'text' && result.answer !== null;
+  const answer = typed ? 'Responder' : (result.answer ?? '—');
   return result.status === 'expired' ? `caducó: ${answer}` : answer;
 }
 
@@ -213,7 +214,7 @@ export const ASK_TOOLS: readonly ToolDef[] = [
       return {
         data: result,
         target: args.title ?? args.message.slice(0, 80),
-        summary: summaryOf(result),
+        summary: summaryOf(result, kind),
       };
     },
   }),
@@ -245,7 +246,7 @@ export const ASK_TOOLS: readonly ToolDef[] = [
       return {
         data: result,
         target: args.prompt_id,
-        summary: summaryOf(result),
+        summary: summaryOf(result, entry.kind),
       };
     },
   }),

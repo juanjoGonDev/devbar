@@ -93,6 +93,10 @@ describe('src/main/mcp/tools/ask-tools.ts', () => {
       answer: 'main',
       answered_by: null,
     });
+    const logged = h.audit
+      .list({})
+      .filter((entry) => entry.tool === 'get_prompt_answer');
+    expect(logged.map((entry) => entry.summary)).toEqual(['caducó: Responder']);
   });
 
   it('keeps its own questions out of every assistant’s autonomy', async () => {
