@@ -7,6 +7,7 @@ function harness() {
   const LOGS = { logs: true };
   const writes: [string, unknown][] = [];
   const sizes: [string, unknown, unknown][] = [];
+  const opened: string[] = [];
   registerTerminalIpc(ipc, {
     processManager: {
       terminal: {
@@ -30,15 +31,17 @@ function harness() {
       },
     },
     logWindows: { isLogsWindowSender: (sender) => sender === LOGS },
+    openExternal: (url) => opened.push(url),
   });
-  return { ipc, LOGS, writes, sizes };
+  return { ipc, LOGS, writes, sizes, opened };
 }
 
 describe('src/main/ipc/terminal-ipc.ts', () => {
-  it('registers the three terminal channels', () => {
+  it('registers the terminal channels', () => {
     expect(harness().ipc.channels()).toEqual([
       'terminal:snapshot',
       'terminal:write',
+      'terminal:openLink',
       'terminal:resize',
     ]);
   });
@@ -88,5 +91,21 @@ describe('src/main/ipc/terminal-ipc.ts', () => {
       h.ipc.invokeFrom(h.LOGS, 'terminal:resize', 'cmd:g1:web', 80, 24),
     ).toEqual({ ok: true });
     expect(h.sizes).toEqual([['cmd:g1:web', 80, 24]]);
+  });
+
+  it('opens web links from a logs window only, local http included', () => {
+    const h = harness();
+    expect(h.ipc.invoke('terminal:openLink', 'http://localhost:5173')).toEqual({
+      ok: false,
+    });
+    for (const url of ['http://localhost:5173', 'https://example.com'])
+      expect(h.ipc.invokeFrom(h.LOGS, 'terminal:openLink', url)).toEqual({
+        ok: true,
+      });
+    for (const url of ['file:///etc/passwd', 'javascript:alert(1)', 'nope', 7])
+      expect(h.ipc.invokeFrom(h.LOGS, 'terminal:openLink', url)).toEqual({
+        ok: false,
+      });
+    expect(h.opened).toEqual(['http://localhost:5173', 'https://example.com']);
   });
 });

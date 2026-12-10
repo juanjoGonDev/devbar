@@ -13,9 +13,21 @@ export interface TerminalIpcDeps {
   logWindows: {
     isLogsWindowSender: (sender: unknown) => boolean;
   };
+  openExternal: (url: string) => void;
 }
 
 const MAX_INPUT = 64 * 1024;
+const MAX_LINK = 2048;
+const LINK_PROTOCOLS: ReadonlySet<string> = new Set(['http:', 'https:']);
+
+function webLink(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > MAX_LINK) return null;
+  try {
+    return LINK_PROTOCOLS.has(new URL(value).protocol) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 export function registerTerminalIpc(
   ipc: IpcRegistrar,
@@ -42,6 +54,16 @@ export function registerTerminalIpc(
       )
         return { ok: false };
       return { ok: terminal.write(id, data) };
+    },
+  );
+
+  ipc.handle(
+    'terminal:openLink',
+    (event: IpcMainInvokeEvent, rawUrl: unknown) => {
+      const url = webLink(rawUrl);
+      if (!trusted(event) || !url) return { ok: false };
+      deps.openExternal(url);
+      return { ok: true };
     },
   );
 

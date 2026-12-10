@@ -25,5 +25,6 @@ export interface TerminalApi {
     cols: number,
     rows: number,
   ): Promise<SimpleResult>;
+  openTerminalLink(url: string): Promise<SimpleResult>;
   onTerminalData(callback: (payload: TerminalChunk) => void): () => void;
 }

@@ -59,7 +59,7 @@ function harness(options: { preference?: boolean } = {}) {
     container,
     api: {
       getTerminal: (id) => snapshots.get(id) ?? Promise.resolve(snapshot()),
-      openExternal: (url) => {
+      openTerminalLink: (url) => {
         writes.push(['link', url]);
         return Promise.resolve({ ok: true });
       },

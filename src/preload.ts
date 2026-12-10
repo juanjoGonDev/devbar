@@ -74,6 +74,7 @@ const api: DevBarApi = {
     ipcRenderer.invoke('terminal:write', processId, data),
   resizeTerminal: (processId, cols, rows) =>
     ipcRenderer.invoke('terminal:resize', processId, cols, rows),
+  openTerminalLink: (url) => ipcRenderer.invoke('terminal:openLink', url),
   listLogs: () => ipcRenderer.invoke('logs:list'),
   isDev: () => ipcRenderer.invoke('app:isDev'),
   // Thin invokers; the simulation logic lives in src/dev, which packaged

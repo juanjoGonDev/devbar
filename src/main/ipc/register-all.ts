@@ -122,7 +122,7 @@ export function registerAllIpc(ipc: IpcRegistrar, deps: RegisterAllDeps): void {
     },
   });
   registerLogsIpc(ipc, deps);
-  registerTerminalIpc(ipc, deps);
+  registerTerminalIpc(ipc, { ...deps, openExternal: host.openExternal });
   registerWindowIpc(ipc, {
     ...deps,
     showMessageBoxForSender: host.messageBoxForSender,
