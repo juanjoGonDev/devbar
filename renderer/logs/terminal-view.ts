@@ -65,6 +65,8 @@ export function systemOf(
     : { platform };
 }
 
+const INPUT_PIECE = 32 * 1024;
+
 const NO_TERMINAL: TerminalSnapshot = {
   interactive: false,
   live: false,
@@ -101,10 +103,23 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
   const active = (): boolean =>
     wanted && loaded !== null && loaded.interactive && loading === null;
 
+  let sending: Promise<unknown> = Promise.resolve();
+  let refocus = false;
+
+  function send(id: string, data: string): void {
+    for (let at = 0; at < data.length; at += INPUT_PIECE) {
+      const piece = data.slice(at, at + INPUT_PIECE);
+      sending = sending.then(
+        () => deps.api.writeTerminal(id, piece),
+        () => deps.api.writeTerminal(id, piece),
+      );
+    }
+  }
+
   function ensureHost(): TerminalHost {
     host ??= deps.mount(deps.container, {
       onInput: (data) => {
-        if (loaded?.live) void deps.api.writeTerminal(loaded.id, data);
+        if (loaded?.live) send(loaded.id, data);
       },
       onLeave: () => deps.button.focus(),
       ...deps.system,
@@ -149,6 +164,7 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
 
   async function load(run: WatchedRun): Promise<void> {
     const mine = ++token;
+    refocus ||= deps.container.contains(document.activeElement);
     loading = run;
     held.length = 0;
     render();
@@ -172,6 +188,8 @@ export function createTerminalView(deps: TerminalViewDeps): TerminalView {
       for (const chunk of held.splice(0)) append(chunk);
     }
     render();
+    if (refocus && active()) host?.focus();
+    refocus = false;
   }
 
   function sync(): void {

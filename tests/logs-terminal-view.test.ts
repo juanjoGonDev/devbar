@@ -277,8 +277,28 @@ describe('renderer/logs/terminal-view.ts', () => {
     h.watch({ ...WEB, running: false });
     h.view.sync();
     h.host()?.type('\r');
+    await flush();
     expect(h.writes).toEqual([['cmd:g:web', '\x1b[B']]);
     expect(h.host()?.input).toBe(false);
+  });
+
+  it('sends a large paste in order, in pieces the terminal accepts', async () => {
+    const h = harness();
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    h.host()?.type('a'.repeat(40 * 1024) + 'b'.repeat(30 * 1024));
+    h.host()?.type('!');
+    await flush();
+    expect(h.writes.map(([, data]) => data.length)).toEqual([
+      32 * 1024,
+      32 * 1024,
+      6 * 1024,
+      1,
+    ]);
+    expect(h.writes.map(([, data]) => data).join('')).toBe(
+      'a'.repeat(40 * 1024) + 'b'.repeat(30 * 1024) + '!',
+    );
   });
 
   it('reloads on a new run and drops a stale load', async () => {
@@ -375,5 +395,21 @@ describe('renderer/logs/terminal-view.ts', () => {
     expect(systemOf('win32', '10.0')).toEqual({ platform: 'win32' });
     expect(systemOf('darwin', '14.5.0')).toEqual({ platform: 'darwin' });
     expect(systemOf('win32', undefined)).toEqual({ platform: 'win32' });
+  });
+
+  it('gives the keyboard back to the terminal after a restart reloads it', async () => {
+    const h = harness();
+    document.body.append(h.container);
+    const field = document.createElement('textarea');
+    h.container.append(field);
+    h.watch(WEB);
+    h.view.sync();
+    await flush();
+    field.focus();
+    const before = h.host()?.focused ?? 0;
+    h.view.receive({ id: 'cmd:g:web', data: 'x', end: 1, run: 2 });
+    await flush();
+    expect(h.host()?.focused).toBe(before + 1);
+    h.container.remove();
   });
 });
