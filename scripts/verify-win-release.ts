@@ -84,16 +84,12 @@ export const KOFFI_BINARIES = (['x64', 'arm64'] as const).map((arch) =>
 );
 
 /**
- * node-pty's ConPTY binaries for each Windows build: the addon and the two
- * helpers it starts by path. Without them every command falls back to the
- * classic pipes and the interactive terminal never appears.
+ * node-pty's Windows addons for each build: the ConPTY one and the one its
+ * stop uses to list a console's processes. Without them every command falls
+ * back to the classic pipes and the interactive terminal never appears.
  */
 export const NODE_PTY_BINARIES = (['x64', 'arm64'] as const).flatMap((arch) =>
-  [
-    ['conpty.node'],
-    ['conpty', 'conpty.dll'],
-    ['conpty', 'OpenConsole.exe'],
-  ].map((parts) =>
+  [['conpty.node'], ['conpty_console_list.node']].map((parts) =>
     path.join(
       arch === 'x64' ? 'win-unpacked' : `win-${arch}-unpacked`,
       'resources',

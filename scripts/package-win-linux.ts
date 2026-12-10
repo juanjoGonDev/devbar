@@ -126,8 +126,8 @@ export function baseConfig(): BuildConfiguration {
     appId: 'io.github.juanjogondev.devbar',
     productName: 'DevBar',
     asar: true,
-    // node-pty loads its ConPTY helpers (conpty.dll, OpenConsole.exe) by
-    // path, and a path inside the asar cannot be executed.
+    // node-pty loads its addons by path and, on Windows, starts a worker and
+    // a helper script by path too: none of them can run from inside the asar.
     asarUnpack: ['node_modules/node-pty/**'],
     // Its native modules (koffi, node-pty) ship N-API prebuilds for every
     // target, which Electron loads as they are. A rebuild would compile
