@@ -139,9 +139,7 @@ export function createPreScriptRunner({
   onFinish,
   confirmScript,
   cancelConfirm,
-  confirmTarget,
-  portsOf,
-  callWorkflow,
+  ...runtime
 }: RunnerDeps): PreScriptRunner {
   /** The latest run, kept after it ends (statuses, retry). */
   let live: LiveRun | null = null;
@@ -199,7 +197,7 @@ export function createPreScriptRunner({
           pushAggregatorLog,
           pushScriptLog,
           confirmScript,
-          ...nodeHooks(run, key, { confirmTarget, portsOf, callWorkflow }),
+          ...nodeHooks(run, key, runtime),
           shouldAbort: () => handle.cancelled || abandoned,
           onStarted: () => {
             setScript(run, ref, { status: 'running', startedAt: Date.now() });

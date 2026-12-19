@@ -96,6 +96,7 @@ export interface WorkflowRunnerDeps {
     origin: RunOrigin,
   ) => Promise<boolean>;
   portsOf?: (processId: string) => readonly { port: number }[];
+  portOpen?: (port: number) => Promise<boolean>;
 }
 
 export interface WorkflowRunner {
@@ -187,6 +188,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       cancelConfirm: deps.cancelConfirm,
       confirmTarget: deps.confirmTarget,
       portsOf: deps.portsOf,
+      portOpen: deps.portOpen,
       callWorkflow: (calleeId, chain, origin) =>
         callWorkflow(calleeId, chain, origin),
     });

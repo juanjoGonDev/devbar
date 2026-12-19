@@ -141,7 +141,8 @@ export type CommandReadyCondition =
   | { on: 'spawn' }
   | { on: 'port'; port: number | null }
   | { on: 'log'; pattern: string }
-  | { on: 'delay'; secs: number };
+  | { on: 'delay'; secs: number }
+  | { on: 'check' };
 
 export type CommandAfterRun = 'keep' | 'stopIfStartedHere';
 

@@ -305,6 +305,11 @@ const ready = z
         secs: z.number().int().min(1).max(MAX_COMMAND_READY_DELAY_SECS),
       })
       .describe('Once `secs` seconds have gone by since it started.'),
+    z
+      .object({ on: z.literal('check') })
+      .describe(
+        "Once the command's own check command passes (only for commands that have one).",
+      ),
   ])
   .describe(
     'When a started command counts as ready, so the blocks after it may run (default: it listens on any port).',

@@ -1,0 +1,25 @@
+import net from 'node:net';
+
+export const TCP_PROBE_TIMEOUT_MS = 1000;
+
+export function tcpPortOpen(
+  port: number,
+  timeoutMs = TCP_PROBE_TIMEOUT_MS,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({
+      host: 'localhost',
+      port,
+      autoSelectFamily: true,
+    });
+    const done = (open: boolean): void => {
+      socket.removeAllListeners();
+      socket.on('error', () => undefined);
+      socket.destroy();
+      resolve(open);
+    };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}

@@ -67,6 +67,53 @@ describe('src/pre-script/run-command.ts', () => {
     );
   });
 
+  it('is ready once the port answers on this machine, even when another process opened it', async () => {
+    const { runner, open, nodes } = single(command({ on: 'port', port: 5432 }));
+    const run = runner.run('w');
+    await tick(1000);
+    expect(nodes('w')[0]?.status).toBe('running');
+    open.add(5432);
+    await tick(1000);
+    expect(await run).toMatchObject({ ok: true });
+  });
+
+  it('is ready once its check passes', async () => {
+    const { pm, runner, nodes } = single(command({ on: 'check' }));
+    pm.checks.set(WEB, false);
+    const run = runner.run('w');
+    await tick(1000);
+    expect(nodes('w')[0]?.status).toBe('running');
+    pm.checks.set(WEB, true);
+    await tick(1000);
+    expect(await run).toMatchObject({ ok: true });
+    expect(pm.narration()).toContain(
+      '── Comando «Web» listo: su comprobación pasa ──',
+    );
+  });
+
+  it('fails and stops it when it waits for a check the command does not have', async () => {
+    const { pm, runner, nodes } = single(command({ on: 'check' }));
+    const run = runner.run('w');
+    await tick(1000);
+    expect(await run).toMatchObject({ ok: false });
+    expect(pm.stopped).toContain(WEB);
+    expect(nodes('w')[0]).toMatchObject({
+      status: 'error',
+      reason: 'El comando no tiene comprobación',
+    });
+  });
+
+  it('does not count a passing check once the command has exited', async () => {
+    const { pm, runner } = single(command({ on: 'check' }));
+    pm.checks.set(WEB, false);
+    const run = runner.run('w');
+    await flush();
+    pm.exit(WEB);
+    pm.checks.set(WEB, true);
+    await tick(1000);
+    expect(await run).toMatchObject({ ok: false });
+  });
+
   it('accepts any port when none is given', async () => {
     const { runner, ports } = single(command({ on: 'port', port: null }));
     const run = runner.run('w');

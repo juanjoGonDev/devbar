@@ -32,6 +32,16 @@ class NodeProcessManager
   readonly logs: Record<string, string[]> = {};
   readonly states = new Map<string, string>();
   startError: string | null = null;
+  checks = new Map<string, boolean | null>();
+  readonly external = {
+    check: vi.fn((processId: string) =>
+      Promise.resolve(
+        this.checks.has(processId)
+          ? (this.checks.get(processId) ?? null)
+          : null,
+      ),
+    ),
+  };
   readonly stop = vi.fn((processId: string) => {
     this.stopped.push(processId);
     const wasLive = this.states.get(processId) === 'running';
@@ -147,6 +157,7 @@ export function nodeRunner(
   const group = options.group ?? nodeGroup();
   const pm = new NodeProcessManager();
   const ports = new Map<string, number[]>();
+  const open = new Set<number>();
   const confirmTarget = vi.fn(() => Promise.resolve(options.confirm ?? true));
   const confirmWorkflow = vi.fn(() => Promise.resolve(true));
   const runner = createWorkflowRunner({
@@ -161,8 +172,9 @@ export function nodeRunner(
     confirmWorkflow,
     confirmTarget,
     portsOf: (pid) => (ports.get(pid) ?? []).map((port) => ({ port })),
+    portOpen: (port) => Promise.resolve(open.has(port)),
   });
   const nodes = (workflowId: string) =>
     runner.runState(workflowId)?.scripts ?? [];
-  return { pm, runner, ports, confirmTarget, confirmWorkflow, nodes };
+  return { pm, runner, ports, open, confirmTarget, confirmWorkflow, nodes };
 }

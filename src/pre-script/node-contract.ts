@@ -52,6 +52,7 @@ export interface PreScriptProcessManager {
   getState?(processId: string): { status: string };
   /** Empties a script's buffer: a start that failed did not. */
   clearLogs?(processId: string): unknown;
+  readonly external?: { check(processId: string): Promise<boolean | null> };
 }
 
 type RunnerStatus = 'running' | 'done' | 'error' | 'idle';
@@ -113,6 +114,7 @@ export interface RunOneDeps {
   shouldAbort?: () => boolean;
   /** The process is about to be spawned. */
   onStarted?: () => void;
+  portOpen?: ((port: number) => Promise<boolean>) | undefined;
   confirmTarget?:
     | ((
         target: Action | Command,

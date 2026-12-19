@@ -8,6 +8,7 @@ import type {
 import { makeCommandId } from '../compound-id.js';
 import { safeRegex, stripAnsi } from '../process/log-filters.js';
 import { stopSingleModeSiblings } from '../process/single-mode.js';
+import { tcpPortOpen } from '../ports/tcp-open.js';
 import {
   skipBrokenRef,
   type OneResult,
@@ -16,8 +17,48 @@ import {
 } from './node-contract.js';
 
 export const READY_POLL_MS = 250;
+export const READY_PROBE_MS = 1000;
 
-type ReadyOutcome = 'ready' | 'exited' | 'timeout' | 'aborted';
+type ReadyOutcome = 'ready' | 'exited' | 'timeout' | 'aborted' | 'unchecked';
+type Probe = () => Promise<boolean | null>;
+
+function readyProbe(
+  ready: CommandReadyCondition,
+  pid: string,
+  deps: RunOneDeps,
+): Probe | null {
+  if (ready.on === 'port' && ready.port !== null) {
+    const port = ready.port;
+    return () => (deps.portOpen ?? tcpPortOpen)(port);
+  }
+  if (ready.on !== 'check') return null;
+  const external = deps.processManager.external;
+  return external ? () => external.check(pid) : () => Promise.resolve(null);
+}
+
+function probeUntilReady(
+  probe: Probe,
+  isSettled: () => boolean,
+  alive: () => boolean,
+  settle: (outcome: ReadyOutcome) => void,
+): () => void {
+  let busy = false;
+  const tick = (): void => {
+    if (busy || isSettled()) return;
+    busy = true;
+    probe().then(
+      (answer) => {
+        busy = false;
+        if (answer === true && alive()) settle('ready');
+        else if (answer === null) settle('unchecked');
+      },
+      () => (busy = false),
+    );
+  };
+  const timer = setInterval(tick, READY_PROBE_MS);
+  tick();
+  return () => clearInterval(timer);
+}
 
 interface CommandTarget {
   ref: CommandNodeRef;
@@ -58,6 +99,8 @@ function readyDescription(ready: CommandReadyCondition): string {
       return 'su log ha dado la señal';
     case 'delay':
       return `han pasado ${ready.secs} s`;
+    case 'check':
+      return 'su comprobación pasa';
   }
 }
 
@@ -105,6 +148,16 @@ function waitReady(
       const timer = setTimeout(() => settle('ready'), ready.secs * 1000);
       cleanups.push(() => clearTimeout(timer));
     }
+    const probe = readyProbe(ready, pid, deps);
+    if (probe)
+      cleanups.push(
+        probeUntilReady(
+          probe,
+          () => settled,
+          () => statusOf(deps, pid) === 'running',
+          settle,
+        ),
+      );
     const poll = setInterval(() => {
       if (statusOf(deps, pid) !== 'running') settle('exited');
       else if (ready.on === 'port' && portReady(deps, pid, ready.port))
@@ -205,6 +258,12 @@ async function settleReady(
   if (outcome === 'ready') {
     say(`${label} listo: ${readyDescription(ref.ready)}`);
     return { ok: true, code: null };
+  }
+  if (outcome === 'unchecked') {
+    void deps.processManager.stop(pid);
+    const reason = 'El comando no tiene comprobación';
+    say(`${label}: ${reason}`, 'error');
+    return failure(reason, 'no_check');
   }
   if (outcome === 'exited') {
     const reason = 'Ha terminado antes de estar listo';

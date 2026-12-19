@@ -19,6 +19,10 @@ import type {
   CommandReadyCondition,
   Group,
 } from '../../src/domain-types.js';
+import {
+  lifecycleOf,
+  PERSISTENT_LIFECYCLE,
+} from '../../src/command-lifecycle.js';
 
 interface InspectorTarget {
   ref: CommandNodeRef;
@@ -45,6 +49,7 @@ const READY_LABEL: Record<ReadyKind, string> = {
   port: 'Escucha el puerto',
   log: 'Aparece en el log',
   delay: 'Tras N segundos',
+  check: 'Su comprobación pasa',
 };
 
 const DEFAULT_DELAY_SECS = 5;
@@ -124,7 +129,17 @@ export function createCommandInspector(
       'pl-inspector-sub',
       `Comando del grupo ${groupName} · `,
     );
-    sub.append(el('span', 'pl-inspector-persistent', 'persistente'));
+    const command = target.group?.commands.find(
+      (candidate) => candidate.id === ref.commandId,
+    );
+    const lifecycle = command ? lifecycleOf(command) : PERSISTENT_LIFECYCLE;
+    sub.append(
+      el(
+        'span',
+        'pl-inspector-persistent',
+        lifecycle.persistent ? 'persistente' : 'termina y sigue fuera',
+      ),
+    );
     titles.append(sub);
     const close = iconButton('x', 'Cerrar ajustes', 'pipeline-icon-btn');
     close.addEventListener('click', () => deps.onClose());
@@ -170,6 +185,8 @@ export function createCommandInspector(
         READY_LABEL[on],
         ref.ready.on === on,
       );
+      choice.wrap.hidden =
+        on === 'check' && lifecycle.check === null && ref.ready.on !== 'check';
       const extra = extras[on];
       if (extra) {
         const claim = (): void => {

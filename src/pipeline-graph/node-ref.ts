@@ -86,6 +86,8 @@ function readyCondition(value: unknown): Parsed<CommandReadyCondition> {
   switch (raw.on) {
     case 'spawn':
       return { ok: true, value: { on: 'spawn' } };
+    case 'check':
+      return { ok: true, value: { on: 'check' } };
     case 'port': {
       if (raw.port === null || raw.port === undefined)
         return { ok: true, value: { on: 'port', port: null } };

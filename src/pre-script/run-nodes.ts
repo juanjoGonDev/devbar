@@ -10,7 +10,7 @@ import type { LiveRun } from './run-state.js';
 
 export type NodeRuntime = Pick<
   RunOneDeps,
-  'confirmTarget' | 'portsOf' | 'callWorkflow'
+  'confirmTarget' | 'portsOf' | 'portOpen' | 'callWorkflow'
 >;
 
 type Stop = (processId: string) => Promise<unknown>;
@@ -30,7 +30,10 @@ export function nodeHooks(
   keyof NodeRuntime | 'chain' | 'onAbort' | 'onCommandStarted'
 > {
   return {
-    ...runtime,
+    confirmTarget: runtime.confirmTarget,
+    portsOf: runtime.portsOf,
+    portOpen: runtime.portOpen,
+    callWorkflow: runtime.callWorkflow,
     chain: run.chain,
     onAbort: (abort) => run.aborts.set(key, abort),
     onCommandStarted: (pid, afterRun) => {

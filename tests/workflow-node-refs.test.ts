@@ -93,6 +93,17 @@ describe('src/pipeline-graph/node-ref.ts', () => {
     });
   });
 
+  it('reads a command node that waits for its check', () => {
+    const parsed = parseNodeRef({
+      kind: 'command',
+      groupId: 'g',
+      commandId: 'db',
+      op: 'start',
+      ready: { on: 'check' },
+    });
+    expect(parsed.ok && parsed.value).toMatchObject({ ready: { on: 'check' } });
+  });
+
   it('refuses a command node whose settings do not hold', () => {
     const base = { kind: 'command', groupId: 'g', commandId: 'api' };
     expect(parseNodeRef({ ...base, op: 'boom' }).ok).toBe(false);

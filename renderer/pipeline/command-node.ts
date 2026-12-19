@@ -28,6 +28,8 @@ function readySummary(ready: CommandReadyCondition): string {
       return `listo: /${ready.pattern}/`;
     case 'delay':
       return `listo: tras ${ready.secs} s`;
+    case 'check':
+      return 'listo: su comprobación pasa';
   }
 }
 
