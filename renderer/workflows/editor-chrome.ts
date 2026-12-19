@@ -101,7 +101,7 @@ export function createEditorChrome(deps: EditorChromeDeps): EditorChrome {
   name.setAttribute('aria-label', 'Nombre del workflow');
   name.spellcheck = false;
   const pill = el('span', 'wf-pill');
-  const toggle = iconButton('panel-left', 'Pre-scripts', 'wf-crumb-panel');
+  const toggle = iconButton('panel-left', 'Panel de pasos', 'wf-crumb-panel');
   breadcrumb.append(back, chevron, name, pill, toggle);
 
   const status = el('div', 'pipeline-status wf-run-status');

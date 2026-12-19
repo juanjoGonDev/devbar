@@ -51,6 +51,9 @@ export {
 } from './pipeline-graph/normalize.js';
 export {
   DEFAULT_COMMAND_READY_TIMEOUT_SECS,
+  MAX_COMMAND_READY_DELAY_SECS,
+  MAX_COMMAND_READY_PATTERN_LENGTH,
+  MAX_COMMAND_READY_TIMEOUT_SECS,
   defaultCommandNode,
   isActionRef,
   isCommandRef,

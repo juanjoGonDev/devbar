@@ -22,6 +22,7 @@ export interface OverlaysDeps {
   entries: () => readonly WorkflowEntry[];
   run: () => WorkflowRunState | null;
   nameOf: (ref: PipelineNodeRef) => string;
+  openWorkflow: (workflowId: string) => void;
   now: () => number;
   showToast: (message: string, kind?: string) => void;
   onBack: () => void;
@@ -48,6 +49,7 @@ export function createEditorOverlays(deps: OverlaysDeps) {
     run: deps.run,
     pipeline: () => sync.get(),
     nameOf: deps.nameOf,
+    openWorkflow: deps.openWorkflow,
     now: deps.now,
     onToggle: (open) => deps.root.classList.toggle('has-log', open),
   });

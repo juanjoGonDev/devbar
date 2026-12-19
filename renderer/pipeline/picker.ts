@@ -1,13 +1,18 @@
 import { icon } from '../icon.js';
 import { groupTile } from './group-tile.js';
-import { pipelineRefKey } from '../../src/pipeline-graph.js';
-import type { Group, PipelineNodeRef } from '../../src/domain-types.js';
+import {
+  KIND_ICON,
+  filterCatalog,
+  type CatalogItem,
+  type CatalogSection,
+} from './node-catalog.js';
+import type { PipelineNodeRef } from '../../src/domain-types.js';
 import type { Point } from './viewport.js';
 
 interface PickerRequest {
   /** Where the popover's top-left goes, in the host's coordinates. */
   at: Point;
-  groups: readonly Group[];
+  sections: readonly CatalogSection[];
   placed: ReadonlySet<string>;
   onPick(ref: PipelineNodeRef): void;
   /** "Nuevo pre-script…": offered only when set. */
@@ -61,7 +66,7 @@ export function createPicker(host: HTMLElement): Picker {
     const root = document.createElement('div');
     root.className = 'pipeline-picker';
     root.setAttribute('role', 'dialog');
-    root.setAttribute('aria-label', 'Añadir pre-script');
+    root.setAttribute('aria-label', 'Añadir paso');
     root.style.left = `${request.at.x}px`;
     root.style.top = `${request.at.y}px`;
 
@@ -69,8 +74,11 @@ export function createPicker(host: HTMLElement): Picker {
     field.className = 'pipeline-picker-search';
     const input = document.createElement('input');
     input.type = 'search';
-    input.placeholder = 'Buscar pre-script…';
-    input.setAttribute('aria-label', 'Buscar pre-script');
+    input.placeholder = 'Buscar…';
+    input.setAttribute(
+      'aria-label',
+      'Buscar scripts, acciones, comandos o workflows',
+    );
     const esc = document.createElement('kbd');
     esc.textContent = 'esc';
     field.append(icon('search'), input, esc);
@@ -110,50 +118,71 @@ export function createPicker(host: HTMLElement): Picker {
       );
     };
 
+    function option(entry: CatalogItem, kind: CatalogSection['kind']) {
+      const placed = request.placed.has(entry.key);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pipeline-picker-option';
+      button.dataset.ref = entry.key;
+      button.disabled = placed || entry.blocked !== null;
+      const label = document.createElement('span');
+      label.className = 'pipeline-picker-name';
+      label.textContent = entry.name;
+      const tile = entry.group
+        ? groupTile(entry.group, 'is-small')
+        : document.createElement('span');
+      if (!entry.group) {
+        tile.className = `group-tile is-small pipeline-kind-tile is-${kind}`;
+        tile.append(icon(KIND_ICON[kind]));
+      }
+      button.append(tile, label);
+      const note = placed
+        ? 'En el workflow'
+        : entry.blocked !== null
+          ? 'Crearía un bucle'
+          : null;
+      if (note !== null) {
+        const tag = document.createElement('span');
+        tag.className = 'pipeline-picker-note';
+        tag.textContent = note;
+        button.appendChild(tag);
+        if (entry.blocked !== null) {
+          button.title = entry.blocked;
+          button.setAttribute('aria-label', `${entry.name}: ${entry.blocked}`);
+        }
+      } else {
+        button.addEventListener('click', () => {
+          close();
+          request.onPick(entry.ref);
+        });
+      }
+      return button;
+    }
+
     function fill(): void {
-      const needle = input.value.trim().toLocaleLowerCase();
       const nodes: HTMLElement[] = [];
-      for (const group of request.groups) {
-        const scripts = group.preScripts.filter((script) =>
-          script.name.toLocaleLowerCase().includes(needle),
-        );
-        if (scripts.length === 0) continue;
-        const name = document.createElement('div');
-        name.className = 'pipeline-picker-group-name';
-        name.textContent = group.name;
-        nodes.push(name);
-        for (const script of scripts) {
-          const ref = { groupId: group.id, scriptId: script.id };
-          const placed = request.placed.has(pipelineRefKey(ref));
-          const option = document.createElement('button');
-          option.type = 'button';
-          option.className = 'pipeline-picker-option';
-          option.dataset.ref = pipelineRefKey(ref);
-          option.disabled = placed;
-          const label = document.createElement('span');
-          label.className = 'pipeline-picker-name';
-          label.textContent = script.name;
-          option.append(groupTile(group, 'is-small'), label);
-          if (placed) {
-            const note = document.createElement('span');
-            note.className = 'pipeline-picker-note';
-            note.textContent = 'En el workflow';
-            option.appendChild(note);
-          } else {
-            option.addEventListener('click', () => {
-              close();
-              request.onPick(ref);
-            });
+      for (const section of filterCatalog(request.sections, input.value)) {
+        const title = document.createElement('div');
+        title.className = 'pipeline-picker-section-title';
+        title.textContent = section.title;
+        nodes.push(title);
+        for (const bucket of section.buckets) {
+          if (bucket.group) {
+            const name = document.createElement('div');
+            name.className = 'pipeline-picker-group-name';
+            name.textContent = bucket.group.name;
+            nodes.push(name);
           }
-          nodes.push(option);
+          for (const entry of bucket.items)
+            nodes.push(option(entry, section.kind));
         }
       }
       if (nodes.length === 0) {
         const empty = document.createElement('p');
         empty.className = 'pipeline-picker-empty';
-        empty.textContent = needle
-          ? 'Ningún pre-script coincide con la búsqueda.'
-          : 'Todavía no hay pre-scripts.';
+        empty.textContent = input.value.trim()
+          ? 'Nada coincide con la búsqueda.'
+          : 'Todavía no hay nada que añadir.';
         nodes.push(empty);
       }
       list.replaceChildren(...nodes);

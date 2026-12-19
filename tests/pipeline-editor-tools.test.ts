@@ -158,7 +158,7 @@ describe('renderer/pipeline-editor.ts', () => {
       await openWith(chain());
       click(query('.pipeline-stub'));
       const picker = query('.pipeline-picker');
-      expect(picker.getAttribute('aria-label')).toBe('Añadir pre-script');
+      expect(picker.getAttribute('aria-label')).toBe('Añadir paso');
       expect(document.activeElement).toBe(
         picker.querySelector('input[type="search"]'),
       );
@@ -217,7 +217,9 @@ describe('renderer/pipeline-editor.ts', () => {
       );
       const stub = query('.pipeline-stub');
       expect(stub.getAttribute('aria-disabled')).toBe('true');
-      expect(tipOf(stub)).toBe('Todos los pre-scripts ya están en el workflow');
+      expect(tipOf(stub)).toBe(
+        'Todos los pasos disponibles ya están en el workflow',
+      );
       click(stub);
       expect(document.querySelector('.pipeline-picker')).toBeNull();
     });

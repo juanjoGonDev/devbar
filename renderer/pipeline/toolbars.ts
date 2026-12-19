@@ -1,6 +1,11 @@
 import { icon, iconButton, type IconName } from '../icon.js';
 import { nodeOffset } from './geometry.js';
-import { pipelineRefKey } from '../../src/pipeline-graph.js';
+import {
+  isCommandRef,
+  isScriptRef,
+  isWorkflowRef,
+  pipelineRefKey,
+} from '../../src/pipeline-graph.js';
 import type { PipelineBlock, PipelineNodeRef } from '../../src/domain-types.js';
 import type { RunView } from './run-view.js';
 
@@ -68,7 +73,14 @@ export function nodeToolbar(
   if (run?.script(key)) add(button('log', 'terminal', 'Ver log'));
   if (run?.finished && run.block(block.id) === 'error')
     add(button('retry', 'rotate-cw', 'Reintentar'));
-  if (input.canEdit && input.resolve(ref))
+  const resolved = input.resolve(ref) !== null;
+  if (resolved && isWorkflowRef(ref))
+    add(button('open-workflow', 'external-link', 'Abrir workflow'));
+  if (resolved && isCommandRef(ref))
+    add(
+      button('command-settings', 'sliders-horizontal', 'Ajustes del comando'),
+    );
+  if (input.canEdit && resolved && isScriptRef(ref))
     add(button('edit', 'pencil', 'Editar'));
   if (block.scripts.length > 1)
     add(

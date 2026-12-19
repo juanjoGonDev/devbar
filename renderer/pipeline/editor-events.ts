@@ -1,6 +1,8 @@
+import { findPlacedRef } from './node-catalog.js';
 import {
   disconnect,
   extractFromBlock,
+  isWorkflowRef,
   pipelineRefKey,
   removeScript,
 } from '../../src/pipeline-graph.js';
@@ -16,6 +18,8 @@ export interface EditorEventsDeps {
   getSelected(): string | null;
   select(key: string | null): void;
   editScript(ref: PipelineNodeRef): void;
+  openWorkflow(workflowId: string): void;
+  openCommandSettings(): void;
   openPicker(stub: HTMLElement): void;
   /** The trigger node was clicked (or Enter/Space on it). */
   openTrigger(): void;
@@ -28,11 +32,6 @@ export interface EditorEventsDeps {
 
 function asElement(target: EventTarget | null): Element | null {
   return target instanceof Element ? target : null;
-}
-
-function keyToRef(key: string | undefined): PipelineNodeRef | null {
-  const [groupId, scriptId] = (key ?? '').split('::');
-  return groupId && scriptId ? { groupId, scriptId } : null;
 }
 
 /** The `data-from`/`data-to` of an edge's delete button. */
@@ -53,8 +52,11 @@ export function attachEditorEvents(deps: EditorEventsDeps): void {
   const { sync } = deps;
 
   function act(action: string, button: HTMLElement): void {
-    const ref = keyToRef(button.dataset.ref);
+    const ref = findPlacedRef(sync.get(), button.dataset.ref);
     if (action === 'edit' && ref) deps.editScript(ref);
+    else if (action === 'open-workflow' && ref && isWorkflowRef(ref))
+      deps.openWorkflow(ref.workflowId);
+    else if (action === 'command-settings') deps.openCommandSettings();
     else if (action === 'extract' && ref)
       sync.apply(extractFromBlock(sync.get(), ref));
     else if (action === 'remove' && ref) {
@@ -121,7 +123,7 @@ export function attachEditorEvents(deps: EditorEventsDeps): void {
       return;
     }
     const node = target?.closest<HTMLElement>('.pipeline-node');
-    const ref = keyToRef(node?.dataset.ref);
+    const ref = findPlacedRef(sync.get(), node?.dataset.ref);
     if (!node || !ref) return;
     if (event.key === 'Enter') {
       event.preventDefault();

@@ -56,13 +56,16 @@ describe('renderer/pipeline-editor.ts', () => {
       expect(blockEl('b').style.left).toBe('600px');
     });
 
-    it('shows the group tile and the script name only — no command', async () => {
+    it('shows the group tile, the script name and its kind — no command', async () => {
       await openWith(chain());
       const setup = node('Make setup');
       expect(Array.from(setup.children, (child) => child.className)).toEqual([
         'group-tile pipeline-node-tile',
-        'pipeline-node-name',
+        'pipeline-node-text',
       ]);
+      expect(textOf(setup.querySelector('.pipeline-node-meta'))).toBe(
+        'Back · script',
+      );
       expect(setup.textContent).not.toContain('make setup');
       expect(iconText(setup.querySelector('.group-tile'))).toBe('[server]');
       expect(

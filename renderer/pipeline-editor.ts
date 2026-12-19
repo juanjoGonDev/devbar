@@ -5,7 +5,11 @@ import {
 import { buildCanvasControls } from './pipeline/controls.js';
 import { attachEditorEvents } from './pipeline/editor-events.js';
 import { contentBounds } from './pipeline/geometry.js';
-import { renderWorld, type ResolvedScript } from './pipeline/graph-view.js';
+import { renderWorld } from './pipeline/graph-view.js';
+import {
+  createEditorInspector,
+  createEditorNodes,
+} from './pipeline/editor-nodes.js';
 import { createMinimap } from './pipeline/minimap.js';
 import { buildPaletteList } from './pipeline/palette.js';
 import { wirePanelAndZoom } from './pipeline/editor-wiring.js';
@@ -27,18 +31,8 @@ import {
   type Viewport,
 } from './pipeline/viewport.js';
 import { TRIGGER_META } from './workflows/trigger-meta.js';
-import {
-  isScriptRef,
-  pipelineRefKey,
-  placedRefKeys,
-  runnableBlocks,
-} from '../src/pipeline-graph.js';
-import type {
-  Group,
-  Pipeline,
-  PreScript,
-  PipelineNodeRef,
-} from '../src/domain-types.js';
+import { placedRefKeys, runnableBlocks } from '../src/pipeline-graph.js';
+import type { Group, Pipeline, PreScript } from '../src/domain-types.js';
 import type { WorkflowEntry, WorkflowRunState } from '../src/ipc-contract.js';
 
 export interface PipelineEditorDeps {
@@ -58,6 +52,7 @@ export interface PipelineEditorDeps {
   getEntries?(): readonly WorkflowEntry[];
   /** «Workflows» in the breadcrumb: back to the list. */
   onBack?(): void;
+  openWorkflow?(workflowId: string): void;
   now?: () => number;
 }
 
@@ -129,6 +124,8 @@ export function initPipelineEditor(
   const entry = (): WorkflowEntry | null =>
     entries().find((e) => e.workflow.id === sync.workflow()?.id) ?? null;
   const triggerKind = () => sync.workflow()?.trigger.kind ?? 'startup';
+  const { resolve, nameOf, catalog, admits, refFor, canAdd } =
+    createEditorNodes({ sync, entries, editor: deps });
 
   // ── Skeleton, built once so the search box keeps its focus ─────────────
   const root = div('pipeline-editor');
@@ -153,7 +150,8 @@ export function initPipelineEditor(
     sync,
     entries,
     run: () => run,
-    nameOf: (ref) => findScript(ref)?.script.name ?? 'Referencia rota',
+    nameOf,
+    openWorkflow: (id) => openWorkflow(id),
     now,
     showToast: (message, kind) => deps.showToast(message, kind),
     onBack: () => deps.onBack?.(),
@@ -171,29 +169,22 @@ export function initPipelineEditor(
     minimap.element,
     controls.zoom,
   );
+  const inspector = createEditorInspector({
+    root,
+    sync,
+    locked,
+    resolve,
+    render,
+    focusNode,
+    select: (key) => (selectedKey = key),
+    selected: () => selectedKey,
+  });
   host.replaceChildren(root);
   const picker = createPicker(root);
 
   // ── Lookups ────────────────────────────────────────────────────────────
-  function findScript(ref: PipelineNodeRef): ResolvedScript | null {
-    if (!isScriptRef(ref)) return null;
-    const group = deps.getGroups().find((g) => g.id === ref.groupId);
-    const script = group?.preScripts.find((s) => s.id === ref.scriptId);
-    return group && script ? { group, script } : null;
-  }
-
-  /** False only once every existing pre-script is already placed. */
-  function canAdd(): boolean {
-    const placed = placedRefKeys(sync.get());
-    const all = deps
-      .getGroups()
-      .flatMap((g) =>
-        g.preScripts.map((s) => ({ groupId: g.id, scriptId: s.id })),
-      );
-    return (
-      all.length === 0 || all.some((ref) => !placed.has(pipelineRefKey(ref)))
-    );
-  }
+  const openWorkflow = (id: string): unknown =>
+    deps.openWorkflow ? deps.openWorkflow(id) : handle.open(id);
 
   function canvasSize(): { width: number; height: number } {
     return { width: canvas.clientWidth, height: canvas.clientHeight };
@@ -243,7 +234,7 @@ export function initPipelineEditor(
 
   function renderPalette(): void {
     panel.list.replaceChildren(
-      buildPaletteList(deps.getGroups(), placedRefKeys(sync.get()), query),
+      buildPaletteList(catalog(), placedRefKeys(sync.get()), query),
     );
   }
 
@@ -263,7 +254,7 @@ export function initPipelineEditor(
     const kind = triggerKind();
     renderWorld(world, {
       pipeline,
-      resolve: findScript,
+      resolve,
       runnable: new Set(runnableBlocks(pipeline)),
       selectedKey,
       dropTarget: drag.target,
@@ -283,6 +274,7 @@ export function initPipelineEditor(
       .querySelector('.pipeline-trigger')
       ?.setAttribute('aria-expanded', String(popover.isOpen()));
     renderPalette();
+    inspector.paint(pipeline);
     paintChrome();
     popover.refresh();
     drawer.update();
@@ -355,7 +347,9 @@ export function initPipelineEditor(
     sync,
     picker,
     getGroups: () => deps.getGroups(),
-    resolve: findScript,
+    resolve,
+    catalog,
+    admits,
     getView: () => view,
     canvasSize,
     coveredWidth: () => panel.coveredWidth(),
@@ -395,9 +389,12 @@ export function initPipelineEditor(
       if (key) focusNode(key);
     },
     editScript: (ref) => {
-      const resolved = findScript(ref);
-      if (resolved) deps.editScript?.(resolved.group.id, resolved.script);
+      const resolved = resolve(ref);
+      if (resolved?.group && resolved.script)
+        deps.editScript?.(resolved.group.id, resolved.script);
     },
+    openWorkflow,
+    openCommandSettings: () => inspector.focus(),
     openPicker: (stub) => placement.openPicker(stub),
     openTrigger: () => overlays.toggleTrigger(),
     onAction: (action, button) => overlays.onAction(action, button),
@@ -414,6 +411,9 @@ export function initPipelineEditor(
     setView: setViewByHand,
     canvasSize,
     fit: fitByHand,
+    refFor,
+    admits,
+    showToast: (message, kind) => deps.showToast(message, kind),
     onQuery: (next) => {
       query = next;
       renderPalette();
@@ -441,7 +441,7 @@ export function initPipelineEditor(
   // The toolbar exists from the start; the graph fills in on `refresh`.
   render();
 
-  return {
+  const handle: PipelineEditorHandle = {
     refresh,
     open: async (workflowId, options = {}) => {
       const switching = sync.workflow()?.id !== workflowId;
@@ -471,4 +471,5 @@ export function initPipelineEditor(
       render();
     },
   };
+  return handle;
 }

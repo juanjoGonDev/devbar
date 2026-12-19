@@ -11,7 +11,8 @@ import {
   createLogDrawer,
   type LogDrawer,
 } from '../renderer/workflows/log-drawer.js';
-import type { LogEntry } from '../src/domain-types.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
+import type { LogEntry, Pipeline } from '../src/domain-types.js';
 import type {
   LogsSnapshot,
   WorkflowRunState,
@@ -76,7 +77,11 @@ describe('renderer/workflows/log-drawer.ts', () => {
     win = null;
   });
 
-  async function mount(state: WorkflowRunState | null): Promise<LogDrawer> {
+  async function mount(
+    state: WorkflowRunState | null,
+    pipeline: Pipeline = chain(),
+    openWorkflow?: (id: string) => void,
+  ): Promise<LogDrawer> {
     win = await loadRendererWindow({
       html: 'config.html',
       load: () => Promise.resolve(),
@@ -89,10 +94,11 @@ describe('renderer/workflows/log-drawer.ts', () => {
       host,
       workflowId: () => 'w-start',
       run: () => run,
-      pipeline: () => chain(),
-      nameOf: (ref) => NAMES[scriptIdOf(ref)] ?? '?',
+      pipeline: () => pipeline,
+      nameOf: (ref) => NAMES[scriptIdOf(ref)] ?? ref.kind ?? '?',
       now: () => 1_000 + 5_000,
       onToggle: (open) => toggles.push(open),
+      ...(openWorkflow ? { openWorkflow } : {}),
     });
   }
 
@@ -352,5 +358,63 @@ describe('renderer/workflows/log-drawer.ts', () => {
     drawer.update();
     await win?.fail('getLogs', new Error('gone'));
     expect(rows()).toHaveLength(0);
+  });
+
+  describe('nodes that are not pre-scripts', () => {
+    const command = defaultCommandNode('back', 'api');
+    const kinds: Pipeline = {
+      blocks: [
+        {
+          id: 'a',
+          scripts: [{ kind: 'action', groupId: 'back', actionId: 'migrate' }],
+          x: 0,
+          y: 0,
+          requireAll: true,
+        },
+        { id: 'b', scripts: [command], x: 0, y: 0, requireAll: true },
+        {
+          id: 'c',
+          scripts: [{ kind: 'workflow', workflowId: 'child' }],
+          x: 0,
+          y: 0,
+          requireAll: true,
+        },
+      ],
+      edges: [],
+    };
+    const ran = (): WorkflowRunState =>
+      runState('w-start', kinds, 'success', {
+        a: 'success',
+        b: 'success',
+        c: 'success',
+      });
+
+    it('reads an action’s and a command’s own buffers', async () => {
+      const drawer = await mount(ran(), kinds);
+      drawer.open('act::back::migrate');
+      drawer.open('cmd::back::api::start');
+      expect(win?.argsFor('getLogs')).toEqual([
+        ['act:back:migrate'],
+        ['cmd:back:api'],
+      ]);
+      q('[aria-label="Abrir en la ventana de logs"]').click();
+      expect(win?.argsFor('openWorkflowLog')).toEqual([['w-start', command]]);
+    });
+
+    it('offers to open a called workflow instead of a log', async () => {
+      const opened: string[] = [];
+      const drawer = await mount(ran(), kinds, (id) => opened.push(id));
+      drawer.open('wf::child');
+      expect(win?.argsFor('getLogs')).toEqual([]);
+      const empty = q('.wf-log-empty');
+      expect(empty.hidden).toBe(false);
+      expect(empty.textContent).toContain('ejecuta otro workflow');
+      q<HTMLButtonElement>('.wf-log-open-child').click();
+      expect(opened).toEqual(['child']);
+      q('[aria-label="Abrir en la ventana de logs"]').click();
+      expect(win?.argsFor('openWorkflowLog')).toEqual([
+        ['w-start', { kind: 'workflow', workflowId: 'child' }],
+      ]);
+    });
   });
 });

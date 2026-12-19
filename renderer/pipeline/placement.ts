@@ -1,5 +1,6 @@
 import { NODE_HEIGHT, NODE_WIDTH, freeSpot, rectOf } from './geometry.js';
-import { blockName, type ResolvedScript } from './graph-view.js';
+import { blockName } from './graph-view.js';
+import type { CatalogSection, ResolvedNode } from './node-catalog.js';
 import { toScreen, toWorld, type Point, type Viewport } from './viewport.js';
 import {
   PIPELINE_GRID,
@@ -31,7 +32,9 @@ export interface PlacementDeps {
   sync: PipelineSync;
   picker: Picker;
   getGroups(): readonly Group[];
-  resolve: (ref: PipelineNodeRef) => ResolvedScript | null;
+  resolve: (ref: PipelineNodeRef) => ResolvedNode | null;
+  catalog(): CatalogSection[];
+  admits(ref: PipelineNodeRef): boolean;
   getView(): Viewport;
   canvasSize(): { width: number; height: number };
   /** Screen pixels the floating panel covers on the canvas's left. */
@@ -60,6 +63,7 @@ export function createPlacement(deps: PlacementDeps): Placement {
   const { sync } = deps;
 
   function placeAfter(ref: PipelineNodeRef, fromId: string): void {
+    if (!deps.admits(ref)) return;
     const pipeline = sync.get();
     const rect = rectOf(pipeline, fromId);
     if (!rect) return;
@@ -69,6 +73,7 @@ export function createPlacement(deps: PlacementDeps): Placement {
   }
 
   function placeFree(ref: PipelineNodeRef, at: Point | null): void {
+    if (!deps.admits(ref)) return;
     const pipeline = sync.get();
     // An empty pipeline has nothing to keep apart from: start the chain.
     if (pipeline.blocks.length === 0 && at === null) {
@@ -143,7 +148,7 @@ export function createPlacement(deps: PlacementDeps): Placement {
     stub.setAttribute('aria-expanded', 'true');
     deps.picker.open({
       at,
-      groups: deps.getGroups().filter((g) => g.preScripts.length > 0),
+      sections: deps.catalog(),
       placed: placedRefKeys(sync.get()),
       onPick: (ref) => placeAfter(ref, fromId),
       onCreate: deps.createScript ? () => createScript(fromId) : null,

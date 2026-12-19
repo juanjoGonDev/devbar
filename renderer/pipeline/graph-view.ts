@@ -12,12 +12,23 @@ import {
   outputPin,
   rectOf,
 } from './geometry.js';
-import { PIPELINE_TRIGGER, pipelineRefKey } from '../../src/pipeline-graph.js';
+import { commandLine } from './command-node.js';
+import {
+  BROKEN_NAME,
+  KIND_ICON,
+  KIND_LABEL,
+  nodeKind,
+  workflowSteps,
+  type ResolvedNode,
+} from './node-catalog.js';
+import {
+  PIPELINE_TRIGGER,
+  isCommandRef,
+  pipelineRefKey,
+} from '../../src/pipeline-graph.js';
 import type {
-  Group,
   Pipeline,
   PipelineBlock,
-  PreScript,
   PipelineNodeRef,
 } from '../../src/domain-types.js';
 import type { Point } from './viewport.js';
@@ -37,17 +48,13 @@ import { spinPhase } from '../spin-phase.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const DISCONNECTED_TIP = 'Sin conectar: no se ejecutará';
-const NO_FREE_SCRIPTS_TIP = 'Todos los pre-scripts ya están en el workflow';
+const NO_FREE_SCRIPTS_TIP =
+  'Todos los pasos disponibles ya están en el workflow';
 const REQUIRE_ALL_LABEL = 'Todos OK';
-
-export interface ResolvedScript {
-  group: Group;
-  script: PreScript;
-}
 
 export interface WorldInput {
   pipeline: Pipeline;
-  resolve: (ref: PipelineNodeRef) => ResolvedScript | null;
+  resolve: (ref: PipelineNodeRef) => ResolvedNode | null;
   /** Blocks that will actually run; every other one is drawn dimmed. */
   runnable: ReadonlySet<string>;
   selectedKey: string | null;
@@ -88,7 +95,7 @@ export function blockName(
   if (block.scripts.length > 1) return `En paralelo (${block.scripts.length})`;
   const first = block.scripts[0];
   const resolved = first ? resolve(first) : null;
-  return resolved?.script.name || 'Referencia rota';
+  return resolved?.name || BROKEN_NAME;
 }
 
 function pin(kind: 'in' | 'out', blockId: string, at: Point): HTMLElement {
@@ -116,7 +123,7 @@ function stub(input: WorldInput, blockId: string, name: string, at: Point) {
     // and the tooltip is the only thing saying why it does nothing.
     button.setAttribute('aria-disabled', 'true');
     button.title = NO_FREE_SCRIPTS_TIP;
-    button.setAttribute('aria-label', 'No quedan pre-scripts disponibles');
+    button.setAttribute('aria-label', 'No quedan pasos disponibles');
   }
   place(button, at);
   return button;
@@ -185,6 +192,29 @@ function paintRun(
   else card.append(el('span', 'pipeline-node-caption', caption));
 }
 
+function nodeMeta(ref: PipelineNodeRef, resolved: ResolvedNode): string {
+  if (isCommandRef(ref)) return commandLine(ref);
+  if (resolved.workflow)
+    return `${KIND_LABEL.workflow} · ${workflowSteps(resolved.workflow)}`;
+  return `${resolved.group?.name ?? ''} · ${KIND_LABEL[resolved.kind].toLocaleLowerCase()}`;
+}
+
+function nodeLabel(resolved: ResolvedNode, meta: string): string {
+  const name = resolved.name || 'Sin nombre';
+  if (resolved.kind === 'script') return `${name}, ${resolved.group?.name}`;
+  if (resolved.kind === 'workflow') return `${name}, ${meta}`;
+  const kind = KIND_LABEL[resolved.kind].toLocaleLowerCase();
+  const label = `${name}, ${kind} de ${resolved.group?.name}`;
+  return resolved.kind === 'command' ? `${label}, ${meta}` : label;
+}
+
+function nodeTile(resolved: ResolvedNode): HTMLElement {
+  if (resolved.group) return groupTile(resolved.group, 'pipeline-node-tile');
+  const tile = el('span', 'group-tile pipeline-node-tile is-workflow');
+  tile.append(icon('workflow'));
+  return tile;
+}
+
 function node(
   input: WorldInput,
   block: PipelineBlock,
@@ -203,25 +233,29 @@ function node(
   if (selected) card.classList.add('is-selected');
   place(card, nodeOffset(index, block.scripts.length));
   const runs = input.runnable.has(block.id);
+  const kind = nodeKind(ref);
+  card.classList.add(`is-kind-${kind}`);
   if (resolved) {
-    const { group, script } = resolved;
-    const name = script.name || 'Sin nombre';
-    card.append(
-      groupTile(group, 'pipeline-node-tile'),
-      el('span', 'pipeline-node-name', name),
-    );
+    const name = resolved.name || 'Sin nombre';
+    const meta = nodeMeta(ref, resolved);
+    const text = el('span', 'pipeline-node-text');
+    const line = el('span', 'pipeline-node-meta');
+    line.append(icon(KIND_ICON[kind]), el('span', '', meta));
+    line.title = meta;
+    text.append(el('span', 'pipeline-node-name', name), line);
+    card.append(nodeTile(resolved), text);
+    if (isCommandRef(ref))
+      card.append(el('span', 'pipeline-node-badge', 'persistente'));
     card.setAttribute(
       'aria-label',
-      `${name}, ${group.name}${runs ? '' : ', sin conectar'}`,
+      `${nodeLabel(resolved, meta)}${runs ? '' : ', sin conectar'}`,
     );
   } else {
-    // The store prunes dangling refs on every persist, but a hand-edited
-    // file can still hold one — draw it, never throw on it.
     card.classList.add('is-broken');
     const tile = el('span', 'group-tile pipeline-node-tile');
     tile.append(icon('triangle-alert'));
-    card.append(tile, el('span', 'pipeline-node-name', 'Referencia rota'));
-    card.setAttribute('aria-label', 'Referencia rota');
+    card.append(tile, el('span', 'pipeline-node-name', BROKEN_NAME));
+    card.setAttribute('aria-label', BROKEN_NAME);
   }
   paintRun(input, card, block, key);
   return card;
