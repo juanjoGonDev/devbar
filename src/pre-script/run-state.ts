@@ -22,6 +22,7 @@ import { makeAggregatorId } from '../compound-id.js';
 import {
   PIPELINE_TRIGGER,
   descendants,
+  isCommandRef,
   pipelineRefKey,
   runnableBlocks,
   runnableScriptCount,
@@ -181,10 +182,40 @@ export function failedScriptCount(run: LiveRun): number {
   ).length;
 }
 
+function startsCommandStoppedAtEnd(ref: PipelineNodeRef): boolean {
+  return (
+    isCommandRef(ref) &&
+    ref.op !== 'stop' &&
+    ref.afterRun === 'stopIfStartedHere'
+  );
+}
+
+function ancestorsToRestart(
+  pipeline: Pipeline,
+  blockId: string,
+  settledOk: (id: string) => boolean,
+): string[] {
+  const ancestors = pipeline.blocks.filter(
+    (block) =>
+      settledOk(block.id) && descendants(pipeline, block.id).includes(blockId),
+  );
+  const starters = ancestors
+    .filter((block) => block.scripts.some(startsCommandStoppedAtEnd))
+    .map((block) => block.id);
+  const downstream = new Set(
+    starters.flatMap((id) => descendants(pipeline, id)),
+  );
+  return ancestors
+    .map((block) => block.id)
+    .filter((id) => starters.includes(id) || downstream.has(id));
+}
+
 /**
  * The next run of a retry from `blockId`: that block and every descendant
- * that did not succeed last time run again; every other block keeps its last
- * status and is never started. Its scripts' output stays in their shared
+ * that did not succeed last time run again, and so does every successful
+ * ancestor that starts a command stopped at the end of the run (plus the
+ * blocks between it and `blockId`), since that run already stopped it; every
+ * other block keeps its last status and is never started. Its scripts' output stays in their shared
  * `pre:<g>:<s>` buffers in main, which hold the latest execution of each
  * script and can be replaced by another workflow's run of it. A reason string
  * when it cannot be retried: an unknown block, or one whose sources did not
@@ -207,6 +238,7 @@ export function planRetry(
   const rerun = new Set([
     blockId,
     ...descendants(pipeline, blockId).filter((id) => !settledOk(id)),
+    ...ancestorsToRestart(pipeline, blockId, settledOk),
   ]);
   const next = freshRun(pipeline, nextRunId(), USER_ORIGIN, chain);
   const runnable = new Set(runnableBlocks(pipeline));

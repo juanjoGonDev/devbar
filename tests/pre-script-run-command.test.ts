@@ -272,6 +272,41 @@ describe('src/pre-script/run-command.ts', () => {
     expect(pm.stopped).toEqual([WEB]);
   });
 
+  it('starts again the command a failed run stopped when retried from a later block', async () => {
+    const { pm, runner, nodes } = nodeRunner([
+      nodeWorkflow('w', [
+        nodeBlock('b', [
+          command({ on: 'spawn' }, { afterRun: 'stopIfStartedHere' }),
+        ]),
+        nodeBlock('m', [{ kind: 'action', groupId: 'g', actionId: 'A' }]),
+        nodeBlock('c', [{ groupId: 'g', scriptId: 'S' }]),
+      ]),
+    ]);
+    const run = runner.run('w');
+    await flush();
+    pm.finish('act:g:A', 0);
+    await flush();
+    pm.finish('pre:g:S', 1);
+    expect(await run).toMatchObject({ ok: false });
+    expect(pm.getState(WEB).status).toBe('stopped');
+    const retry = runner.retryFrom('w', 'c');
+    await flush();
+    expect(pm.getState(WEB).status).toBe('running');
+    expect(pm.started).toEqual([WEB, 'act:g:A', 'pre:g:S', WEB, 'act:g:A']);
+    pm.finish('act:g:A', 0);
+    await flush();
+    expect(pm.started.at(-1)).toBe('pre:g:S');
+    expect(pm.getState(WEB).status).toBe('running');
+    pm.finish('pre:g:S', 0);
+    expect(await retry).toMatchObject({ ok: true });
+    expect(pm.stopped).toEqual([WEB, WEB]);
+    expect(nodes('w').map((node) => node.status)).toEqual([
+      'success',
+      'success',
+      'success',
+    ]);
+  });
+
   it('is not affected by the command exiting after it was ready', async () => {
     const { pm, runner } = nodeRunner([
       nodeWorkflow('w', [
