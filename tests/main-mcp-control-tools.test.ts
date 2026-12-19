@@ -409,6 +409,49 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
       },
     );
 
+    it.each(['vite', 'diamond', 'outer'])(
+      'refuses to run %s, which runs an action or a command, without the control scope',
+      async (id) => {
+        const h = await chained();
+        h.clients.update(h.clients.list()[0]?.id ?? '', {
+          groups: 'all',
+          scopes: {
+            read: true,
+            control: false,
+            workflows: true,
+            config: false,
+            ask: false,
+          },
+        });
+
+        const result = await call(h, 'run_workflow', { workflow: id });
+
+        expect(result).toMatchObject({ isError: true });
+        expect(resultData(result)).toBe(
+          `«${id}» ejecuta acciones o arranca, detiene o reinicia comandos: para lanzarlo, este asistente necesita también el permiso «Control» en DevBar (Ajustes › MCP).`,
+        );
+        expect(h.runtime.calls).toEqual([]);
+      },
+    );
+
+    it('asks under the control policy when it is stricter than the workflows one', async () => {
+      const h = await chained();
+      h.clients.update(h.clients.list()[0]?.id ?? '', {
+        confirm: { control: 'always', workflows: 'never' },
+      });
+
+      const result = await callAnswering(
+        h,
+        'run_workflow',
+        { workflow: 'diamond' },
+        'apply',
+      );
+
+      expect(resultData(result)).toEqual({ ok: true, started: true });
+      expect(h.requests).toHaveLength(1);
+      expect(h.runtime.calls).toEqual(['workflow:diamond']);
+    });
+
     it('runs a diamond of workflows that all stay in scope', async () => {
       const h = await chained();
 
@@ -417,6 +460,37 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
       expect(resultData(result)).toEqual({ ok: true, started: true });
       expect(h.runtime.calls).toEqual(['workflow:diamond']);
     });
+  });
+
+  it('asks again once a workflow approved the first time starts running a command', async () => {
+    const h = await harness({ workflows: 'first', control: 'first' });
+    await callAnswering(h, 'run_workflow', { workflow: 'boot' }, 'apply');
+    h.runtime.workflows[0]?.graph.blocks[0]?.scripts.push(
+      defaultCommandNode('front', 'vite'),
+    );
+
+    await callAnswering(h, 'run_workflow', { workflow: 'boot' }, 'apply');
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.runtime.calls).toEqual(['workflow:boot', 'workflow:boot']);
+  });
+
+  it('runs a workflow of pre-scripts only without the control scope, under the workflows policy', async () => {
+    const h = await harness({ control: 'always' });
+    h.clients.update(h.clients.list()[0]?.id ?? '', {
+      scopes: {
+        read: true,
+        control: false,
+        workflows: true,
+        config: false,
+        ask: false,
+      },
+    });
+
+    const result = await call(h, 'run_workflow', { workflow: 'Arranque' });
+
+    expect(resultData(result)).toEqual({ ok: true, started: true });
+    expect(h.requests).toEqual([]);
   });
 
   it('hides a workflow that runs scripts of a group the client cannot see', async () => {

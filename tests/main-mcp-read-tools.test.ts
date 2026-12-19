@@ -381,6 +381,39 @@ describe('src/main/mcp/tools/read-tools.ts', () => {
       ]);
     });
 
+    it('says which workflows also need the control scope, through called workflows too', async () => {
+      const h = await harness();
+      everyKind(h);
+      h.runtime.workflows.push(
+        workflow(
+          'outer',
+          { kind: 'manual', confirm: false },
+          {
+            graph: {
+              blocks: [
+                {
+                  id: 'b1',
+                  scripts: [{ kind: 'workflow', workflowId: 'dev' }],
+                  x: 0,
+                  y: 0,
+                  requireAll: true,
+                },
+              ],
+              edges: [{ from: 'trigger', to: 'b1' }],
+            },
+          },
+        ),
+      );
+
+      const { data } = await call(h, 'list_workflows');
+
+      expect(data).toMatchObject([
+        { id: 'boot', needsControl: false },
+        { id: 'dev', needsControl: true },
+        { id: 'outer', needsControl: true },
+      ]);
+    });
+
     it('describes every node of a run the same way', async () => {
       const h = await harness();
       everyKind(h);

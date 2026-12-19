@@ -268,3 +268,8 @@ export function levelMatches(
   if (wanted === 'error') return entry.level === 'error';
   return entry.level === 'warn' || entry.level === 'error';
 }
+
+export function runResult(status: string): 'ok' | 'warning' | 'error' {
+  if (status === 'success') return 'ok';
+  return status === 'warning' ? 'warning' : 'error';
+}

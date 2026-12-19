@@ -12,6 +12,7 @@ import {
   label,
   ToolError,
   workflowAllowed,
+  workflowNeedsControl,
   type ToolDef,
 } from './tool-kit.js';
 import {
@@ -269,7 +270,7 @@ export const READ_TOOLS: readonly ToolDef[] = [
     scope: 'read',
     title: 'List workflows',
     description:
-      'Every workflow this client can see, with its last run, next scheduled run and whether it is running. A workflow is a graph of blocks with a trigger (manual, startup or schedule); each node of a block has a `kind`: `script` (a pre-script), `action`, `command` (with `op` start/stop/restart, the `ready` condition a start waits for, its timeout and `afterRun`) or `workflow` (another workflow it runs), with the names of what it points at. `scripts` counts the nodes the run reaches.',
+      'Every workflow this client can see, with its last run, next scheduled run and whether it is running. A workflow is a graph of blocks with a trigger (manual, startup or schedule); each node of a block has a `kind`: `script` (a pre-script), `action`, `command` (with `op` start/stop/restart, the `ready` condition a start waits for, its timeout and `afterRun`) or `workflow` (another workflow it runs), with the names of what it points at. `scripts` counts the nodes the run reaches. `needsControl` is true when it runs actions or commands, itself or through a workflow it calls: running it then also needs the `control` scope.',
     input: {},
     annotations: READ_ONLY,
     run: (_args, ctx) => {
@@ -290,6 +291,7 @@ export const READ_TOOLS: readonly ToolDef[] = [
           lastRun: entry.lastRun,
           nextRunAt: entry.nextRunAt,
           running: entry.running,
+          needsControl: workflowNeedsControl(ctx, entry.workflow),
         })),
         target: 'Todos los workflows',
         summary: `${entries.length} workflows`,

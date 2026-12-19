@@ -9,10 +9,11 @@ import {
   findWorkflow,
   label,
   ToolError,
+  workflowControlScope,
   type ToolContext,
   type ToolDef,
 } from './tool-kit.js';
-import { lineView } from './views.js';
+import { lineView, runResult } from './views.js';
 import { awaitOrAsk } from './autonomy-tools.js';
 
 /**
@@ -61,10 +62,11 @@ function ask(
   on: { group: Group | null; name: string },
   key: string,
   why: string | undefined,
+  also: readonly 'control'[] = [],
 ): Promise<void> {
   return ctx.confirmRun({
-    scope: noun === 'workflow' ? 'workflows' : 'control',
-    key: `${verb}:${key}`,
+    scopes: [noun === 'workflow' ? 'workflows' : 'control', ...also],
+    key: [verb, key, ...also].join(':'),
     title: `${ctx.client.name} quiere ${verb} ${NOUNS[noun]}`,
     subtitle: on.group
       ? `Grupo ${on.group.name} · ${noun} ${on.name}`
@@ -331,7 +333,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     scope: 'workflows',
     title: 'Run a workflow',
     description:
-      'Run a workflow (its pre-scripts, actions, commands and called workflows, in graph order). With `wait`, answer only when the run has finished, with its result.',
+      'Run a workflow (its pre-scripts, actions, commands and called workflows, in graph order). A workflow that runs actions or commands, itself or through a workflow it calls, also needs the `control` scope. With `wait`, answer only when the run has finished, with its result.',
     input: { workflow: z.string(), wait: z.boolean().optional(), reason },
     annotations: { destructiveHint: false, openWorldHint: false },
     run: async (args, ctx) => {
@@ -343,6 +345,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         { group: null, name: workflow.name },
         `wf:${workflow.id}`,
         args.reason,
+        workflowControlScope(ctx, workflow),
       );
       const running = ctx.runtime.runWorkflow(workflow.id, ctx.origin);
       await awaitOrAsk(ctx, args.wait && running, workflow.name);
@@ -372,12 +375,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         },
         target: workflow.name,
         summary: status,
-        result:
-          status === 'success'
-            ? 'ok'
-            : status === 'warning'
-              ? 'warning'
-              : 'error',
+        result: runResult(status),
       };
     },
   }),

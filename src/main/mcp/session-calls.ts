@@ -50,6 +50,18 @@ const OUTCOME_ERRORS: Record<Exclude<ConfirmOutcome, 'applied'>, string> = {
   cancelled: 'El servidor MCP de DevBar se ha detenido antes de confirmarlo.',
 };
 
+const POLICY_ORDER: readonly McpConfirmPolicy[] = ['never', 'first', 'always'];
+
+function strictest(policies: readonly McpConfirmPolicy[]): McpConfirmPolicy {
+  return policies.reduce<McpConfirmPolicy>(
+    (worst, policy) =>
+      POLICY_ORDER.indexOf(policy) > POLICY_ORDER.indexOf(worst)
+        ? policy
+        : worst,
+    'never',
+  );
+}
+
 export function text(value: unknown, isError = false): CallToolResult {
   return {
     content: [
@@ -155,7 +167,7 @@ export function createCalls(
       groupAllowed,
       confirmRun: (question: RunConfirmation) =>
         gate(
-          client.confirm[question.scope],
+          strictest(question.scopes.map((scope) => client.confirm[scope])),
           question.key,
           () =>
             ask(

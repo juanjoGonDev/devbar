@@ -26,7 +26,7 @@ export interface McpScopes {
   read: boolean;
   /** Start, stop and restart commands; run actions; wait for a port. */
   control: boolean;
-  /** Run and stop workflows. */
+  /** Run and stop workflows; one that runs actions or commands also needs `control`. */
   workflows: boolean;
   /** Create, edit and delete everything; import, export and undo. */
   config: boolean;

@@ -4,6 +4,7 @@ import type {
   Action,
   Command,
   Group,
+  PipelineNodeRef,
   PreScript,
   Workflow,
 } from '../../../domain-types.js';
@@ -19,7 +20,12 @@ import type {
 import type { McpSettings } from '../../../domain-types.js';
 import type { RunOrigin } from '../../../run-origin.js';
 import type { PromptDesk } from '../prompt-desk.js';
-import { isWorkflowRef, refGroupId } from '../../../pipeline-graph.js';
+import {
+  isActionRef,
+  isCommandRef,
+  isWorkflowRef,
+  refGroupId,
+} from '../../../pipeline-graph.js';
 import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
@@ -67,7 +73,7 @@ export interface ToolOutcome {
 
 /** A question for the user before a control or workflow call goes ahead. */
 export interface RunConfirmation {
-  scope: 'control' | 'workflows';
+  scopes: readonly ('control' | 'workflows')[];
   /** Stable key for «ask the first time» (`cmd:<group>:<command>`…). */
   key: string;
   title: string;
@@ -192,23 +198,52 @@ export function findPreScript(group: Group, ref: string): PreScript {
  * the client cannot.
  */
 export function workflowAllowed(ctx: ToolContext, workflow: Workflow): boolean {
+  return reachedRefs(ctx, workflow).every((ref) => {
+    const groupId = refGroupId(ref);
+    return groupId !== null && ctx.groupAllowed(groupId);
+  });
+}
+
+export function workflowNeedsControl(
+  ctx: ToolContext,
+  workflow: Workflow,
+): boolean {
+  return reachedRefs(ctx, workflow).some(
+    (ref) => isActionRef(ref) || isCommandRef(ref),
+  );
+}
+
+export function workflowControlScope(
+  ctx: ToolContext,
+  workflow: Workflow,
+): readonly 'control'[] {
+  if (!workflowNeedsControl(ctx, workflow)) return [];
+  if (!ctx.client.scopes.control)
+    throw new ToolError(
+      `«${workflow.name}» ejecuta acciones o arranca, detiene o reinicia comandos: para lanzarlo, este asistente necesita también el permiso «Control» en DevBar (Ajustes › MCP).`,
+      'rejected',
+      workflow.name,
+    );
+  return ['control'];
+}
+
+function reachedRefs(ctx: ToolContext, workflow: Workflow): PipelineNodeRef[] {
   const all = ctx.runtime.workflowEntries().map((entry) => entry.workflow);
   const seen = new Set<string>();
-  const allowed = (current: Workflow): boolean => {
-    if (seen.has(current.id)) return true;
+  const refs: PipelineNodeRef[] = [];
+  const visit = (current: Workflow): void => {
+    if (seen.has(current.id)) return;
     seen.add(current.id);
-    return current.graph.blocks.every((block) =>
-      block.scripts.every((ref) => {
-        if (!isWorkflowRef(ref)) {
-          const groupId = refGroupId(ref);
-          return groupId !== null && ctx.groupAllowed(groupId);
-        }
+    for (const ref of current.graph.blocks.flatMap((block) => block.scripts)) {
+      if (!isWorkflowRef(ref)) refs.push(ref);
+      else {
         const callee = all.find((w) => w.id === ref.workflowId);
-        return callee === undefined || allowed(callee);
-      }),
-    );
+        if (callee) visit(callee);
+      }
+    }
   };
-  return allowed(workflow);
+  visit(workflow);
+  return refs;
 }
 
 export function findWorkflow(ctx: ToolContext, ref: string): Workflow {
