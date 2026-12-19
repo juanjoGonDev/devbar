@@ -11,6 +11,7 @@ import {
   editorHarness,
   graph,
   node,
+  press,
   query,
   SETUP,
   textOf,
@@ -360,6 +361,15 @@ describe('renderer/pipeline-editor.ts', () => {
       click(node('API'));
       click(button('Ajustes del comando'));
       expect(document.activeElement).toBe(inspectorInput('Arrancar'));
+    });
+
+    it('closes on Escape and gives the focus back to its node', async () => {
+      await openMixed();
+      click(node('API'));
+      click(button('Ajustes del comando'));
+      press(inspectorInput('Arrancar'), 'Escape');
+      expect(query('.pl-inspector').hidden).toBe(true);
+      expect(document.activeElement).toBe(node('API'));
     });
   });
 });

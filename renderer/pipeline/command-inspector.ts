@@ -105,6 +105,13 @@ export function createCommandInspector(
   let shownJson = '';
   let firstControl: HTMLElement | null = null;
 
+  element.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    deps.onClose();
+  });
+
   function build(target: InspectorTarget): void {
     const { ref } = target;
     const groupName = target.group?.name ?? '';
