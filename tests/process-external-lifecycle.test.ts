@@ -1,0 +1,217 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  CommandLifecycle,
+  LogEntry,
+  ProcessStatus,
+} from '../src/domain-types.js';
+import {
+  ExternalLifecycle,
+  type ExternalHost,
+} from '../src/process/external-lifecycle.js';
+import type {
+  ShellLineOptions,
+  ShellLineResult,
+} from '../src/process/shell-line.js';
+
+const DOCKER: CommandLifecycle = {
+  persistent: false,
+  check: 'docker compose ps -q',
+  checkNeedsOutput: true,
+  stop: 'docker compose down',
+};
+
+function ok(output = 'abc'): ShellLineResult {
+  return { code: 0, output, timedOut: false, error: null };
+}
+
+function failed(code = 1): ShellLineResult {
+  return { code, output: '', timedOut: false, error: null };
+}
+
+function setup(
+  lifecycle: CommandLifecycle | null = DOCKER,
+  answers: Record<string, ShellLineResult[]> = {},
+) {
+  const status = new Map<string, ProcessStatus>();
+  const errors = new Map<string, string | null>();
+  const logs: LogEntry[] = [];
+  const calls: string[] = [];
+  let child = false;
+  const host: ExternalHost = {
+    target: () => (lifecycle ? { lifecycle, cwd: '/tmp', env: {} } : null),
+    status: (id) => status.get(id) ?? 'stopped',
+    hasChild: () => child,
+    update: (id, patch) => {
+      status.set(id, patch.status);
+      if (patch.lastError !== undefined) errors.set(id, patch.lastError);
+    },
+    log: (_id, entry) => logs.push(entry),
+  };
+  const run = vi.fn(
+    (line: string, options: ShellLineOptions): Promise<ShellLineResult> => {
+      calls.push(line);
+      if (line === DOCKER.stop)
+        options.onLine?.('Container db Stopped', 'stderr');
+      return Promise.resolve(answers[line]?.shift() ?? ok());
+    },
+  );
+  const external = new ExternalLifecycle(host, { run, pollMs: 1000 });
+  return {
+    external,
+    status,
+    errors,
+    logs,
+    calls,
+    setChild: (value: boolean) => (child = value),
+    lines: () => logs.map((entry) => entry.line),
+  };
+}
+
+describe('src/process/external-lifecycle.ts', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps a launcher running when its check passes after it ends', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+
+    await t.external.launched('cmd:g:c');
+
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    expect(t.lines()).toContain('● Sigue en marcha fuera de DevBar');
+    t.external.shutdown();
+  });
+
+  it('stops a launcher whose check fails, saying why', async () => {
+    const t = setup(DOCKER, { [DOCKER.check ?? '']: [failed()] });
+    t.status.set('cmd:g:c', 'running');
+
+    await t.external.launched('cmd:g:c');
+
+    expect(t.external.isUp('cmd:g:c')).toBe(false);
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.errors.get('cmd:g:c')).toMatch(/comprobación/);
+  });
+
+  it('counts a check that prints nothing as down when it must print something', async () => {
+    const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok('  \n')] });
+    t.status.set('cmd:g:c', 'running');
+
+    await t.external.launched('cmd:g:c');
+
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+  });
+
+  it('assumes a launcher without a check is still up', async () => {
+    const t = setup({ ...DOCKER, check: null, checkNeedsOutput: false });
+    t.status.set('cmd:g:c', 'running');
+
+    await t.external.launched('cmd:g:c');
+
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    expect(t.calls).toEqual([]);
+  });
+
+  it('does not take over a run the user stopped or restarted meanwhile', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'stopped');
+    await t.external.launched('cmd:g:c');
+    expect(t.external.isUp('cmd:g:c')).toBe(false);
+
+    t.status.set('cmd:g:c', 'running');
+    t.setChild(true);
+    await t.external.launched('cmd:g:c');
+    expect(t.external.isUp('cmd:g:c')).toBe(false);
+  });
+
+  it('runs the stop command, streams its output and ends stopped', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    const result = await t.external.stop('cmd:g:c');
+
+    expect(result).toEqual({ ok: true });
+    expect(t.calls).toContain('docker compose down');
+    expect(t.lines()).toContain('Container db Stopped');
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.external.isUp('cmd:g:c')).toBe(false);
+  });
+
+  it('stays running with the error when the stop command fails', async () => {
+    const t = setup(DOCKER, { [DOCKER.stop ?? '']: [failed(2)] });
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    const result = await t.external.stop('cmd:g:c');
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('El comando de parada ha fallado (salida 2)');
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    t.external.shutdown();
+  });
+
+  it('runs one stop command for two clicks', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    await Promise.all([t.external.stop('cmd:g:c'), t.external.stop('cmd:g:c')]);
+
+    expect(t.calls.filter((line) => line === DOCKER.stop)).toHaveLength(1);
+  });
+
+  it('lets go of a launcher with no stop command and warns that it keeps running', async () => {
+    const t = setup({ ...DOCKER, stop: null });
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    await t.external.stop('cmd:g:c');
+
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.lines().at(-1)).toMatch(/sigue en marcha/);
+  });
+
+  it('notices when the service goes down on its own', async () => {
+    vi.useFakeTimers();
+    const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok(), ok(), failed()] });
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.external.isUp('cmd:g:c')).toBe(false);
+  });
+
+  it('adopts at boot what is already up outside DevBar, and nothing else', async () => {
+    const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok(), failed()] });
+    t.status.set('cmd:g:busy', 'running');
+
+    await t.external.detect(['cmd:g:a', 'cmd:g:b', 'cmd:g:busy']);
+
+    expect(t.external.isUp('cmd:g:a')).toBe(true);
+    expect(t.external.isUp('cmd:g:b')).toBe(false);
+    expect(t.external.isUp('cmd:g:busy')).toBe(false);
+    expect(t.lines()).toContain('● En marcha fuera de DevBar');
+    t.external.shutdown();
+  });
+
+  it('stops polling once shut down', async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    t.external.shutdown();
+    const before = t.calls.length;
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(t.calls).toHaveLength(before);
+  });
+});

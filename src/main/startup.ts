@@ -42,6 +42,7 @@ interface StartupProcessManager {
     origin: RunOrigin,
   ) => { ok: boolean; error?: string | undefined };
   pushLog: (id: string, entry: LogEntry) => void;
+  detectExternal?: () => Promise<void>;
 }
 
 interface StartupConfigStore {
@@ -180,6 +181,11 @@ export function createStartup(deps: StartupDeps): Startup {
      * bypass a confirmation gate.
      */
     resumeSavedServices(): void {
+      void processManager
+        .detectExternal?.()
+        .catch((err: unknown) =>
+          console.warn('[external] detect failed:', err),
+        );
       // Nothing that would ask first is resumed unattended: no confirm-gated
       // command or action, no workflow whose manual trigger confirms.
       const canResume = resumeGate({
