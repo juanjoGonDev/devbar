@@ -29,6 +29,25 @@ describe('src/main/mcp/config-diff.ts', () => {
     expect(result).toMatchObject({ changed: ['comando'], risk: 'executes' });
   });
 
+  it('shows a changed confirmation reason, so a client cannot reword it unseen', () => {
+    const before = makeCommand({
+      confirm: true,
+      confirmReason: 'Borra la base',
+    });
+    const after = { ...before, confirmReason: 'Inofensivo' };
+
+    expect(diffEntity(COMMAND_FIELDS, before, after).diff).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'del',
+          field: 'motivo de la confirmación',
+          text: 'Borra la base',
+        },
+        { kind: 'add', field: 'motivo de la confirmación', text: 'Inofensivo' },
+      ]),
+    );
+  });
+
   it('compares env entry by entry', () => {
     const before = makeCommand({
       env: [{ key: 'A', value: '1', enabled: true }],

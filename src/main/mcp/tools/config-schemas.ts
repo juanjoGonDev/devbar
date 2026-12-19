@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONFIRM_REASON_MAX } from '../../../domain-types.js';
 import type { TemporaryLifetime } from '../../../ipc-contract/mcp-api.js';
 
 /**
@@ -117,12 +118,23 @@ const confirmFields = {
   confirm: z.boolean().optional().describe('Ask in DevBar before each start.'),
   confirmSecs: z.number().int().min(1).max(3600).nullable().optional(),
   confirmOnTimeout: z.enum(['confirm', 'cancel']).optional(),
+  confirmReason: z
+    .string()
+    .max(CONFIRM_REASON_MAX)
+    .optional()
+    .describe('Why it asks first: shown in the confirmation dialog.'),
 };
 
 const runFields = {
   command: z.string().min(1).max(10_000).describe('The command line.'),
   args: z.array(z.string().max(10_000)).max(200).optional(),
   env: env.optional(),
+  terminal: z
+    .enum(['default', 'pty', 'pipe'])
+    .optional()
+    .describe(
+      '`pty`: a pseudo-terminal (it can ask, colours on); `pipe`: plain pipes; `default`: the global setting.',
+    ),
 };
 
 export const GROUP_INPUT = {

@@ -72,11 +72,13 @@ function classify(
   line: string,
   deps: OutputLineDeps,
 ): { detected: LogLevel | null; silenced: boolean } {
-  let detected: LogLevel | null = null;
-  if (deps.errorRegex?.test(line)) detected = 'error';
-  else if (deps.warnRegex?.test(line)) detected = 'warn';
-  if (!detected) return { detected, silenced: false };
   const cleaned = stripAnsi(line);
+  const hits = (regex: RegExp | null): boolean =>
+    !!regex && (regex.test(cleaned) || regex.test(line));
+  let detected: LogLevel | null = null;
+  if (hits(deps.errorRegex)) detected = 'error';
+  else if (hits(deps.warnRegex)) detected = 'warn';
+  if (!detected) return { detected, silenced: false };
   // No level at all (not «silenced»): recount must never revive it.
   if (deps.isProbeNoise(cleaned)) return { detected: null, silenced: false };
   const silenced = deps

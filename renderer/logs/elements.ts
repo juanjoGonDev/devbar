@@ -174,3 +174,8 @@ export const silencePreviewTextEl = byId<HTMLElement>(
 export function setText(node: HTMLElement, value: string): void {
   if (node.textContent !== value) node.textContent = value;
 }
+export const terminalToggleBtn = byId<HTMLButtonElement>(
+  'terminal-toggle',
+  HTMLButtonElement,
+);
+export const terminalEl = byId<HTMLElement>('terminal', HTMLElement);

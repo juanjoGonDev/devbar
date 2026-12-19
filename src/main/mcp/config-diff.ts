@@ -146,6 +146,7 @@ export const COMMAND_FIELDS: Field<Command>[] = [
     executes: true,
   },
   { label: 'confirmar antes', render: confirmText },
+  { label: 'motivo de la confirmación', render: (t) => t.confirmReason ?? '' },
   {
     label: 'enlace',
     render: (c) => JSON.stringify(c.link ?? { mode: 'auto' }),
@@ -156,6 +157,7 @@ export const COMMAND_FIELDS: Field<Command>[] = [
     label: 'líneas de log',
     render: (c) => (c.maxLogLines === null ? '' : String(c.maxLogLines)),
   },
+  { label: 'terminal', render: (c) => c.terminal ?? '', executes: true },
 ];
 
 export const ACTION_FIELDS: Field<Action>[] = [
@@ -179,6 +181,8 @@ export const ACTION_FIELDS: Field<Action>[] = [
     executes: true,
   },
   { label: 'confirmar antes', render: confirmText },
+  { label: 'motivo de la confirmación', render: (t) => t.confirmReason ?? '' },
+  { label: 'terminal', render: (a) => a.terminal ?? '', executes: true },
 ];
 
 export const PRESCRIPT_FIELDS: Field<PreScript>[] = [
@@ -200,6 +204,8 @@ export const PRESCRIPT_FIELDS: Field<PreScript>[] = [
     executes: true,
   },
   { label: 'confirmar antes', render: confirmText },
+  { label: 'motivo de la confirmación', render: (t) => t.confirmReason ?? '' },
+  { label: 'terminal', render: (s) => s.terminal ?? '', executes: true },
 ];
 
 export function workflowFields(

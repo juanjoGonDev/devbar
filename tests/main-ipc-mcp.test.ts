@@ -4,7 +4,14 @@ import type { McpState } from '../src/ipc-contract/mcp-api.js';
 import { recordingIpc } from './helpers/main-fakes.js';
 
 const STATE: McpState = {
-  settings: { enabled: true, transport: 'stdio', auditRetentionDays: 30 },
+  settings: {
+    enabled: true,
+    transport: 'stdio',
+    auditRetentionDays: 30,
+    escalationMinSeconds: 60,
+    autonomyMaxHours: 0,
+    askDefaultTimeoutSecs: 60,
+  },
   clients: [],
   connectCommand: {
     claudeCode: '',

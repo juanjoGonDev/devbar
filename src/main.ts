@@ -29,7 +29,7 @@ import { createWorkflowRunner } from './workflow-runner.js';
 import { ICON_BATTERY } from './icon-battery.js';
 import { withSpanishSearch } from './icon-search.js';
 import { createAppWindows } from './main/app-windows.js';
-import { createConfirmQueue } from './main/confirm-queue.js';
+import { confirmQueueFor } from './main/confirm-wiring.js';
 import { startMainDiagnostics } from './main/crash-reporting.js';
 import { createFixtureHost, registerDevPanel } from './main/dev-panel.js';
 import { downloadFile } from './main/download-file.js';
@@ -123,11 +123,11 @@ const workflowRunner = createWorkflowRunner({
   ...workflowFeedback({
     toast: (kind, message) => toast(kind, message),
     notify: (...args) => notifications.showCompletionNotification(...args),
-    confirm: (script) => confirms.confirmInteractive(script, null),
+    confirm: (s, origin) => confirms.confirmInteractive(s, null, origin),
     bootReportsStartupFailure: () => !startup.shouldShowGenericFailureToast(),
     totalScripts: (id) => workflowRunner.runState(id)?.totalScripts ?? 0,
   }),
-  confirmScript: (script, group) => confirms.confirmScript(script, group),
+  confirmScript: (s, g, _id, origin) => confirms.confirmScript(s, g, origin),
   cancelConfirm: () => confirms.cancelConfirm(),
 });
 
@@ -183,8 +183,8 @@ const tray = createTrayController({
   ),
 });
 
-const confirms = createConfirmQueue({
-  openWindow: (token) => appWindows.ensurePrescriptConfirmWindow(token),
+const confirms = confirmQueueFor(registry, {
+  windows: () => appWindows,
   logo: host.confirmLogo,
   running: () => sessionState.runningSet(processManager, workflowRunner),
 });
@@ -267,7 +267,7 @@ const startup = createStartup({
 const schedules = createScheduleRunner({
   configStore,
   processManager,
-  confirmIfNeeded: (target, group) => confirms.confirmIfNeeded(target, group),
+  confirmIfNeeded: (...args) => confirms.confirmIfNeeded(...args),
   broadcast,
   workflowRunner,
 });
@@ -299,7 +299,7 @@ const wiring = {
 // «Control remoto»: the LAN server for linked phones, off unless enabled.
 const remote = remoteControlFor({ ...wiring, notifications });
 // MCP: the local endpoint AI assistants connect through, off unless enabled.
-const mcp = mcpFor({ ...wiring, appWindows, notifications });
+const mcp = mcpFor({ ...wiring, appWindows, notifications, logWindows });
 
 const shutdown = createShutdownController({
   isPrimary,
@@ -424,11 +424,11 @@ app.whenReady().then(() => {
   if (!SMOKE_MODE)
     host.applyAutostart(configStore.getGlobalSettings().autostart);
   wireProcessEvents({
+    ...logWindows,
     processManager,
     repoWatcher,
     broadcast,
     toast,
-    broadcastLog: logWindows.broadcastLog,
     branchesChanged,
     claimScheduledAction: schedules.claimScheduledAction,
     showCompletionNotification: notifications.showCompletionNotification,

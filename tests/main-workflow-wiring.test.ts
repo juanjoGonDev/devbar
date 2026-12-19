@@ -78,13 +78,16 @@ describe('src/main/workflow-wiring.ts', () => {
 
   it('asks with the workflow name and its script count, with no countdown', async () => {
     const h = harness();
-    await h.feedback.confirmWorkflow(workflow('manual'));
-    expect(h.confirm).toHaveBeenCalledWith({
-      name: 'Backup',
-      command: 'Workflow · 2 scripts',
-      args: [],
-      confirmSecs: null,
-      confirmOnTimeout: 'cancel',
-    });
+    await h.feedback.confirmWorkflow(workflow('manual'), { via: 'user' });
+    expect(h.confirm).toHaveBeenCalledWith(
+      {
+        name: 'Backup',
+        command: 'Workflow · 2 scripts',
+        args: [],
+        confirmSecs: null,
+        confirmOnTimeout: 'cancel',
+      },
+      { via: 'user' },
+    );
   });
 });

@@ -4,11 +4,15 @@ import type {
   McpAuditResult,
   McpAuditSelection,
   McpAuditSort,
+  McpAutonomyDuration,
+  McpAutonomyOperation,
+  McpAutonomyPatch,
   McpClientPatch,
   McpConfirmAnswer,
   McpConfirmPolicy,
   McpScopes,
 } from '../../ipc-contract/mcp-api.js';
+import { AUTONOMY_DURATIONS, AUTONOMY_OPERATIONS } from './autonomy-model.js';
 import {
   ipcNumber,
   ipcRecord,
@@ -23,7 +27,7 @@ import { AUDIT_RETENTION_DAYS } from '../../mcp-audit-labels.js';
  * and an unknown key is dropped, before src/main/mcp acts on it.
  */
 
-const SCOPE_KEYS = ['read', 'control', 'workflows', 'config'] as const;
+const SCOPE_KEYS = ['read', 'control', 'workflows', 'config', 'ask'] as const;
 const POLICIES: readonly McpConfirmPolicy[] = ['never', 'first', 'always'];
 const RESULTS: readonly McpAuditResult[] = [
   'ok',
@@ -121,6 +125,35 @@ export function ipcMcpClientPatch(value: unknown): McpClientPatch {
     if (typeof raw.redactSecrets !== 'boolean')
       throw new TypeError('Invalid IPC redactSecrets');
     patch.redactSecrets = raw.redactSecrets;
+  }
+  const autonomy = optionalRecord(raw.autonomy, 'autonomy');
+  if (autonomy) patch.autonomy = autonomyPatch(autonomy);
+  return patch;
+}
+
+function autonomyPatch(raw: Record<string, unknown>): McpAutonomyPatch {
+  const patch: McpAutonomyPatch = {};
+  if (raw.enabled !== undefined) {
+    if (typeof raw.enabled !== 'boolean')
+      throw new TypeError('Invalid IPC autonomy.enabled');
+    patch.enabled = raw.enabled;
+  }
+  if (raw.duration !== undefined) {
+    if (!AUTONOMY_DURATIONS.includes(raw.duration as McpAutonomyDuration))
+      throw new TypeError('Invalid IPC autonomy.duration');
+    patch.duration = raw.duration as McpAutonomyDuration;
+  }
+  if (raw.groups !== undefined) patch.groups = groupsField(raw.groups);
+  if (raw.operations !== undefined) {
+    const ops = raw.operations;
+    if (
+      !Array.isArray(ops) ||
+      !ops.every((op) =>
+        AUTONOMY_OPERATIONS.includes(op as McpAutonomyOperation),
+      )
+    )
+      throw new TypeError('Invalid IPC autonomy.operations');
+    patch.operations = [...new Set(ops as McpAutonomyOperation[])];
   }
   return patch;
 }

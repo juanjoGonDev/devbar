@@ -264,6 +264,34 @@ describe('createPreScriptRunner — confirmation gate', () => {
     expect(pm.getState('pre:g1:sc1').status).toBe('done');
   });
 
+  it('R2.2b: hands the run origin to the confirmation and to the spawn', async () => {
+    const group = makeGroup({
+      id: 'g1',
+      path: '/tmp/g1',
+      preScripts: [makeScript({ id: 'sc1', name: 'A', confirm: true })],
+    });
+    const steps = [makeStep('s1', 'parallel', [ref('g1', 'sc1')])];
+    const pm = makeMockPM({ 'pre:g1:sc1': { code: 0 } });
+    const start = vi.spyOn(pm, 'start');
+    const confirmScript = vi.fn().mockResolvedValue(true);
+    const runner = createPreScriptRunner({
+      processManager: pm,
+      configStore: makeConfigStore([group], steps),
+      broadcastUpdate: vi.fn(),
+      confirmScript,
+    });
+    const origin = { via: 'schedule' } as const;
+
+    await runner.run(origin);
+    expect(confirmScript).toHaveBeenCalledWith(
+      expect.anything(),
+      group,
+      'g1',
+      origin,
+    );
+    expect(start).toHaveBeenCalledWith('pre:g1:sc1', origin);
+  });
+
   it('R2.3: confirm:true + confirmScript resolves false → declined (cancelled, NOT a failure), start never called, no onError', async () => {
     const group = makeGroup({
       id: 'g1',

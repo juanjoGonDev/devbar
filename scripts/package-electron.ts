@@ -93,6 +93,10 @@ export async function main(
     appBundleId: 'io.github.juanjogondev.devbar',
     out: path.resolve(outputDirectory),
     overwrite: true,
+    asar: {
+      unpack: '**/{.**,**}/**/*.node',
+      unpackDir: 'node_modules/node-pty',
+    },
     ignore: [...packageIgnoreFor(process.env.DEVBAR_DEV_PANEL === '1')],
     // The icon has to be set here rather than patched into Info.plist
     // afterwards: any edit to the plist invalidates the signature applied

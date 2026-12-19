@@ -11,3 +11,11 @@ export function isBridgeLaunch(
   const first = argv[defaultApp ? 2 : 1] ?? '';
   return /[\\/]mcp[\\/]cli\.js$/.test(first);
 }
+
+export function isAskLaunch(
+  argv: readonly string[],
+  defaultApp = false,
+): boolean {
+  const first = argv[defaultApp ? 2 : 1] ?? '';
+  return /[\\/]ask[\\/]cli\.js$/.test(first);
+}

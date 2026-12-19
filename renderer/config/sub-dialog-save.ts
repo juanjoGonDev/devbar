@@ -9,6 +9,7 @@ import type {
   EnvEntry,
   PreScript,
   Schedule,
+  TerminalChoice,
 } from '../../src/domain-types.js';
 
 /** The item the side sheet edits, and which kind it is. */
@@ -34,10 +35,24 @@ export interface SubFormData {
   confirm: boolean;
   confirmSecs: number | null;
   confirmOnTimeout: 'confirm' | 'cancel';
+  confirmReason: string;
   schedule: Schedule;
   /** Commands only: what «abrir» opens. */
   link: CommandLink;
+  terminal: TerminalChoice | null;
 }
+
+const terminalOf = (data: SubFormData) =>
+  data.terminal ? { terminal: data.terminal } : {};
+
+const confirmOf = (data: SubFormData) => ({
+  confirm: data.confirm,
+  confirmSecs: data.confirmSecs,
+  confirmOnTimeout: data.confirmOnTimeout,
+  ...(data.confirm && data.confirmReason
+    ? { confirmReason: data.confirmReason }
+    : {}),
+});
 
 /**
  * Writes what the sheet holds through the IPC call of its kind. Returns the
@@ -58,9 +73,8 @@ export async function persistItem(
       env: data.env,
       inheritGroupEnv: data.inheritGroupEnv,
       timeoutMs: data.timeoutSecs ? data.timeoutSecs * 1000 : null,
-      confirm: data.confirm,
-      confirmSecs: data.confirmSecs,
-      confirmOnTimeout: data.confirmOnTimeout,
+      ...confirmOf(data),
+      ...terminalOf(data),
     });
   }
   if (kind === 'command') {
@@ -82,15 +96,14 @@ export async function persistItem(
       // commands list now, not in this sheet.
       autoStart: item && 'autoStart' in item ? item.autoStart : false,
       schedule: data.schedule,
-      confirm: data.confirm,
-      confirmSecs: data.confirmSecs,
-      confirmOnTimeout: data.confirmOnTimeout,
+      ...confirmOf(data),
       // Preserve silenced patterns
       silencedPatterns:
         item && 'silencedPatterns' in item
           ? item.silencedPatterns
           : { warn: [], error: [] },
       link: data.link,
+      ...terminalOf(data),
     });
     return null;
   }
@@ -104,9 +117,8 @@ export async function persistItem(
     env: data.env,
     inheritGroupEnv: data.inheritGroupEnv,
     schedule: data.schedule,
-    confirm: data.confirm,
-    confirmSecs: data.confirmSecs,
-    confirmOnTimeout: data.confirmOnTimeout,
+    ...confirmOf(data),
+    ...terminalOf(data),
   });
   return null;
 }

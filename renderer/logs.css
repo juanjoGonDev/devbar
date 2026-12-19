@@ -766,6 +766,7 @@ header.toolbar .port-open {
   background: #2f2f33;
 }
 header.toolbar #find-toggle[aria-pressed='true'],
+header.toolbar #terminal-toggle[aria-pressed='true'],
 header.toolbar .silence-toggle[aria-expanded='true'] {
   background: rgba(10, 132, 255, 0.18);
   color: #64d2ff;
@@ -1905,4 +1906,25 @@ html[data-find-open='true'] .silence-popover {
 }
 .find-tick.current {
   height: 3px;
+}
+
+/* Logs: interactive terminal. It replaces the line list while it is on, so
+   the controls that only act on lines step aside with it. */
+.terminal-pane {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 0 0 10px;
+  background: #1c1c1e;
+}
+.terminal-pane[hidden] {
+  display: none;
+}
+body.terminal-mode main,
+body.terminal-mode .find-ticks,
+body.terminal-mode .scroll-bottom-btn,
+body.terminal-mode .find-dock,
+body.terminal-mode #activity,
+body.terminal-mode #find-toggle,
+body.terminal-mode #live {
+  display: none !important;
 }

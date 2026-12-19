@@ -29,7 +29,7 @@ const GROUP: Group = normalizeGroup({
 const store = {
   getGroup: (id: string) => (id === GROUP.id ? GROUP : null),
   listGroups: () => [GROUP],
-  getGlobalSettings: () => ({}) as GlobalSettings,
+  getGlobalSettings: () => ({ interactiveTerminal: false }) as GlobalSettings,
 };
 
 async function waitUntil(

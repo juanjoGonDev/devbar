@@ -94,6 +94,27 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(byId('pc-btn-cancel').textContent).toBe('Ahora no');
     });
 
+    it('hides what is typed when it asks for a secret', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ kind: 'text', message: 'Password:', secret: true }),
+      );
+      const field = byId('pc-text') as HTMLInputElement;
+      expect(field.hidden).toBe(false);
+      expect(field.type).toBe('password');
+      expect(field.autocomplete).toBe('off');
+    });
+
+    it('shows plain text for an ordinary question', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ kind: 'text', message: 'Name?' }),
+      );
+      expect((byId('pc-text') as HTMLInputElement).type).toBe('text');
+    });
+
     it('names the script and shows the command it would run', async () => {
       const gate = await openGate('?token=t1');
       expect(gate.argsFor('getPrescriptConfirmContext')).toEqual([['t1']]);
@@ -101,6 +122,35 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(byId('pc-title').textContent).toBe('¿Ejecutar «migrar»?');
       expect(byId('pc-cmd').textContent).toBe('pnpm db:migrate');
       expect(byId('pc-detail').hidden).toBe(true);
+    });
+
+    it('says who launched the run and why it asks first', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({
+          launchedBy: 'Claude Code (IA)',
+          confirmReason: '<b>Borra</b> la base local',
+          requestedBy: { label: 'Claude Code', verified: true },
+        }),
+      );
+      expect(byId('pc-asker').hidden).toBe(false);
+      expect(byId('pc-asker').textContent).toBe('Lanzado por Claude Code (IA)');
+      expect(byId('pc-reason').hidden).toBe(false);
+      expect(byId('pc-reason-text').textContent).toBe(
+        '<b>Borra</b> la base local',
+      );
+      expect(byId('pc-reason-text').children).toHaveLength(0);
+    });
+
+    it('hides the reason box when the item gives no reason', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ launchedBy: 'su programación' }),
+      );
+      expect(byId('pc-reason').hidden).toBe(true);
+      expect(byId('pc-asker').textContent).toBe('Lanzado por su programación');
     });
 
     it('qualifies the name with the group, since two groups may share it', async () => {

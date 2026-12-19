@@ -19,6 +19,7 @@ import { runnableScriptCount } from '../pipeline-graph.js';
 import { resumeGate, type ResumeKind } from '../session-resume.js';
 import type { RunResult } from '../pre-script-runner.js';
 import { startupWorkflow } from '../workflows.js';
+import { STARTUP_ORIGIN, type RunOrigin } from '../run-origin.js';
 
 /**
  * Everything that happens once, at launch: restoring the previous session's
@@ -36,7 +37,10 @@ interface StartupProcessManager {
     kind: 'command' | 'action' | 'prescript';
     target: { command?: string | undefined; confirm?: boolean | undefined };
   } | null;
-  start: (processId: string) => { ok: boolean; error?: string | undefined };
+  start: (
+    processId: string,
+    origin: RunOrigin,
+  ) => { ok: boolean; error?: string | undefined };
   pushLog: (id: string, entry: LogEntry) => void;
 }
 
@@ -135,7 +139,7 @@ export function createStartup(deps: StartupDeps): Startup {
     for (const cmd of toStart) {
       const pid = makeCommandId(group.id, cmd.id);
       try {
-        processManager.start(pid);
+        processManager.start(pid, STARTUP_ORIGIN);
       } catch (err) {
         console.error(`autoStart failed for ${group.name}/${cmd.name}:`, err);
       }
@@ -225,7 +229,7 @@ export function createStartup(deps: StartupDeps): Startup {
       if (processes.length > 0) {
         const startAll = (ids: readonly string[]): number =>
           ids.filter((id) => {
-            const result = processManager.start(id);
+            const result = processManager.start(id, STARTUP_ORIGIN);
             if (!result.ok)
               console.warn(`[resume] ${id}: ${result.error ?? 'start failed'}`);
             return result.ok;

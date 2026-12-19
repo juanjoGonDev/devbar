@@ -44,6 +44,7 @@ export interface LogWindows {
       filter?: string | undefined;
       detached?: boolean | undefined;
       level?: 'warn' | 'error' | undefined;
+      terminal?: boolean | undefined;
     },
   ) => BrowserWindow;
   ensureLogsScopeWindow: (
@@ -52,6 +53,12 @@ export interface LogWindows {
     level: 'warn' | 'error' | null,
   ) => BrowserWindow;
   broadcastLog: (payload: { id: string; entry: LogEntry }) => void;
+  broadcastTerminal: (payload: {
+    id: string;
+    data: string;
+    end: number;
+  }) => void;
+  isLogsWindowSender: (sender: unknown) => boolean;
   /** True when `sender` is the shared window's webContents. */
   isSharedWindowSender: (sender: unknown) => boolean;
   /** The shared window switched to one service (leaving any merged view). */
@@ -175,10 +182,12 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
       filter,
       detached,
       level,
+      terminal,
     }: {
       filter?: string | undefined;
       detached?: boolean | undefined;
       level?: 'warn' | 'error' | undefined;
+      terminal?: boolean | undefined;
     } = {},
   ): BrowserWindow {
     const key = detached ? processId : MAIN_LOGS_KEY;
@@ -186,9 +195,10 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
     if (existing && !existing.isDestroyed()) {
       // Re-selecting the log already on screen would clear and refetch it for
       // nothing; only tell the renderer when something actually changes.
-      if (detached || processId !== mainLogsWatching || filter || level) {
+      if (terminal)
+        existing.webContents.send('logs:select', { processId, terminal });
+      else if (detached || processId !== mainLogsWatching || filter || level)
         existing.webContents.send('logs:select', { processId, filter, level });
-      }
       if (!detached) mainLogsWatching = processId;
       existing.show();
       existing.focus();
@@ -197,6 +207,7 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
     const query: Record<string, string> = { id: processId };
     if (filter) query.filter = filter;
     if (level) query.level = level;
+    if (terminal) query.terminal = '1';
     if (detached) query.detached = '1';
     else mainLogsWatching = processId;
     const win = buildLogsWindow({
@@ -240,10 +251,33 @@ export function createLogWindows(deps: LogWindowsDeps): LogWindows {
       config.webContents.send('logs:line', payload);
   }
 
+  function broadcastTerminal(payload: {
+    id: string;
+    data: string;
+    end: number;
+  }): void {
+    const detached = registry.logs.get(payload.id);
+    if (detached && !detached.isDestroyed())
+      detached.webContents.send('terminal:data', payload);
+    const main = registry.logs.get(MAIN_LOGS_KEY);
+    if (main && !main.isDestroyed() && mainLogsWatching === payload.id)
+      main.webContents.send('terminal:data', payload);
+  }
+
   return {
     ensureLogsWindow,
     ensureLogsScopeWindow,
     broadcastLog,
+    broadcastTerminal,
+
+    isLogsWindowSender(sender): boolean {
+      for (const win of registry.logs.values()) {
+        const live = win as BrowserWindow;
+        if (!live.isDestroyed() && (live.webContents as unknown) === sender)
+          return true;
+      }
+      return false;
+    },
 
     isSharedWindowSender(sender): boolean {
       const main = registry.logs.get(MAIN_LOGS_KEY);

@@ -90,7 +90,13 @@ const PENDING = mcpClient('Cursor', {
 const ALLOWED = mcpClient('Claude Code', {
   lastUsedAt: NOW - 3 * MIN,
   callsToday: 128,
-  scopes: { read: true, control: true, workflows: true, config: true },
+  scopes: {
+    read: true,
+    control: true,
+    workflows: true,
+    config: true,
+    ask: true,
+  },
 });
 
 async function openWith(clients: McpClient[]): Promise<RendererWindow> {
@@ -162,6 +168,7 @@ describe('renderer/config/mcp-clients.ts', () => {
         ['control', 'Control'],
         ['workflows', 'Workflows'],
         ['config', 'Configuración'],
+        ['ask', 'Preguntas'],
       ]);
     });
 
@@ -173,6 +180,7 @@ describe('renderer/config/mcp-clients.ts', () => {
             control: false,
             workflows: false,
             config: false,
+            ask: false,
           },
         }),
       ]);
@@ -250,7 +258,13 @@ describe('renderer/config/mcp-client-sheet.ts', () => {
       expect(win.argsFor('approveMcpClient')).toEqual([
         [
           'client-Cursor',
-          { read: true, control: false, workflows: true, config: false },
+          {
+            read: true,
+            control: false,
+            workflows: true,
+            config: false,
+            ask: true,
+          },
         ],
       ]);
       await win.settle('approveMcpClient', {
@@ -398,6 +412,7 @@ describe('renderer/config/mcp-client-sheet.ts', () => {
               control: true,
               workflows: true,
               config: false,
+              ask: true,
             },
             confirm: { control: 'never', workflows: 'never', config: 'always' },
             groups: ['group-Back'],

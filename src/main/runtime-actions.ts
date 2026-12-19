@@ -1,5 +1,6 @@
 import { makeActionId, makeCommandId, parseProcessId } from '../compound-id.js';
 import type { Action, Command, Group, ProcessState } from '../domain-types.js';
+import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
 
 /**
  * Starting and stopping things — commands, actions, workflows —
@@ -21,12 +22,16 @@ export interface RuntimeActionsDeps {
     listGroups(): Group[];
   };
   processManager: {
-    start: (processId: string) => Outcome;
+    start: (processId: string, origin?: RunOrigin) => Outcome;
     stop: (id: string) => Promise<Outcome>;
     getState: (id: string) => Pick<ProcessState, 'status'>;
   };
   workflowRunner: {
-    run: (workflowId: string, cause: 'manual') => Promise<unknown>;
+    run: (
+      workflowId: string,
+      cause: 'manual',
+      origin?: RunOrigin,
+    ) => Promise<unknown>;
     stop: (workflowId: string) => Outcome;
   };
   gitManager: {
@@ -44,6 +49,7 @@ export interface RuntimeActionsDeps {
     confirmIfNeeded: (
       target: Command | Action | null | undefined,
       group: Group | null,
+      origin?: RunOrigin,
     ) => Promise<boolean>;
   };
   groupErrors: Map<string, string | null>;
@@ -56,14 +62,18 @@ export interface RuntimeActions {
   runAction(
     groupId: string,
     actionId: string,
+    origin?: RunOrigin,
   ): Promise<Outcome & { processId: string; cancelled?: boolean }>;
-  startProcess(processId: string): Promise<Outcome & { cancelled?: boolean }>;
+  startProcess(
+    processId: string,
+    origin?: RunOrigin,
+  ): Promise<Outcome & { cancelled?: boolean }>;
   stopProcess(processId: string): Promise<Outcome>;
   /** Stops every running command service; one broadcast at the end. */
   /** How many of the running services stopped, and how many did not. */
   stopAll(): Promise<{ ok: boolean; stopped: number; failed: number }>;
   /** A manual run: it asks first when the workflow says so. */
-  runWorkflow(workflowId: string): Promise<unknown>;
+  runWorkflow(workflowId: string, origin?: RunOrigin): Promise<unknown>;
   stopWorkflow(workflowId: string): Outcome;
   listBranches(groupId: string): Promise<unknown>;
   currentBranch(groupId: string): Promise<unknown>;
@@ -129,20 +139,20 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
     ['running', 'stopping'].includes(processManager.getState(pid).status);
 
   return {
-    runAction: async (groupId, actionId) => {
+    runAction: async (groupId, actionId, origin = USER_ORIGIN) => {
       const pid = makeActionId(groupId, actionId);
       const group = configStore.getGroup(groupId);
       const action =
         group && (group.actions || []).find((a) => a.id === actionId);
-      if (!(await deps.confirms.confirmIfNeeded(action, group))) {
+      if (!(await deps.confirms.confirmIfNeeded(action, group, origin))) {
         return { ok: false, cancelled: true, processId: pid };
       }
-      const res = processManager.start(pid);
+      const res = processManager.start(pid, origin);
       broadcast();
       return { ok: res.ok, processId: pid, error: res.error };
     },
 
-    startProcess: async (processId) => {
+    startProcess: async (processId, origin = USER_ORIGIN) => {
       const parsed = parseProcessId(processId);
       if (parsed.kind === 'unknown')
         return { ok: false, error: 'Invalid process id' };
@@ -153,7 +163,7 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         const grp = configStore.getGroup(parsed.groupId);
         const cmd =
           grp && (grp.commands || []).find((c) => c.id === parsed.commandId);
-        if (!(await deps.confirms.confirmIfNeeded(cmd, grp))) {
+        if (!(await deps.confirms.confirmIfNeeded(cmd, grp, origin))) {
           return { ok: false, cancelled: true };
         }
       }
@@ -171,7 +181,7 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         }
       }
 
-      const res = processManager.start(processId);
+      const res = processManager.start(processId, origin);
       broadcast();
       return res;
     },
@@ -197,7 +207,8 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       return { ok: failed === 0, stopped: ids.length - failed, failed };
     },
 
-    runWorkflow: (workflowId) => deps.workflowRunner.run(workflowId, 'manual'),
+    runWorkflow: (workflowId, origin = USER_ORIGIN) =>
+      deps.workflowRunner.run(workflowId, 'manual', origin),
     stopWorkflow: (workflowId) => deps.workflowRunner.stop(workflowId),
 
     listBranches: async (groupId) => {

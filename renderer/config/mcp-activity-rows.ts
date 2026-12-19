@@ -132,6 +132,24 @@ function undoButton(
   return button;
 }
 
+const ANSWER_BADGES: Partial<
+  Record<NonNullable<McpAuditEntry['answeredBy']>, [string, string]>
+> = {
+  auto: ['Auto', 'Aprobado automáticamente en modo autónomo'],
+  client: ['Auto', 'Respondido por el asistente en modo autónomo'],
+};
+
+function answerBadge(entry: McpAuditEntry): HTMLSpanElement | null {
+  const badge = entry.answeredBy ? ANSWER_BADGES[entry.answeredBy] : undefined;
+  if (!badge) return null;
+  const [text, title] = badge;
+  const el = span('mcp-entry-auto');
+  el.append(icon('zap'), text);
+  el.title = entry.reason ? `${title}. Motivo: ${entry.reason}` : title;
+  el.dataset.answeredBy = entry.answeredBy ?? '';
+  return el;
+}
+
 function row(entry: McpAuditEntry, view: RowsView): HTMLLIElement {
   const { search } = view;
   const li = document.createElement('li');
@@ -169,6 +187,8 @@ function row(entry: McpAuditEntry, view: RowsView): HTMLLIElement {
   );
   li.append(line);
 
+  const badge = answerBadge(entry);
+  if (badge) action.prepend(badge);
   if (entry.diff) diffBox(entry, li, tail);
   if (entry.undoToken) tail.prepend(undoButton(entry, entry.undoToken, view));
   return li;

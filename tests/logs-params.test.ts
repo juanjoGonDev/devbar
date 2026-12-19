@@ -12,7 +12,12 @@ describe('renderer/logs/params.ts', () => {
         scope: null,
         level: null,
         processId: null,
+        terminal: false,
       });
+    });
+
+    it('asks for the terminal when a terminal notice opened the window', () => {
+      expect(readLogsParams('?id=g:web&terminal=1').terminal).toBe(true);
     });
 
     it('recognises the detached window', () => {

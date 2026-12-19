@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { CONFIRM_REASON_MAX } from '../src/domain-types.js';
 import os from 'os';
 import path from 'node:path';
 
@@ -658,5 +659,52 @@ describe('iconColor', () => {
     expect(normalizeGroup({ iconColor: 'red' }).iconColor).toBeNull();
     expect(normalizeCommand({ iconColor: 12 }).iconColor).toBeNull();
     expect(normalizeAction({ iconColor: '#12' }).iconColor).toBeNull();
+  });
+});
+
+describe('normalize — terminal choice', () => {
+  it('keeps pty or pipe and drops anything else, so absent follows the setting', () => {
+    expect(normalizeCommand({ terminal: 'pipe' }).terminal).toBe('pipe');
+    expect(normalizeAction({ terminal: 'pty' }).terminal).toBe('pty');
+    expect(normalizePreScript({ terminal: 'pipe' }).terminal).toBe('pipe');
+    expect(normalizeCommand({ terminal: 'default' })).not.toHaveProperty(
+      'terminal',
+    );
+    expect(normalizeAction({ terminal: 42 })).not.toHaveProperty('terminal');
+    expect(normalizePreScript({})).not.toHaveProperty('terminal');
+  });
+});
+
+describe('normalize — confirm reason', () => {
+  it('keeps a trimmed reason only while the item asks first', () => {
+    expect(
+      normalizeCommand({ confirm: true, confirmReason: '  borra la base  ' })
+        .confirmReason,
+    ).toBe('borra la base');
+    expect(
+      normalizeAction({ confirm: false, confirmReason: 'borra la base' }),
+    ).not.toHaveProperty('confirmReason');
+    expect(
+      normalizePreScript({ confirm: true, confirmReason: '   ' }),
+    ).not.toHaveProperty('confirmReason');
+  });
+
+  it('cuts a reason to its limit without leaving half an emoji', () => {
+    const long = normalizeCommand({
+      confirm: true,
+      confirmReason: 'x'.repeat(200),
+    }).confirmReason;
+    expect(long).toHaveLength(CONFIRM_REASON_MAX);
+    const split = normalizeCommand({
+      confirm: true,
+      confirmReason: `${'x'.repeat(CONFIRM_REASON_MAX - 1)}😀`,
+    }).confirmReason;
+    expect(split).toBe('x'.repeat(CONFIRM_REASON_MAX - 1));
+  });
+
+  it('ignores a reason that is not text', () => {
+    expect(
+      normalizeCommand({ confirm: true, confirmReason: 42 }),
+    ).not.toHaveProperty('confirmReason');
   });
 });
