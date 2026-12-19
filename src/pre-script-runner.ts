@@ -104,6 +104,7 @@ export interface PreScriptRunner {
    * result, instead of treating another caller's run as a failure of its
    * own. */
   current(): Promise<RunResult> | null;
+  commandsToStop(): string[];
 }
 
 /** How one block ended, for the scheduler. */
@@ -417,10 +418,9 @@ export function createPreScriptRunner({
    * call resolves to.
    */
   async function track(start: () => Promise<RunResult>): Promise<RunResult> {
-    const runPromise = start();
-    currentRunPromise = runPromise;
+    currentRunPromise = start();
     try {
-      return await runPromise;
+      return await currentRunPromise;
     } finally {
       currentRunPromise = null;
     }
@@ -432,8 +432,7 @@ export function createPreScriptRunner({
     const pipeline = configStore.getPipeline();
     if (runnableScriptCount(pipeline) === 0)
       return Promise.resolve({ ok: true, runId: Date.now() });
-    const chain = options.chain ?? [workflowId];
-    const origin = options.origin ?? USER_ORIGIN;
+    const { chain = [workflowId], origin = USER_ORIGIN } = options;
     return track(() =>
       execute(freshRun(pipeline, nextRunId(), origin, chain), false),
     );
@@ -471,5 +470,6 @@ export function createPreScriptRunner({
     isRunning: () => running !== null,
     getSnapshot: () => (live ? snapshotOf(live, workflowId) : null),
     current: () => currentRunPromise,
+    commandsToStop: () => [...(live?.stopAtEnd ?? [])],
   };
 }

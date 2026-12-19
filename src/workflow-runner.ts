@@ -115,7 +115,6 @@ export interface WorkflowRunner {
   shutdown(): void;
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
-  /** Processes running workflows run as their own nodes. */
   heldProcessIds(): string[];
 }
 
@@ -340,11 +339,14 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       live().flatMap(([, runner]) => {
         const state = runner.getSnapshot();
         if (state?.status !== 'running') return [];
-        return state.scripts.flatMap((node) =>
-          isActionRef(node) && node.status === 'running'
-            ? [makeActionId(node.groupId, node.actionId)]
-            : [],
-        );
+        return [
+          ...state.scripts.flatMap((node) =>
+            isActionRef(node) && node.status === 'running'
+              ? [makeActionId(node.groupId, node.actionId)]
+              : [],
+          ),
+          ...runner.commandsToStop(),
+        ];
       }),
     shutdown: () => {
       closing = true;

@@ -496,7 +496,7 @@ export function runningSet(
   });
   const services = processManager
     .runningCommandIds()
-    .filter((id) => gate(id, 'service'));
+    .filter((id) => !held.has(id) && gate(id, 'service'));
   const actions = processManager
     .runningActionIds()
     .filter((id) => !held.has(id) && gate(id, 'action'));
