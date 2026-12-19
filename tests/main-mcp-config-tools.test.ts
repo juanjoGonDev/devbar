@@ -595,6 +595,36 @@ describe('src/main/mcp/tools/config-*-tools.ts', () => {
       expect(h.requests).toHaveLength(asked);
     });
 
+    it('names, when deleting a workflow, the workflows that call it', async () => {
+      const h = await withBuild();
+      await confirmed(h, 'create_workflow', {
+        name: 'Noche',
+        graph: {
+          blocks: [
+            { id: 'b1', scripts: [{ kind: 'workflow', workflow: 'Compilar' }] },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+
+      const result = await confirmed(h, 'delete_workflow', {
+        workflow: 'Compilar',
+      });
+
+      expect(h.requests.at(-1)?.diff).toEqual(
+        expect.arrayContaining([
+          {
+            kind: 'del',
+            field: 'llamado desde',
+            text: 'Noche (se quita ese paso de su grafo)',
+          },
+        ]),
+      );
+      expect((resultData(result) as { changed: string[] }).changed).toContain(
+        'workflows que lo llaman',
+      );
+    });
+
     it('refuses to call a workflow that reaches a group the client cannot see', async () => {
       const h = await withBuild();
       h.clients.update(h.clients.list()[0]?.id ?? '', { groups: ['front'] });

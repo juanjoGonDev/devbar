@@ -4,10 +4,17 @@ import type {
   PipelineNodeRef,
   Workflow,
 } from '../../../domain-types.js';
+import { calledWorkflowIds } from '../../../pipeline-graph.js';
 import { groupRefResolver } from '../../../groups/pipeline-ops.js';
 import { validateWorkflow } from '../../../workflows.js';
 import { validateImportedConfig } from '../../../config-io.js';
-import { diffEntity, nodeNamer, workflowFields } from '../config-diff.js';
+import {
+  diffEntity,
+  nodeNamer,
+  visible,
+  workflowFields,
+  type EntityDiff,
+} from '../config-diff.js';
 import { importDiff } from '../import-diff.js';
 import { graphFrom, triggerFrom } from './workflow-input.js';
 import {
@@ -84,6 +91,30 @@ function workflowRaw(
   };
 }
 
+function withCallers(
+  ctx: ToolContext,
+  workflow: Workflow,
+  change: EntityDiff,
+): EntityDiff {
+  const callers = ctx.runtime
+    .workflowEntries()
+    .map((entry) => entry.workflow)
+    .filter((caller) => calledWorkflowIds(caller.graph).includes(workflow.id));
+  if (callers.length === 0) return change;
+  return {
+    ...change,
+    changed: [...change.changed, 'workflows que lo llaman'],
+    diff: [
+      ...change.diff,
+      ...callers.map((caller) => ({
+        kind: 'del' as const,
+        field: 'llamado desde',
+        text: `${visible(caller.name)} (se quita ese paso de su grafo)`,
+      })),
+    ],
+  };
+}
+
 function saveWorkflow(ctx: ToolContext, workflow: Workflow) {
   return async (): Promise<string | null> => {
     try {
@@ -155,7 +186,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     scope: 'config',
     title: 'Delete a workflow',
     description:
-      'Delete a workflow (stopping it first if running). Can be undone.',
+      'Delete a workflow (stopping it first if running). The workflows that call it lose that step. Can be undone, which brings those steps back too.',
     input: { workflow: z.string(), reason },
     annotations: DESTRUCTIVE,
     run: (args, ctx) => {
@@ -164,7 +195,11 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
         title: `${ctx.client.name} quiere borrar un workflow`,
         subtitle: `Workflow ${before.name}`,
         target: before.name,
-        change: diffEntity(workflowFields(scriptNamer(ctx)), before, null),
+        change: withCallers(
+          ctx,
+          before,
+          diffEntity(workflowFields(scriptNamer(ctx)), before, null),
+        ),
         reason: args.reason,
         slice: { kind: 'workflow', id: before.id },
         write: async () =>
