@@ -26,6 +26,7 @@ import {
   type ProcessManagerEvents,
   type ResolvedTarget,
   resolveTarget,
+  startLine,
   sysLine,
 } from './process/state.js';
 import type { LogEntry, LogLevel } from './domain-types.js';
@@ -301,10 +302,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       child,
       logLimit,
     });
-    this.pushLog(
-      processId,
-      sysLine(`▶ start: ${spawnSpec.description}  (cwd=${cwd})`),
-    );
+    this.pushLog(processId, startLine(spawnSpec.description, cwd, origin));
     if (spawned.fellBack)
       this.pushLog(
         processId,

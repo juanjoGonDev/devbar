@@ -14,6 +14,7 @@ import type {
   ProcessState,
 } from '../domain-types.js';
 import { parseProcessId } from '../compound-id.js';
+import { launchNote, type RunOrigin } from '../run-origin.js';
 
 export const DEFAULT_LOG_BUFFER_LIMIT = 2000;
 
@@ -21,6 +22,14 @@ export const DEFAULT_LOG_BUFFER_LIMIT = 2000;
 export function sysLine(line: string, level: LogLevel | null = null): LogEntry {
   return { ts: Date.now(), stream: 'sys', level, line };
 }
+
+/** The first line of a run: what starts, where, and who launched it. */
+export const startLine = (
+  description: string,
+  cwd: string,
+  origin: RunOrigin,
+): LogEntry =>
+  sysLine(`▶ start: ${description}  (cwd=${cwd})${launchNote(origin)}`);
 
 export interface ConfigStoreLike {
   getGroup(id: string): Group | null;
