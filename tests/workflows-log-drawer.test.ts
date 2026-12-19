@@ -416,5 +416,21 @@ describe('renderer/workflows/log-drawer.ts', () => {
         ['w-start', { kind: 'workflow', workflowId: 'child' }],
       ]);
     });
+
+    it('keeps the «Abrir workflow» button, and its focus, across repaints', async () => {
+      const drawer = await mount(ran(), kinds, () => undefined);
+      drawer.open('wf::child');
+      const button = q<HTMLButtonElement>('.wf-log-open-child');
+      button.focus();
+      drawer.update();
+      drawer.update();
+      expect(q('.wf-log-open-child')).toBe(button);
+      expect(document.activeElement).toBe(button);
+      drawer.open('act::back::migrate');
+      expect(q('.wf-log-empty').hidden).toBe(true);
+      drawer.open('wf::child');
+      expect(q('.wf-log-empty').hidden).toBe(false);
+      expect(q('.wf-log-empty').textContent).toContain('ejecuta otro workflow');
+    });
   });
 });

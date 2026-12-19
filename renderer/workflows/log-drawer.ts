@@ -121,6 +121,8 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
     startedAt: number | null;
     failed?: true;
   } | null = null;
+  let emptyText: string | null = null;
+  let emptyButton = false;
 
   const scripts = (): WorkflowScriptRunState[] =>
     runScripts(deps.run(), deps.pipeline());
@@ -131,8 +133,13 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
   function showNothing(text: string | null, child = false): void {
     shown = null;
     view.clear();
-    empty.replaceChildren(text ?? '');
-    if (child && deps.openWorkflow) empty.append(' ', openChild);
+    const withButton = child && deps.openWorkflow !== undefined;
+    if (text !== emptyText || withButton !== emptyButton) {
+      emptyText = text;
+      emptyButton = withButton;
+      empty.replaceChildren(text ?? '');
+      if (withButton) empty.append(' ', openChild);
+    }
     empty.hidden = text === null;
   }
 
