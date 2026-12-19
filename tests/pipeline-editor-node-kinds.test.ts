@@ -363,15 +363,17 @@ describe('renderer/pipeline-editor.ts', () => {
       expect(document.activeElement).toBe(inspectorInput('Arrancar'));
     });
 
-    it('picks a readiness from its own field when the user goes straight to it', async () => {
+    it('picks a readiness from its own field once the user types in it', async () => {
       const { win } = await openMixed();
       click(node('API'));
-      labelled('Segundos').focus();
+      const before = inspectorInput('Tras N segundos').checked;
+      const seconds = labelled('Segundos');
+      seconds.focus();
+      expect(inspectorInput('Tras N segundos').checked).toBe(before);
+      seconds.value = '12';
+      seconds.dispatchEvent(new Event('input', { bubbles: true }));
       expect(inspectorInput('Tras N segundos').checked).toBe(true);
-      expect((await written(win)).blocks[1]?.scripts[0]).toMatchObject({
-        ready: { on: 'delay', secs: 5 },
-      });
-      change(labelled('Segundos'), '12');
+      change(seconds, '12');
       const stored = await written(win);
       expect(stored.blocks[1]?.scripts[0]).toMatchObject({
         ready: { on: 'delay', secs: 12 },

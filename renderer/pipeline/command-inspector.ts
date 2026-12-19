@@ -177,7 +177,6 @@ export function createCommandInspector(
           choice.input.checked = true;
           commit(true);
         };
-        extra.addEventListener('focus', claim);
         extra.addEventListener('input', claim);
         choice.wrap.append(extra);
       }
