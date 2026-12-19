@@ -162,7 +162,7 @@ describe('renderer/pipeline-editor.ts', () => {
     it('lists scripts, actions, commands and workflows in their own sections', async () => {
       await openMixed();
       expect(
-        all('.pipeline-palette-section-title').map((title) => textOf(title)),
+        all('.pipeline-palette-section-name').map((title) => textOf(title)),
       ).toEqual(['Scripts', 'Acciones', 'Comandos', 'Workflows']);
       expect(chip('Migrar BD').classList.contains('is-placed')).toBe(true);
       expect(chip('Worker').draggable).toBe(true);

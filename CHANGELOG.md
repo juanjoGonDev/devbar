@@ -27,6 +27,9 @@ Todas las novedades relevantes de DevBar. El formato sigue
   de su alcance. Deshacer el borrado de una acción, un comando o un workflow
   devuelve también los pasos que lo usaban, y lo temporal que un workflow
   permanente sigue usando ya no se borra.
+- **Panel «Añadir al workflow» más ordenado.** Cada sección y cada grupo se
+  pliega y despliega con un clic; plegado, indica cuántos elementos guarda.
+  DevBar recuerda lo que plegaste y, al buscar, abre los grupos que coinciden.
 
 ## [0.19.0] - 2026-12-10
 

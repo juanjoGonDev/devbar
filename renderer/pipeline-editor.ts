@@ -11,7 +11,7 @@ import {
   createEditorNodes,
 } from './pipeline/editor-nodes.js';
 import { createMinimap } from './pipeline/minimap.js';
-import { buildPaletteList } from './pipeline/palette.js';
+import { createPalette } from './pipeline/palette.js';
 import { wirePanelAndZoom } from './pipeline/editor-wiring.js';
 import { createPipelinePanel } from './pipeline/panel.js';
 import { createPicker } from './pipeline/picker.js';
@@ -141,6 +141,7 @@ export function initPipelineEditor(
       paintChrome();
     },
   });
+  const palette = createPalette(panel.list);
   const controls = buildCanvasControls();
   const minimap = createMinimap((point) =>
     setViewByHand(centerOn(view, point, canvasSize())),
@@ -234,9 +235,7 @@ export function initPipelineEditor(
   }
 
   function renderPalette(): void {
-    panel.list.replaceChildren(
-      buildPaletteList(catalog(), placedRefKeys(sync.get()), query),
-    );
+    palette.paint(catalog(), placedRefKeys(sync.get()), query);
   }
 
   function focusNode(key: string): void {
