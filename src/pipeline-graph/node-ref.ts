@@ -19,9 +19,9 @@ import type {
 type Raw = Record<string, unknown>;
 
 export const DEFAULT_COMMAND_READY_TIMEOUT_SECS = 60;
-const MAX_COMMAND_READY_TIMEOUT_SECS = 3600;
-const MAX_COMMAND_READY_DELAY_SECS = 3600;
-const MAX_COMMAND_READY_PATTERN_LENGTH = 500;
+export const MAX_COMMAND_READY_TIMEOUT_SECS = 3600;
+export const MAX_COMMAND_READY_DELAY_SECS = 3600;
+export const MAX_COMMAND_READY_PATTERN_LENGTH = 500;
 
 const COMMAND_OPS: readonly CommandNodeOp[] = ['start', 'stop', 'restart'];
 const AFTER_RUN: readonly CommandAfterRun[] = ['keep', 'stopIfStartedHere'];

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { ENTITY_CONFIG_TOOLS } from '../src/main/mcp/tools/config-entity-tools.js';
 import { WORKFLOW_CONFIG_TOOLS } from '../src/main/mcp/tools/config-workflow-tools.js';
-import { makePreScript } from './helpers/main-fakes.js';
+import { makeAction, makePreScript } from './helpers/main-fakes.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
 import {
   mcpHarness,
   resultData,
@@ -393,6 +394,224 @@ describe('src/main/mcp/tools/config-*-tools.ts', () => {
         'executes',
         'destructive',
       ]);
+    });
+  });
+
+  describe('workflow nodes other than pre-scripts', () => {
+    async function withBuild(): Promise<McpHarness> {
+      const h = await harness();
+      const group = back(h);
+      if (group) group.actions = [makeAction({ id: 'build', name: 'Build' })];
+      await confirmed(h, 'create_workflow', {
+        name: 'Compilar',
+        graph: {
+          blocks: [
+            {
+              id: 'b1',
+              scripts: [{ kind: 'action', group: 'Back', action: 'Build' }],
+            },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+      return h;
+    }
+
+    const blocksOf = (h: McpHarness, name: string) =>
+      h.runtime.workflows.find((w) => w.name === name)?.graph.blocks;
+
+    it('creates one that runs an action, starts a command and calls a workflow, all by name', async () => {
+      const h = await withBuild();
+
+      await confirmed(h, 'create_workflow', {
+        name: 'Entorno',
+        graph: {
+          blocks: [
+            {
+              id: 'serve',
+              scripts: [
+                {
+                  kind: 'command',
+                  group: 'Back',
+                  command: 'Normal',
+                  op: 'start',
+                  ready: { on: 'log', pattern: 'listening' },
+                  readyTimeoutSecs: null,
+                  afterRun: 'stopIfStartedHere',
+                },
+                {
+                  kind: 'command',
+                  group: 'front',
+                  command: 'vite',
+                  op: 'restart',
+                },
+              ],
+            },
+            {
+              id: 'build',
+              scripts: [{ kind: 'workflow', workflow: 'Compilar' }],
+            },
+          ],
+          edges: [
+            { from: 'trigger', to: 'serve' },
+            { from: 'serve', to: 'build' },
+          ],
+        },
+      });
+
+      const compile = h.runtime.workflows.find((w) => w.name === 'Compilar');
+      expect(blocksOf(h, 'Compilar')?.[0]?.scripts).toEqual([
+        { kind: 'action', groupId: 'back', actionId: 'build' },
+      ]);
+      expect(blocksOf(h, 'Entorno')?.map((block) => block.scripts)).toEqual([
+        [
+          {
+            kind: 'command',
+            groupId: 'back',
+            commandId: 'normal',
+            op: 'start',
+            ready: { on: 'log', pattern: 'listening' },
+            readyTimeoutSecs: null,
+            afterRun: 'stopIfStartedHere',
+          },
+          {
+            ...defaultCommandNode('front', 'vite'),
+            op: 'restart',
+          },
+        ],
+        [{ kind: 'workflow', workflowId: compile?.id }],
+      ]);
+      expect(h.requests.at(-1)?.diff).toEqual(
+        expect.arrayContaining([
+          {
+            kind: 'add',
+            field: 'bloque',
+            text: 'serve: arrancar Back › Normal + reiniciar Front › Vite',
+          },
+          { kind: 'add', field: 'bloque', text: 'build: workflow Compilar' },
+        ]),
+      );
+    });
+
+    it.each<[string, Record<string, unknown>, string]>([
+      [
+        'an action the group lacks',
+        { kind: 'action', group: 'Back', action: 'Deploy' },
+        'El grupo «Back» no tiene la acción «Deploy»',
+      ],
+      [
+        'a command the group lacks',
+        { kind: 'command', group: 'Back', command: 'Worker', op: 'stop' },
+        'El grupo «Back» no tiene el comando «Worker»',
+      ],
+      [
+        'a workflow that does not exist',
+        { kind: 'workflow', workflow: 'Fantasma' },
+        'No hay ningún workflow «Fantasma» al que tengas acceso',
+      ],
+      [
+        'a ready pattern that is not a regex',
+        {
+          kind: 'command',
+          group: 'Back',
+          command: 'Normal',
+          op: 'start',
+          ready: { on: 'log', pattern: '(' },
+        },
+        'El texto de «listo» no es una regex válida',
+      ],
+    ])('refuses a node with %s, saying why', async (_what, node, error) => {
+      const h = await harness();
+
+      const result = await call(h, 'create_workflow', {
+        name: 'Roto',
+        graph: {
+          blocks: [{ id: 'b1', scripts: [node] }],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+
+      expect(result.isError).toBe(true);
+      expect(resultData(result)).toBe(error);
+      expect(h.requests).toEqual([]);
+    });
+
+    it('refuses a command node with no operation before asking anything', async () => {
+      const h = await harness();
+
+      const result = await call(h, 'create_workflow', {
+        name: 'Roto',
+        graph: {
+          blocks: [
+            {
+              id: 'b1',
+              scripts: [{ kind: 'command', group: 'Back', command: 'Normal' }],
+            },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+
+      expect(result.isError).toBe(true);
+      expect(h.requests).toEqual([]);
+    });
+
+    it('refuses an update that would make two workflows call each other', async () => {
+      const h = await withBuild();
+      await confirmed(h, 'create_workflow', {
+        name: 'Noche',
+        graph: {
+          blocks: [
+            { id: 'b1', scripts: [{ kind: 'workflow', workflow: 'Compilar' }] },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+      const asked = h.requests.length;
+
+      const result = await call(h, 'update_workflow', {
+        workflow: 'Compilar',
+        graph: {
+          blocks: [
+            { id: 'b1', scripts: [{ kind: 'workflow', workflow: 'Noche' }] },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+      const itself = await call(h, 'update_workflow', {
+        workflow: 'Noche',
+        graph: {
+          blocks: [
+            { id: 'b1', scripts: [{ kind: 'workflow', workflow: 'Noche' }] },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+
+      expect(resultData(result)).toBe(
+        'Crearía un bucle: Compilar → Noche → Compilar',
+      );
+      expect(resultData(itself)).toBe('Crearía un bucle: Noche → Noche');
+      expect(h.requests).toHaveLength(asked);
+    });
+
+    it('refuses to call a workflow that reaches a group the client cannot see', async () => {
+      const h = await withBuild();
+      h.clients.update(h.clients.list()[0]?.id ?? '', { groups: ['front'] });
+
+      const result = await call(h, 'create_workflow', {
+        name: 'Front',
+        graph: {
+          blocks: [
+            { id: 'b1', scripts: [{ kind: 'workflow', workflow: 'Compilar' }] },
+          ],
+          edges: [{ from: 'trigger', to: 'b1' }],
+        },
+      });
+
+      expect(resultData(result)).toBe(
+        'No hay ningún workflow «Compilar» al que tengas acceso',
+      );
     });
   });
 

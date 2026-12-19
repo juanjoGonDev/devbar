@@ -4,11 +4,12 @@ import type {
   PipelineNodeRef,
   Workflow,
 } from '../../../domain-types.js';
-import { PIPELINE_TRIGGER } from '../../../pipeline-graph.js';
+import { groupRefResolver } from '../../../groups/pipeline-ops.js';
 import { validateWorkflow } from '../../../workflows.js';
 import { validateImportedConfig } from '../../../config-io.js';
 import { diffEntity, nodeNamer, workflowFields } from '../config-diff.js';
 import { importDiff } from '../import-diff.js';
+import { graphFrom, triggerFrom } from './workflow-input.js';
 import {
   applyChange,
   given,
@@ -24,8 +25,6 @@ import {
 } from './config-schemas.js';
 import {
   defineTool,
-  findGroup,
-  findPreScript,
   findWorkflow,
   ToolError,
   workflowAllowed,
@@ -42,10 +41,6 @@ import {
 const DESTRUCTIVE = { destructiveHint: true, openWorldHint: false } as const;
 const WRITES = { destructiveHint: false, openWorldHint: false } as const;
 
-/** Canvas spacing for blocks placed without coordinates. */
-const COLUMN = 240;
-const ROW = 120;
-
 function scriptNamer(ctx: ToolContext): (ref: PipelineNodeRef) => string {
   return nodeNamer(
     ctx.runtime.listGroups(),
@@ -53,51 +48,12 @@ function scriptNamer(ctx: ToolContext): (ref: PipelineNodeRef) => string {
   );
 }
 
-/** Names → ids, and a position for every block that has none. */
-function graphFrom(ctx: ToolContext, graph: GraphInput): Workflow['graph'] {
-  return {
-    blocks: graph.blocks.map((block, index) => ({
-      id: block.id,
-      scripts: block.scripts.map((ref) => {
-        const group = findGroup(ctx, ref.group);
-        return {
-          groupId: group.id,
-          scriptId: findPreScript(group, ref.script).id,
-        };
-      }),
-      requireAll: block.requireAll ?? true,
-      x: block.x ?? COLUMN * (index + 1),
-      y: block.y ?? ROW,
-    })),
-    edges: graph.edges.map((edge) => ({
-      from: edge.from === 'trigger' ? PIPELINE_TRIGGER : edge.from,
-      to: edge.to,
-    })),
-  };
-}
-
-function triggerFrom(trigger: TriggerInput): Workflow['trigger'] {
-  if (trigger.kind === 'startup') return { kind: 'startup' };
-  if (trigger.kind === 'manual')
-    return { kind: 'manual', confirm: trigger.confirm ?? false };
-  return {
-    kind: 'schedule',
-    schedule: {
-      rules: trigger.schedule.rules ?? [],
-      interval: trigger.schedule.interval
-        ? {
-            ...trigger.schedule.interval,
-            window: trigger.schedule.interval.window ?? null,
-            days: trigger.schedule.interval.days ?? [],
-          }
-        : null,
-    },
-  };
-}
-
 function validated(ctx: ToolContext, raw: unknown): Workflow {
+  const others = ctx.runtime.workflowEntries().map((entry) => entry.workflow);
   const result = validateWorkflow(raw, {
-    others: ctx.runtime.workflowEntries().map((entry) => entry.workflow),
+    others,
+    resolves: groupRefResolver(ctx.runtime.listGroups()),
+    workflowExists: (id) => others.some((workflow) => workflow.id === id),
   });
   if (!result.ok) throw new ToolError(result.error);
   return result.workflow;
@@ -149,7 +105,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     scope: 'config',
     title: 'Create a workflow',
     description:
-      'Create a workflow: a graph of pre-scripts (blocks; a block with several runs them in parallel) with a trigger — manual (default), startup, or schedule.',
+      'Create a workflow: a graph of blocks with a trigger — manual (default), startup, or schedule. A block holds pre-scripts, actions, commands to start, stop or restart (a start waits until the command is ready: it spawned, listens on a port, printed a matching line or a delay went by) and other workflows to run; several in one block run in parallel. A workflow that would end up running itself, directly or through others, is refused.',
     input: {
       ...WORKFLOW_INPUT,
       name: z.string().min(1).max(200),
@@ -177,7 +133,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     scope: 'config',
     title: 'Update a workflow',
     description:
-      'Change a workflow: only the fields given change; `graph` replaces the whole graph.',
+      'Change a workflow: only the fields given change; `graph` replaces the whole graph (same node kinds as create_workflow). A change that would make it run itself, directly or through other workflows, is refused.',
     input: { workflow: z.string(), ...WORKFLOW_INPUT, reason },
     annotations: WRITES,
     run: (args, ctx) => {

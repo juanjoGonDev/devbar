@@ -331,7 +331,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     scope: 'workflows',
     title: 'Run a workflow',
     description:
-      'Run a workflow (its pre-scripts, in graph order). With `wait`, answer only when the run has finished, with its result.',
+      'Run a workflow (its pre-scripts, actions, commands and called workflows, in graph order). With `wait`, answer only when the run has finished, with its result.',
     input: { workflow: z.string(), wait: z.boolean().optional(), reason },
     annotations: { destructiveHint: false, openWorldHint: false },
     run: async (args, ctx) => {
