@@ -10842,7 +10842,7 @@ dialog.sub-sheet::backdrop {
 }
 .pl-inspector-input.is-pattern {
   width: 110px;
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: var(--font-mono);
 }
 .pl-inspector-input:disabled {
   opacity: 0.5;
