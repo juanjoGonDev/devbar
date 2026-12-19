@@ -332,6 +332,32 @@ describe('src/pre-script/run-command.ts', () => {
     expect(nodes('w')[0]?.status).toBe('cancelled');
   });
 
+  it('narrates steps, not scripts, for a workflow that runs more than scripts', async () => {
+    const { pm, runner } = nodeRunner([
+      nodeWorkflow('w', [
+        nodeBlock('b', [command({ on: 'spawn' })]),
+        nodeBlock('c', [{ groupId: 'g', scriptId: 'S' }]),
+      ]),
+    ]);
+    const run = runner.run('w');
+    await flush();
+    pm.finish('pre:g:S', 1);
+    await run;
+    const retry = runner.retryFrom('w', 'c');
+    await flush();
+    pm.finish('pre:g:S', 0);
+    await retry;
+    expect(pm.narration()).toEqual(
+      expect.arrayContaining([
+        '── Workflow «w» iniciado (2 pasos) ──',
+        '── Bloque 1/2 iniciando (1 paso) ──',
+        '── Bloque 2/2 iniciando (1 script) ──',
+        '── Workflow «w» fallido: 1 paso con error (0s) ──',
+        '── Workflow «w»: reintento (1 paso) ──',
+      ]),
+    );
+  });
+
   it('fails when the command cannot start', async () => {
     const { pm, runner, nodes } = single(command({ on: 'spawn' }));
     pm.startError = 'boom';

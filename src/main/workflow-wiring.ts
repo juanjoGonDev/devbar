@@ -1,9 +1,6 @@
 import type { PreScript, Workflow } from '../domain-types.js';
-import { runnableScriptCount } from '../pipeline-graph.js';
-import {
-  formatPipelineFailure,
-  formatScriptCount,
-} from '../pipeline-labels.js';
+import { runnableScriptCount, runsOnlyScripts } from '../pipeline-graph.js';
+import { formatPipelineFailure, formatStepCount } from '../pipeline-labels.js';
 import type { RunOrigin } from '../run-origin.js';
 import type { WorkflowRunnerDeps } from '../workflow-runner.js';
 import type { ConfirmQueue } from './confirm-queue.js';
@@ -48,20 +45,24 @@ export function workflowFeedback(deps: WorkflowFeedbackDeps): WorkflowFeedback {
         return;
       const detail =
         failedScripts !== undefined
-          ? (formatPipelineFailure(err, deps.totalScripts(workflow.id)) ?? err)
+          ? (formatPipelineFailure(
+              err,
+              deps.totalScripts(workflow.id),
+              runsOnlyScripts(workflow.graph),
+            ) ?? err)
           : err;
       deps.toast('error', `Workflow «${workflow.name}»: ${detail}`);
     },
     onSuccess: (workflow, { scriptCount, warned }) =>
       deps.notify(
         'DevBar — workflows',
-        `«${workflow.name}» completado${warned ? ' con avisos' : ''} (${formatScriptCount(scriptCount)})`,
+        `«${workflow.name}» completado${warned ? ' con avisos' : ''} (${formatStepCount(scriptCount, runsOnlyScripts(workflow.graph))})`,
       ),
     confirmWorkflow: (workflow: Workflow, origin: RunOrigin) =>
       deps.confirm(
         {
           name: workflow.name,
-          command: `Workflow · ${formatScriptCount(runnableScriptCount(workflow.graph))}`,
+          command: `Workflow · ${formatStepCount(runnableScriptCount(workflow.graph), runsOnlyScripts(workflow.graph))}`,
           args: [],
           confirmSecs: null,
           confirmOnTimeout: 'cancel',

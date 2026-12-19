@@ -14,7 +14,7 @@
  * Dependency-free on purpose: the renderer imports it as well as main.
  */
 import type { Pipeline, PipelineNodeRef } from '../domain-types.js';
-import { pipelineRefKey } from './node-ref.js';
+import { isScriptRef, pipelineRefKey } from './node-ref.js';
 
 export { pipelineRefKey };
 
@@ -143,6 +143,10 @@ export function runnableScriptCount(pipeline: Pipeline): number {
   return pipeline.blocks
     .filter((block) => runnable.has(block.id))
     .reduce((sum, block) => sum + block.scripts.length, 0);
+}
+
+export function runsOnlyScripts(pipeline: Pipeline): boolean {
+  return pipeline.blocks.every((block) => block.scripts.every(isScriptRef));
 }
 
 /**

@@ -24,6 +24,7 @@ export {
   readyBlocks,
   runnableBlocks,
   runnableScriptCount,
+  runsOnlyScripts,
   topologicalOrder,
   wouldCreateCycle,
   type BlockRunStatus,

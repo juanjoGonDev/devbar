@@ -2,12 +2,14 @@ import type { PipelineBlock } from './domain-types.js';
 import type { WorkflowRunState } from './ipc-contract.js';
 import { formatUptime } from './format-uptime.js';
 import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
-import { formatScriptCount } from './pipeline-labels.js';
+import { formatStepCount } from './pipeline-labels.js';
 import {
   blocksToSkip,
+  isScriptRef,
   pipelineRefKey,
   readyBlocks,
   runnableScriptCount,
+  runsOnlyScripts,
 } from './pipeline-graph.js';
 import {
   runOne,
@@ -27,6 +29,7 @@ import {
   freshRun,
   planRetry,
   resultOf,
+  runStartLine,
   scriptStatusOf,
   setBlock,
   setScript,
@@ -180,7 +183,7 @@ export function createPreScriptRunner({
     const { handle } = run;
     pushAggregatorLog(
       handle.aggregatorId,
-      `── ${run.labelOf(block.id)} iniciando (${formatScriptCount(block.scripts.length)}) ──`,
+      `── ${run.labelOf(block.id)} iniciando (${formatStepCount(block.scripts.length, block.scripts.every(isScriptRef))}) ──`,
     );
     // «Todos OK»: the first failure stops the siblings still running, and
     // makes the ones still waiting on a confirmation give up.
@@ -344,12 +347,7 @@ export function createPreScriptRunner({
     live = run;
     running = handle;
     broadcastUpdate();
-    pushAggregatorLog(
-      aggregatorId,
-      isRetry
-        ? `── ${title()}: reintento (${formatScriptCount(handle.totalScripts - handle.doneScripts)}) ──`
-        : `── ${title()} iniciado (${formatScriptCount(handle.totalScripts)}) ──`,
-    );
+    pushAggregatorLog(aggregatorId, runStartLine(run, title(), isRetry));
     await schedule(run);
     if (run.stopAtEnd.size > 0)
       await stopCommandsStartedHere(run, stop, pushAggregatorLog);
@@ -388,7 +386,7 @@ export function createPreScriptRunner({
       const reason = `scripts_failed:${failedScripts}`;
       pushAggregatorLog(
         aggregatorId,
-        `── ${title()} fallido: ${formatScriptCount(failedScripts)} con error (${duration}) ──`,
+        `── ${title()} fallido: ${formatStepCount(failedScripts, runsOnlyScripts(run.pipeline))} con error (${duration}) ──`,
         'error',
       );
       handle.status = 'error';

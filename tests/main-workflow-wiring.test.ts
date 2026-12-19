@@ -96,6 +96,43 @@ describe('src/main/workflow-wiring.ts', () => {
     );
   });
 
+  it('counts steps, not scripts, for a workflow that runs more than scripts', async () => {
+    const h = harness();
+    const mixed: Workflow = {
+      ...workflow('manual'),
+      graph: {
+        blocks: [
+          {
+            id: 'A',
+            scripts: [
+              { groupId: 'g', scriptId: 's' },
+              { kind: 'action', groupId: 'g', actionId: 'a' },
+            ],
+            x: 0,
+            y: 0,
+            requireAll: true,
+          },
+        ],
+        edges: [{ from: 'trigger', to: 'A' }],
+      },
+    };
+    h.feedback.onError(mixed, 'scripts_failed:1', { failedScripts: 1 });
+    h.feedback.onSuccess(mixed, { runId: 1, scriptCount: 2, warned: false });
+    await h.feedback.confirmWorkflow(mixed, { via: 'user' });
+    expect(h.toast).toHaveBeenCalledWith(
+      'error',
+      'Workflow «Backup»: Falló 1 paso de 8',
+    );
+    expect(h.notify).toHaveBeenCalledWith(
+      'DevBar — workflows',
+      '«Backup» completado (2 pasos)',
+    );
+    expect(h.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'Workflow · 2 pasos' }),
+      { via: 'user' },
+    );
+  });
+
   it('asks a workflow node its confirmation in the workflow queue, which a cancel clears', async () => {
     const confirmScript = vi.fn(() => Promise.resolve(false));
     const cancelConfirm = vi.fn();

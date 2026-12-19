@@ -3,6 +3,7 @@ import {
   formatPipelineFailure,
   formatPipelineRunName,
   formatScriptCount,
+  formatStepCount,
   PIPELINE_LOG_GROUP_ID,
   PIPELINE_LOG_NAME,
 } from '../src/pipeline-labels.js';
@@ -48,19 +49,40 @@ describe('formatScriptCount', () => {
   });
 });
 
+describe('formatStepCount', () => {
+  it('says scripts when every step is a script', () => {
+    expect(formatStepCount(1, true)).toBe('1 script');
+    expect(formatStepCount(3, true)).toBe('3 scripts');
+  });
+
+  it('says steps once any step is not a script', () => {
+    expect(formatStepCount(1, false)).toBe('1 paso');
+    expect(formatStepCount(3, false)).toBe('3 pasos');
+  });
+});
+
 describe('formatPipelineFailure', () => {
   it("reads the runner's failure reason as a sentence", () => {
-    expect(formatPipelineFailure('scripts_failed:1', 8)).toBe(
+    expect(formatPipelineFailure('scripts_failed:1', 8, true)).toBe(
       'Falló 1 script de 8',
     );
-    expect(formatPipelineFailure('scripts_failed:3', 8)).toBe(
+    expect(formatPipelineFailure('scripts_failed:3', 8, true)).toBe(
       'Fallaron 3 scripts de 8',
     );
   });
 
+  it('counts steps once the workflow runs more than scripts', () => {
+    expect(formatPipelineFailure('scripts_failed:1', 4, false)).toBe(
+      'Falló 1 paso de 4',
+    );
+    expect(formatPipelineFailure('scripts_failed:2', 4, false)).toBe(
+      'Fallaron 2 pasos de 4',
+    );
+  });
+
   it('returns null for a reason it does not know', () => {
-    expect(formatPipelineFailure('boom', 8)).toBeNull();
-    expect(formatPipelineFailure(null, 8)).toBeNull();
+    expect(formatPipelineFailure('boom', 8, true)).toBeNull();
+    expect(formatPipelineFailure(null, 8, false)).toBeNull();
   });
 });
 

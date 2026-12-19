@@ -26,8 +26,10 @@ import {
   pipelineRefKey,
   runnableBlocks,
   runnableScriptCount,
+  runsOnlyScripts,
   type BlockRunStatus,
 } from '../pipeline-graph.js';
+import { formatStepCount } from '../pipeline-labels.js';
 import type { OneResult, RunHandle } from './run-one.js';
 
 /** One run's whole mutable state: scheduling and what it reports. */
@@ -168,6 +170,18 @@ export function resultOf(run: LiveRun): WorkflowRunResult {
       (s) => s.status === 'warning' || s.status === 'error',
     );
   return warned ? 'warning' : 'success';
+}
+
+export function runStartLine(
+  run: LiveRun,
+  title: string,
+  isRetry: boolean,
+): string {
+  const { totalScripts, doneScripts } = run.handle;
+  const onlyScripts = runsOnlyScripts(run.pipeline);
+  return isRetry
+    ? `── ${title}: reintento (${formatStepCount(totalScripts - doneScripts, onlyScripts)}) ──`
+    : `── ${title} iniciado (${formatStepCount(totalScripts, onlyScripts)}) ──`;
 }
 
 /** Scripts that failed inside a block that failed because of them. */
