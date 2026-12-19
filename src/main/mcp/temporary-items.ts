@@ -4,7 +4,6 @@ import type {
   TemporaryMark,
 } from '../../ipc-contract/mcp-api.js';
 import { errorMessage } from '../ipc-validators.js';
-import { isScriptRef, refGroupId } from '../../pipeline-graph.js';
 import type { AuditLog } from './audit-log.js';
 import type {
   ConfigChanges,
@@ -12,6 +11,7 @@ import type {
   UndoSlice,
 } from './config-changes.js';
 import type { RunEvent } from './runtime.js';
+import { runs } from './temporary-runs.js';
 import { handlerError } from './tools/config-apply.js';
 import { label } from './tools/tool-kit.js';
 
@@ -39,9 +39,10 @@ import { label } from './tools/tool-kit.js';
  * Removal runs the same handlers delete_* does (a running command or
  * workflow is stopped first) but asks nothing — the user already approved
  * creating it — and is audited with an undo token like any MCP change. An
- * item a workflow that stays still runs (a pre-script, or the group holding
- * it) is kept: it stops being temporary when a non-temporary workflow runs
- * it, and goes with the last temporary one that does otherwise (deferred).
+ * item a workflow that stays still runs (a pre-script, action, command or
+ * workflow, or the group holding it) is kept: it stops being temporary when
+ * a non-temporary workflow runs it, and goes with the last temporary one
+ * that does otherwise (deferred).
  * One already gone is just forgotten.
  * A temporary group takes everything in it along; when it stays after all,
  * what was to go with it goes on its own. Removals run one after
@@ -353,18 +354,7 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
     const ordered = [...mine].sort(
       (a, b) => ORDER[a.slice.kind] - ORDER[b.slice.kind],
     );
-    const before = deps.changes.port.snapshot();
     const done = new Set<TemporaryItem>();
-    for (const item of ordered) {
-      // One started again meanwhile (`after_run`) is no longer due: it stays.
-      if (item.slice.kind !== 'workflow' || !picked(item)) continue;
-      done.add(item);
-      const target = targetOf(item.slice, before);
-      if (target !== null) await remove(item, target);
-    }
-    // Pre-scripts and groups are checked against the workflows really left,
-    // one whose removal just failed included.
-    const snapshot = deps.changes.port.snapshot();
     const isTemporary = (workflow: Workflow): boolean =>
       items.some(
         (item) =>
@@ -372,39 +362,41 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
           item.slice.kind === 'workflow' &&
           item.slice.id === workflow.id,
       );
-    const users = (
-      from: ConfigSnapshot,
-      groupId: string,
-      scriptId?: string,
-    ): Workflow[] =>
+    const runners = (from: ConfigSnapshot, slice: TemporarySlice): Workflow[] =>
       from.workflows.filter((w) =>
         w.graph.blocks.some((block) =>
-          block.scripts.some(
-            (ref) =>
-              refGroupId(ref) === groupId &&
-              (scriptId === undefined ||
-                (isScriptRef(ref) && ref.scriptId === scriptId)),
-          ),
+          block.scripts.some((ref) => runs(slice, ref)),
         ),
       );
-    const runners = (
-      from: ConfigSnapshot,
-      slice: TemporarySlice,
-    ): Workflow[] =>
-      slice.kind === 'group'
-        ? users(from, slice.groupId)
-        : slice.kind === 'prescript'
-          ? users(from, slice.groupId, slice.id)
-          : [];
     const onlyTemporary = (runBy: Workflow[]): boolean =>
       runBy.length > 0 && runBy.every(isTemporary);
     const defer = (item: TemporaryItem): void => {
       item.deferred = true;
       delete item.dueAt;
     };
+    const workflows = ordered.filter(
+      (item) => item.slice.kind === 'workflow' && picked(item),
+    );
+    for (let progressed = true; progressed;) {
+      progressed = false;
+      for (const item of workflows) {
+        if (done.has(item)) continue;
+        const now = deps.changes.port.snapshot();
+        const callers = runners(now, item.slice);
+        if (onlyTemporary(callers)) continue;
+        done.add(item);
+        progressed = true;
+        const target = targetOf(item.slice, now);
+        if (target !== null && callers.length === 0) await remove(item, target);
+      }
+    }
+    for (const item of workflows) if (!done.has(item)) defer(item);
+    // Pre-scripts and groups are checked against the workflows really left,
+    // one whose removal just failed included.
+    const snapshot = deps.changes.port.snapshot();
     const groupsLeaving = new Set(
       mine.flatMap(({ slice }) =>
-        slice.kind === 'group' && users(snapshot, slice.groupId).length === 0
+        slice.kind === 'group' && runners(snapshot, slice).length === 0
           ? slice.groupId
           : [],
       ),
