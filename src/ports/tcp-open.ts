@@ -1,6 +1,6 @@
 import net from 'node:net';
 
-export const TCP_PROBE_TIMEOUT_MS = 1000;
+const TCP_PROBE_TIMEOUT_MS = 1000;
 
 export function tcpPortOpen(
   port: number,

@@ -86,7 +86,7 @@ export function defaultState(id: string): InternalState {
 }
 
 /** Everything outside the manager may see — never `child` or `logLimit`. */
-export function publicState(state: InternalState): ProcessState {
+function publicState(state: InternalState): ProcessState {
   const {
     id,
     status,

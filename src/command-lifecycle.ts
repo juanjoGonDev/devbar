@@ -29,7 +29,7 @@ export function hasCheck(command: Pick<Command, 'lifecycle'>): boolean {
   return lifecycleOf(command).check !== null;
 }
 
-export function isDefaultLifecycle(lifecycle: CommandLifecycle): boolean {
+function isDefaultLifecycle(lifecycle: CommandLifecycle): boolean {
   return lifecycle.persistent && lifecycle.check === null;
 }
 

@@ -11,11 +11,11 @@ import {
   type ShellLineRunner,
 } from './shell-line.js';
 
-export const EXTERNAL_POLL_MS = 15_000;
-export const CHECK_TIMEOUT_MS = 30_000;
-export const STOP_TIMEOUT_MS = 120_000;
+const EXTERNAL_POLL_MS = 15_000;
+const CHECK_TIMEOUT_MS = 30_000;
+const STOP_TIMEOUT_MS = 120_000;
 
-export interface ExternalTarget {
+interface ExternalTarget {
   lifecycle: CommandLifecycle;
   cwd: string;
   env: NodeJS.ProcessEnv;

@@ -17,7 +17,7 @@ import {
 } from './node-contract.js';
 
 export const READY_POLL_MS = 250;
-export const READY_PROBE_MS = 1000;
+const READY_PROBE_MS = 1000;
 
 type ReadyOutcome = 'ready' | 'exited' | 'timeout' | 'aborted' | 'unchecked';
 type Probe = () => Promise<boolean | null>;
