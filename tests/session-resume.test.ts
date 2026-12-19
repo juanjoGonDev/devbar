@@ -836,6 +836,32 @@ describe('runningSet', () => {
     runner.cancelAll();
   });
 
+  it('still resumes the action of a workflow that will not be resumed itself', async () => {
+    const { runner } = nodeRunner([
+      nodeWorkflow(
+        'w',
+        [nodeBlock('b', [{ kind: 'action', groupId: 'g', actionId: 'A' }])],
+        { trigger: { kind: 'manual', confirm: true } },
+      ),
+    ]);
+    void runner.run('w', 'schedule');
+    await flush();
+    const set = runningSet(
+      {
+        runningCommandIds: () => [],
+        runningActionIds: () => ['act:g:A'],
+        resolveTarget: (id) => ({
+          kind: 'action',
+          target: { name: id, command: 'x' },
+        }),
+      },
+      runner,
+    );
+    expect(set.workflows).toEqual([]);
+    expect(set.actions).toEqual(['act:g:A']);
+    runner.cancelAll();
+  });
+
   it('leaves a command a running workflow stops at its end to that workflow', async () => {
     const web: CommandNodeRef = {
       ...defaultCommandNode('g', 'web'),

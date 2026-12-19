@@ -115,7 +115,7 @@ export interface WorkflowRunner {
   shutdown(): void;
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
-  heldProcessIds(): string[];
+  heldProcessIds(workflowIds?: ReadonlySet<string>): string[];
 }
 
 const CAUSE_ORIGINS: Record<WorkflowRunCause, RunOrigin> = {
@@ -338,8 +338,9 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
         if (runner.isRunning()) runner.cancel();
     },
     current: (id) => runners.get(id)?.current() ?? null,
-    heldProcessIds: () =>
-      live().flatMap(([, runner]) => {
+    heldProcessIds: (workflowIds) =>
+      live().flatMap(([id, runner]) => {
+        if (workflowIds && !workflowIds.has(id)) return [];
         const state = runner.getSnapshot();
         if (state?.status !== 'running') return [];
         return [

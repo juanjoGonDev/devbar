@@ -486,25 +486,25 @@ export function runningSet(
   workflowRunner: {
     runStates: () => ReadonlyArray<{ workflowId: string; status: string }>;
     workflow: ResumeLookups['workflow'];
-    heldProcessIds: () => readonly string[];
+    heldProcessIds: (workflowIds: ReadonlySet<string>) => readonly string[];
   },
 ): RunningSet {
-  const held = new Set(workflowRunner.heldProcessIds());
   const gate = resumeGate({
     resolveTarget: (id) => processManager.resolveTarget(id),
     workflow: (id) => workflowRunner.workflow(id),
   });
+  const workflows = workflowRunner
+    .runStates()
+    .filter((run) => run.status === 'running')
+    .map((run) => run.workflowId)
+    .filter((id) => gate(id, 'workflow'));
+  const held = new Set(workflowRunner.heldProcessIds(new Set(workflows)));
   const services = processManager
     .runningCommandIds()
     .filter((id) => !held.has(id) && gate(id, 'service'));
   const actions = processManager
     .runningActionIds()
     .filter((id) => !held.has(id) && gate(id, 'action'));
-  const workflows = workflowRunner
-    .runStates()
-    .filter((run) => run.status === 'running')
-    .map((run) => run.workflowId)
-    .filter((id) => gate(id, 'workflow'));
   const labels = [
     ...actions.map((id) => processManager.resolveTarget(id)?.target.name),
     ...workflows.map((id) => workflowRunner.workflow(id)?.name),
