@@ -196,6 +196,24 @@ describe('src/pre-script/run-command.ts', () => {
     expect(pm.started).toEqual([WEB]);
   });
 
+  it('fails a restart whose stop fails, without starting the command', async () => {
+    const { pm, runner, ports, nodes } = single(
+      command({ on: 'port', port: null }, { op: 'restart' }),
+    );
+    pm.states.set(WEB, 'running');
+    ports.set(WEB, [3000]);
+    pm.stop.mockImplementationOnce((processId: string) => {
+      pm.stopped.push(processId);
+      return Promise.resolve({ ok: false, error: 'sigue vivo' });
+    });
+    expect(await runner.run('w')).toMatchObject({ ok: false });
+    expect(pm.started).toEqual([]);
+    expect(nodes('w')[0]).toMatchObject({
+      status: 'error',
+      reason: 'No se ha podido reiniciar: sigue vivo',
+    });
+  });
+
   it('keeps a command with afterRun keep running once the run ends', async () => {
     const { pm, runner } = single(command({ on: 'spawn' }));
     await runner.run('w');

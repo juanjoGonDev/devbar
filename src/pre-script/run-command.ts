@@ -177,14 +177,21 @@ async function stopNode(
 async function prepareStart(
   target: CommandTarget,
   deps: RunOneDeps,
-): Promise<void> {
+): Promise<string | null> {
   const { processManager } = deps;
-  if (target.ref.op === 'restart' || statusOf(deps, target.pid) === 'stopping')
-    await processManager.stop(target.pid);
+  if (
+    target.ref.op === 'restart' ||
+    statusOf(deps, target.pid) === 'stopping'
+  ) {
+    const stopped = await processManager.stop(target.pid);
+    if (target.ref.op === 'restart' && !stopped.ok)
+      return stopped.error ?? 'error desconocido';
+  }
   await stopSingleModeSiblings(target.group, target.pid, {
     getState: (pid) => ({ status: statusOf(deps, pid) }),
     stop: (pid) => processManager.stop(pid),
   });
+  return null;
 }
 
 async function settleReady(
@@ -236,7 +243,12 @@ async function startNode(
   if (deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   deps.onStarted?.();
-  await prepareStart(target, deps);
+  const stopError = await prepareStart(target, deps);
+  if (stopError !== null) {
+    const reason = `No se ha podido reiniciar: ${stopError}`;
+    say(`${label}: ${reason}`, 'error');
+    return failure(reason, 'restart_failed');
+  }
   if (deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   const started = deps.processManager.start(pid, handle.origin);
