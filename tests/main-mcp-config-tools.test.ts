@@ -158,6 +158,59 @@ describe('src/main/mcp/tools/config-*-tools.ts', () => {
       );
     });
 
+    it('sets the lifecycle of a docker command: ends, its check and its stop', async () => {
+      const h = await harness();
+
+      await confirmed(h, 'update_command', {
+        group: 'Back',
+        target: 'Normal',
+        lifecycle: {
+          persistent: false,
+          check: 'docker compose ps --status running -q',
+          checkNeedsOutput: true,
+          stop: 'docker compose down',
+        },
+      });
+
+      expect(h.requests[0]?.risk).toBe('executes');
+      expect(h.requests[0]?.diff).toEqual(
+        expect.arrayContaining([
+          { kind: 'add', field: 'persistente', text: 'no' },
+          {
+            kind: 'add',
+            field: 'comando de parada',
+            text: 'docker compose down',
+          },
+        ]),
+      );
+      expect(
+        back(h)?.commands.find((c) => c.name === 'Normal')?.lifecycle,
+      ).toEqual({
+        persistent: false,
+        check: 'docker compose ps --status running -q',
+        checkNeedsOutput: true,
+        stop: 'docker compose down',
+      });
+    });
+
+    it('turns a command back into one that stays running, dropping its stop', async () => {
+      const h = await harness();
+      await confirmed(h, 'update_command', {
+        group: 'Back',
+        target: 'Normal',
+        lifecycle: { persistent: false, stop: 'docker compose down' },
+      });
+      await confirmed(h, 'update_command', {
+        group: 'Back',
+        target: 'Normal',
+        lifecycle: { persistent: true },
+      });
+
+      expect(
+        back(h)?.commands.find((c) => c.name === 'Normal')?.lifecycle,
+      ).toBeUndefined();
+    });
+
     it('reports a handler that refused the write', async () => {
       const h = await harness();
       h.port.failNext = null;

@@ -95,6 +95,28 @@ describe('src/main/mcp/tools/read-tools.ts', () => {
       ]);
       expect(JSON.stringify(data)).not.toContain('hunter2-secret');
     });
+
+    it("shows each command's lifecycle, a stay-running one by default", async () => {
+      const h = await harness();
+
+      const { data } = await call(h, 'list_groups');
+
+      expect(data).toMatchObject([
+        {
+          commands: [
+            {
+              lifecycle: {
+                persistent: true,
+                check: null,
+                checkNeedsOutput: false,
+                stop: null,
+              },
+            },
+          ],
+        },
+        {},
+      ]);
+    });
   });
 
   describe('get_status', () => {
