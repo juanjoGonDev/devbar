@@ -85,3 +85,18 @@ export function describeWorkflowCycle(
   const names = new Map(workflows.map((w) => [w.id, w.name]));
   return cycle.map((id) => names.get(id) ?? id).join(' → ');
 }
+
+export const MAX_WORKFLOW_DEPTH = 8;
+
+export function workflowCallRefusal(
+  chain: readonly string[],
+  calleeId: string,
+  workflows: readonly Pick<Workflow, 'id' | 'name'>[],
+): string | null {
+  const at = chain.indexOf(calleeId);
+  if (at >= 0)
+    return `Bucle de workflows: ${describeWorkflowCycle([...chain.slice(at), calleeId], workflows)}`;
+  if (chain.length + 1 > MAX_WORKFLOW_DEPTH)
+    return 'Demasiados workflows anidados';
+  return null;
+}

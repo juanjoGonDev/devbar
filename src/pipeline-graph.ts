@@ -64,5 +64,7 @@ export {
   calledWorkflowIds,
   describeWorkflowCycle,
   findWorkflowCycle,
+  MAX_WORKFLOW_DEPTH,
   workflowCallCycle,
+  workflowCallRefusal,
 } from './pipeline-graph/workflow-calls.js';
