@@ -6,7 +6,13 @@ import type {
   Workflow,
 } from '../../domain-types.js';
 import type { SimpleResult } from '../../ipc-contract/simple-result.js';
-import { isScriptRef, refGroupId } from '../../pipeline-graph.js';
+import {
+  isActionRef,
+  isCommandRef,
+  isScriptRef,
+  isWorkflowRef,
+  refGroupId,
+} from '../../pipeline-graph.js';
 import type { DecodedImage } from '../custom-icon-upload.js';
 import type { ConfigImportResult } from '../config-import.js';
 import { errorMessage } from '../ipc-validators.js';
@@ -95,6 +101,15 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
         await port.invoke('workflows:save', { workflow });
   };
 
+  const restoredWithWorkflows = async (
+    snapshot: ConfigSnapshot,
+    result: SimpleResult,
+    matches: (ref: PipelineNodeRef) => boolean,
+  ): Promise<SimpleResult> => {
+    if (result.ok) await restoreWorkflowsUsing(snapshot, matches);
+    return result;
+  };
+
   const restoreSlice = async (record: BackupRecord): Promise<SimpleResult> => {
     const { slice, snapshot } = record;
     if (slice.kind === 'all') {
@@ -103,8 +118,15 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
     }
     if (slice.kind === 'workflow') {
       const before = snapshot.workflows.find((w) => w.id === slice.id);
-      if (before) await port.invoke('workflows:save', { workflow: before });
-      else await port.invoke('workflows:delete', { workflowId: slice.id });
+      if (!before) {
+        await port.invoke('workflows:delete', { workflowId: slice.id });
+        return { ok: true };
+      }
+      await port.invoke('workflows:save', { workflow: before });
+      await restoreWorkflowsUsing(
+        snapshot,
+        (ref) => isWorkflowRef(ref) && ref.workflowId === slice.id,
+      );
       return { ok: true };
     }
     const group = snapshot.groups.find((g) => g.id === slice.groupId);
@@ -126,12 +148,19 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
     if (slice.kind === 'command') {
       const before = group?.commands.find((c) => c.id === slice.id);
       return before
-        ? saved(
-            await port.invoke('commands:save', {
-              groupId,
-              commandData: before,
-            }),
-            'el comando',
+        ? restoredWithWorkflows(
+            snapshot,
+            saved(
+              await port.invoke('commands:save', {
+                groupId,
+                commandData: before,
+              }),
+              'el comando',
+            ),
+            (ref) =>
+              isCommandRef(ref) &&
+              ref.groupId === groupId &&
+              ref.commandId === slice.id,
           )
         : saved(
             await port.invoke('commands:delete', {
@@ -144,9 +173,19 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
     if (slice.kind === 'action') {
       const before = group?.actions.find((a) => a.id === slice.id);
       return before
-        ? saved(
-            await port.invoke('actions:save', { groupId, actionData: before }),
-            'la acción',
+        ? restoredWithWorkflows(
+            snapshot,
+            saved(
+              await port.invoke('actions:save', {
+                groupId,
+                actionData: before,
+              }),
+              'la acción',
+            ),
+            (ref) =>
+              isActionRef(ref) &&
+              ref.groupId === groupId &&
+              ref.actionId === slice.id,
           )
         : saved(
             await port.invoke('actions:delete', {
@@ -162,19 +201,17 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
         await port.invoke('preScripts:delete', { groupId, scriptId: slice.id }),
         'el pre-script',
       );
-    const result = saved(
-      await port.invoke('preScripts:save', { groupId, data: before }),
-      'el pre-script',
+    return restoredWithWorkflows(
+      snapshot,
+      saved(
+        await port.invoke('preScripts:save', { groupId, data: before }),
+        'el pre-script',
+      ),
+      (ref) =>
+        isScriptRef(ref) &&
+        ref.groupId === groupId &&
+        ref.scriptId === slice.id,
     );
-    if (result.ok)
-      await restoreWorkflowsUsing(
-        snapshot,
-        (ref) =>
-          isScriptRef(ref) &&
-          ref.groupId === groupId &&
-          ref.scriptId === slice.id,
-      );
-    return result;
   };
 
   return {
