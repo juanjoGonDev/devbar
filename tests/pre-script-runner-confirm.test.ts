@@ -282,7 +282,7 @@ describe('createPreScriptRunner — confirmation gate', () => {
     });
     const origin = { via: 'schedule' } as const;
 
-    await runner.run(origin);
+    await runner.run({ origin });
     expect(confirmScript).toHaveBeenCalledWith(
       expect.anything(),
       group,

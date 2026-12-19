@@ -13,11 +13,11 @@ import type {
 } from '../domain-types.js';
 import type {
   WorkflowBlockRunState,
-  WorkflowNodeRunFields,
   WorkflowNodeStatus,
   WorkflowRunState,
   WorkflowScriptRunState,
 } from '../ipc-contract.js';
+import type { WorkflowNodeRunFields } from '../ipc-contract/workflows-api.js';
 import { makeAggregatorId } from '../compound-id.js';
 import {
   PIPELINE_TRIGGER,

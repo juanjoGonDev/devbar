@@ -1,3 +1,4 @@
+import { USER_ORIGIN } from '../src/run-origin.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   nodeConfirmations,
@@ -106,9 +107,9 @@ describe('src/main/workflow-wiring.ts', () => {
     });
     const [action] = group.actions;
     if (!action) throw new Error('fixture');
-    expect(await wiring.confirmTarget(action, group)).toBe(false);
+    expect(await wiring.confirmTarget(action, group, USER_ORIGIN)).toBe(false);
     wiring.cancelConfirm();
-    expect(confirmScript).toHaveBeenCalledWith(action, group);
+    expect(confirmScript).toHaveBeenCalledWith(action, group, USER_ORIGIN);
     expect(cancelConfirm).toHaveBeenCalledTimes(1);
   });
 });

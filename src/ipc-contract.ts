@@ -35,7 +35,6 @@ export type {
 export type {
   WorkflowBlockRunState,
   WorkflowEntry,
-  WorkflowNodeRunFields,
   WorkflowNodeStatus,
   WorkflowRunState,
   WorkflowScriptRunState,

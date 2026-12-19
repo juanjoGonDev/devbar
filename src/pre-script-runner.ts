@@ -1,4 +1,4 @@
-import type { Group, PipelineBlock, PreScript } from './domain-types.js';
+import type { PipelineBlock } from './domain-types.js';
 import type { WorkflowRunState } from './ipc-contract.js';
 import { formatUptime } from './format-uptime.js';
 import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
@@ -14,6 +14,7 @@ import {
   type ConfigStoreLike,
   type PreScriptProcessManager,
   type RunHandle,
+  type RunOneDeps,
 } from './pre-script/run-one.js';
 import {
   abandonNode,
@@ -68,14 +69,7 @@ interface RunnerDeps extends NodeRuntime {
   }) => void;
   /** Every finished run (or retry), whatever its result. */
   onFinish?: (state: WorkflowRunState) => void;
-  confirmScript?:
-    | ((
-        script: PreScript,
-        group: Group | null,
-        groupId: string,
-        origin: RunOrigin,
-      ) => Promise<boolean>)
-    | undefined;
+  confirmScript?: RunOneDeps['confirmScript'];
   cancelConfirm?: (() => void) | undefined;
 }
 interface RunOptions {
