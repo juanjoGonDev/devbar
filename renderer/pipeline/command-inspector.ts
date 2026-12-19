@@ -240,11 +240,14 @@ export function createCommandInspector(
             : on === 'delay'
               ? { on, secs: readNumber(secs) }
               : { on };
+      const op = opInputs.find((input) => input.checked)?.value;
+      const saved = current?.ref ?? ref;
+      if (op === 'stop') return { ...saved, op };
       return {
         kind: 'command',
         groupId: ref.groupId,
         commandId: ref.commandId,
-        op: opInputs.find((input) => input.checked)?.value,
+        op,
         ready: readyValue,
         readyTimeoutSecs: unlimited.checked ? null : readNumber(timeoutSecs),
         afterRun: afterInputs.find((input) => input.checked)?.value,

@@ -335,6 +335,16 @@ describe('renderer/pipeline-editor.ts', () => {
       );
     });
 
+    it('keeps the saved readiness when a half-edited start becomes a stop', async () => {
+      const { win } = await openMixed();
+      click(node('API'));
+      change(inspectorInput('Aparece en el log'));
+      change(inspectorInput('Detener'));
+      const stored = await written(win);
+      expect(stored.blocks[1]?.scripts[0]).toEqual({ ...API, op: 'stop' });
+      expect(textOf(query('.pl-inspector-error'))).toBe('');
+    });
+
     it('warns that a group in single mode stops its other commands', async () => {
       await openMixed({ mode: 'single' });
       click(node('API'));
