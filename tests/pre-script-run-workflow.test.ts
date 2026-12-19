@@ -4,6 +4,7 @@ import { MAX_WORKFLOW_DEPTH } from '../src/pipeline-graph.js';
 import {
   flush,
   nodeBlock,
+  nodeGroup,
   nodeRunner,
   nodeWorkflow,
 } from './helpers/node-runtime.js';
@@ -162,6 +163,49 @@ describe('src/pre-script/run-workflow.ts', () => {
       reason: 'Bucle de workflows: Uno → Dos → Uno',
     });
     expect(nodes('A')[0]?.reason).toBe('Workflow «Dos» fallido');
+  });
+
+  it('refuses to adopt a run that is already waiting on the caller', async () => {
+    const group = nodeGroup({
+      preScripts: [
+        { id: 'S', name: 'S', command: 'true' },
+        { id: 'T', name: 'T', command: 'true' },
+      ],
+    });
+    const { pm, runner, nodes } = nodeRunner(
+      [
+        nodeWorkflow(
+          'X',
+          [
+            nodeBlock('s', [{ groupId: 'g', scriptId: 'S' }]),
+            nodeBlock('c', [call('Y')]),
+          ],
+          { name: 'Equis' },
+        ),
+        nodeWorkflow(
+          'Y',
+          [
+            nodeBlock('s', [{ groupId: 'g', scriptId: 'T' }]),
+            nodeBlock('c', [call('X')]),
+          ],
+          { name: 'Ye' },
+        ),
+      ],
+      { group },
+    );
+    const x = runner.run('X');
+    const y = runner.run('Y');
+    await flush();
+    pm.finish('pre:g:S', 0);
+    await flush();
+    expect(nodes('X')[1]?.status).toBe('running');
+    pm.finish('pre:g:T', 0);
+    expect(await y).toMatchObject({ ok: false });
+    expect(await x).toMatchObject({ ok: false });
+    expect(nodes('Y')[1]).toMatchObject({
+      status: 'error',
+      reason: 'Bucle de workflows: Ye → Equis → Ye',
+    });
   });
 
   it('refuses to nest workflows deeper than the limit', async () => {

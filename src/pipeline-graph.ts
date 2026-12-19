@@ -71,4 +71,5 @@ export {
   MAX_WORKFLOW_DEPTH,
   workflowCallCycle,
   workflowCallRefusal,
+  workflowWaitRefusal,
 } from './pipeline-graph/workflow-calls.js';

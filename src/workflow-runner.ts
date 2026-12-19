@@ -14,7 +14,11 @@ import {
   type RunResult,
 } from './pre-script-runner.js';
 import type { WorkflowCall } from './pre-script/run-one.js';
-import { emptyPipeline, workflowCallRefusal } from './pipeline-graph.js';
+import {
+  emptyPipeline,
+  workflowCallRefusal,
+  workflowWaitRefusal,
+} from './pipeline-graph.js';
 import {
   SCHEDULE_ORIGIN,
   STARTUP_ORIGIN,
@@ -130,6 +134,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   let closing = false;
   const CLOSING = { ok: false, error: 'closing' } as const;
   const chained = new Map<string, ChainedRun>();
+  const waitingOn = new Map<string, string[]>();
   const find = (id: string): Workflow | null =>
     deps.configStore.listWorkflows().find((w) => w.id === id) ?? null;
 
@@ -195,7 +200,11 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     const runner = runnerFor(calleeId);
     const shared = chained.get(calleeId) ?? null;
     const inFlight = shared?.result ?? runner.current();
-    if (inFlight) return waitFor(callee.name, true, inFlight, shared);
+    if (inFlight) {
+      const loop = workflowWaitRefusal(chain, calleeId, waitingOn, workflows);
+      if (loop) return { ok: false, reason: loop };
+      return waitFor(chain, calleeId, callee.name, true, inFlight, shared);
+    }
     const entry: ChainedRun = {
       result: run(calleeId, 'chained', origin, {
         chain: [...chain, calleeId],
@@ -207,21 +216,28 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     void entry.result.then(() => {
       if (chained.get(calleeId) === entry) chained.delete(calleeId);
     });
-    return waitFor(callee.name, false, entry.result, entry);
+    return waitFor(chain, calleeId, callee.name, false, entry.result, entry);
   }
 
   function waitFor(
+    chain: readonly string[],
+    calleeId: string,
     name: string,
     adopted: boolean,
     result: Promise<RunResult>,
     entry: ChainedRun | null,
   ): WorkflowCall {
+    const callerId = chain.at(-1) ?? '';
+    waitingOn.set(callerId, [...(waitingOn.get(callerId) ?? []), calleeId]);
     if (entry) entry.waiters++;
     let waiting = true;
     const release = (): boolean => {
       if (!waiting) return false;
       waiting = false;
       if (entry) entry.waiters--;
+      const callees = waitingOn.get(callerId) ?? [];
+      callees.splice(callees.indexOf(calleeId), 1);
+      if (callees.length === 0) waitingOn.delete(callerId);
       return true;
     };
     void result.then(release);

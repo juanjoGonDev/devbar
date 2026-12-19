@@ -75,3 +75,17 @@ export function workflowCallRefusal(
     return 'Demasiados workflows anidados';
   return null;
 }
+
+export function workflowWaitRefusal(
+  chain: readonly string[],
+  calleeId: string,
+  waitingOn: ReadonlyMap<string, readonly string[]>,
+  workflows: readonly Pick<Workflow, 'id' | 'name'>[],
+): string | null {
+  for (const [at, id] of chain.entries()) {
+    const back = pathBetween(waitingOn, calleeId, id);
+    if (back)
+      return `Bucle de workflows: ${describeWorkflowCycle([...chain.slice(at), ...back], workflows)}`;
+  }
+  return null;
+}
