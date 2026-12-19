@@ -68,6 +68,34 @@ describe('planAutoStartRelease', () => {
     expect(plan.awaiting.get('gB')).toEqual(['b2']);
   });
 
+  it('makes a group used only through a called workflow wait for the calling block', () => {
+    const call = (id: string, workflowId: string): PipelineBlock => ({
+      id,
+      scripts: [{ kind: 'workflow', workflowId }],
+      x: 0,
+      y: 0,
+      requireAll: true,
+    });
+    const pipeline = pipe([call('b1', 'W1')], ['trigger>b1']);
+    const workflows = [
+      { id: 'W1', graph: pipe([call('c1', 'W2')], ['trigger>c1']) },
+      {
+        id: 'W2',
+        graph: pipe(
+          [blk('d1', ['gA']), call('d2', 'W1'), blk('x', ['gB'])],
+          ['trigger>d1', 'd1>d2'],
+        ),
+      },
+    ];
+    const plan = planAutoStartRelease({
+      pipeline,
+      eligibleGroupIds: ['gA', 'gB'],
+      workflows,
+    });
+    expect(plan.awaiting.get('gA')).toEqual(['b1']);
+    expect(plan.immediate).toEqual(['gB']);
+  });
+
   it('starts at once a group whose scripts sit only in disconnected blocks', () => {
     const pipeline = pipe(
       [blk('b1', ['gA']), blk('x', ['gB'])],

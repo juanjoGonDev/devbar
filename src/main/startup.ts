@@ -348,6 +348,7 @@ export function createStartup(deps: StartupDeps): Startup {
         waitingGroupIds: eligibleGroups
           .filter((group) => group.waitForPipeline)
           .map((group) => group.id),
+        workflows: configStore.listWorkflows(),
       });
       for (const groupId of plan.immediate) {
         const group = groupsById.get(groupId);
