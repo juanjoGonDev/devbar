@@ -239,14 +239,17 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
         chain: [...chain, callee.id],
       });
     };
-    return {
+    const entry: ChainedRun = {
       result: start(),
       waiters: 0,
       cancel: () => {
         abandoned = true;
-        return started && runner.cancel().ok;
+        if (started) return runner.cancel().ok;
+        if (chained.get(callee.id) === entry) chained.delete(callee.id);
+        return false;
       },
     };
+    return entry;
   }
 
   function waitFor(

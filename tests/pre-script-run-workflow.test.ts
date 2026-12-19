@@ -85,6 +85,34 @@ describe('src/pre-script/run-workflow.ts', () => {
     expect(runner.isRunning('B')).toBe(false);
   });
 
+  it('asks again for a child abandoned while it asked when another parent calls it', async () => {
+    const { pm, runner, confirmWorkflow } = nodeRunner([
+      nodeWorkflow('A', [nodeBlock('b', [call('B')])]),
+      nodeWorkflow('C', [nodeBlock('b', [call('B')])]),
+      nodeWorkflow('B', [script()], {
+        trigger: { kind: 'manual', confirm: true },
+      }),
+    ]);
+    let answer: (value: boolean) => void = () => undefined;
+    confirmWorkflow.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const first = runner.run('A');
+    await flush();
+    runner.stop('A');
+    expect(await first).toMatchObject({ cancelled: true });
+    const second = runner.run('C');
+    await flush();
+    expect(confirmWorkflow).toHaveBeenCalledTimes(2);
+    answer(true);
+    await flush();
+    expect(pm.started).toEqual(['pre:g:S']);
+    pm.finish('pre:g:S', 0);
+    expect(await second).toMatchObject({ ok: true });
+  });
+
   it('reads a child that ends with warnings as a warning', async () => {
     const { pm, runner, nodes } = parentAndChild();
     const run = runner.run('A');
