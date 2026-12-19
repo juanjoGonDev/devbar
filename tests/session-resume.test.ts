@@ -15,6 +15,12 @@ import {
   type ResumeSnapshot,
   type Timers,
 } from '../src/session-resume.js';
+import {
+  flush,
+  nodeBlock,
+  nodeRunner,
+  nodeWorkflow,
+} from './helpers/node-runtime.js';
 
 /** Epoch ms that all "now" calculations in this file agree on. */
 const NOW = 1_800_000_000_000;
@@ -792,6 +798,7 @@ describe('runningSet', () => {
             { workflowId: 'wf3', status: 'success' },
           ],
           workflow,
+          heldProcessIds: () => [],
         },
       ),
     ).toEqual({
@@ -801,6 +808,30 @@ describe('runningSet', () => {
       // For the install dialog: what each re-run is called.
       labels: ['Build', 'Deploy'],
     });
+  });
+
+  it('leaves an action a running workflow runs as a node to that workflow', async () => {
+    const { runner } = nodeRunner([
+      nodeWorkflow('w', [
+        nodeBlock('b', [{ kind: 'action', groupId: 'g', actionId: 'A' }]),
+      ]),
+    ]);
+    void runner.run('w');
+    await flush();
+    const set = runningSet(
+      {
+        runningCommandIds: () => [],
+        runningActionIds: () => ['act:g:A', 'act:g:B'],
+        resolveTarget: (id) => ({
+          kind: 'action',
+          target: { name: id, command: 'x' },
+        }),
+      },
+      runner,
+    );
+    expect(set.actions).toEqual(['act:g:B']);
+    expect(set.workflows).toEqual(['w']);
+    runner.cancelAll();
   });
 
   it('shares its gate with the relaunch', () => {

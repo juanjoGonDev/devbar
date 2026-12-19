@@ -14,8 +14,10 @@ import {
   type RunResult,
 } from './pre-script-runner.js';
 import type { WorkflowCall } from './pre-script/run-one.js';
+import { makeActionId } from './compound-id.js';
 import {
   emptyPipeline,
+  isActionRef,
   workflowCallRefusal,
   workflowWaitRefusal,
 } from './pipeline-graph.js';
@@ -113,6 +115,8 @@ export interface WorkflowRunner {
   shutdown(): void;
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
+  /** Processes running workflows run as their own nodes. */
+  heldProcessIds(): string[];
 }
 
 const CAUSE_ORIGINS: Record<WorkflowRunCause, RunOrigin> = {
@@ -332,6 +336,16 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
         if (runner.isRunning()) runner.cancel();
     },
     current: (id) => runners.get(id)?.current() ?? null,
+    heldProcessIds: () =>
+      live().flatMap(([, runner]) => {
+        const state = runner.getSnapshot();
+        if (state?.status !== 'running') return [];
+        return state.scripts.flatMap((node) =>
+          isActionRef(node) && node.status === 'running'
+            ? [makeActionId(node.groupId, node.actionId)]
+            : [],
+        );
+      }),
     shutdown: () => {
       closing = true;
     },
