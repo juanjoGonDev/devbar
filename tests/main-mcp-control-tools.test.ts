@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { McpConfirmPolicy } from '../src/ipc-contract/mcp-api.js';
 import { CONTROL_TOOLS } from '../src/main/mcp/tools/control-tools.js';
@@ -324,6 +325,26 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
     expect(resultData(missing)).toBe(
       '«Front › Vite» no escucha en ningún puerto tras 1 s',
     );
+  });
+
+  it('counts a given port that answers on this machine, though another process opened it', async () => {
+    const h = await harness();
+    const server = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', () => resolve()),
+    );
+    const { port } = server.address() as net.AddressInfo;
+    try {
+      const found = await call(h, 'wait_for_port', {
+        group: 'Front',
+        command: 'Vite',
+        port,
+        timeout: 1,
+      });
+      expect(found.isError).not.toBe(true);
+    } finally {
+      server.close();
+    }
   });
 
   it('runs a workflow and waits for its result when asked', async () => {

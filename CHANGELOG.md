@@ -39,7 +39,8 @@ Todas las novedades relevantes de DevBar. El formato sigue
   «Detener» ejecuta su comando de parada y cerrar DevBar no lo detiene.
 - **Más formas de saber que un comando está listo.** Un workflow puede esperar
   a que pase la comprobación del comando, y la espera por puerto ya funciona
-  aunque el puerto lo abra otro proceso, como Docker.
+  aunque el puerto lo abra otro proceso, como Docker (también `wait_for_port`
+  por MCP).
 
 ## [0.19.0] - 2026-12-10
 

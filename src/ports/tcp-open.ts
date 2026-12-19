@@ -23,3 +23,11 @@ export function tcpPortOpen(
     socket.once('error', () => done(false));
   });
 }
+
+export async function portAnswers(
+  owned: readonly { port: number }[],
+  wanted: number | undefined,
+): Promise<boolean> {
+  if (wanted === undefined) return owned.length > 0;
+  return owned.some((p) => p.port === wanted) || tcpPortOpen(wanted);
+}

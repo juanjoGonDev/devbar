@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { portAnswers } from '../../../ports/tcp-open.js';
 import { makeActionId, makeCommandId } from '../../../compound-id.js';
 import type { Group } from '../../../domain-types.js';
 import {
@@ -284,7 +285,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     scope: 'control',
     title: 'Wait for a port',
     description:
-      'Wait until a running command listens on a TCP port (any, or the one given), up to `timeout` seconds; answers with its ports.',
+      'Wait until a running command listens on a TCP port (any, or the one given), up to `timeout` seconds; answers with its ports. A given port also counts once it answers on this machine, whoever opened it (e.g. Docker for `docker compose up -d`).',
     input: {
       group: z.string(),
       command: z.string(),
@@ -307,15 +308,14 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
           .find((state) => state.groupId === t.group.id)
           ?.commands.find((command) => command.commandId === t.command.id)
           ?.ports ?? [];
-      const ready = () => {
-        const ports = portsNow();
-        return args.port === undefined
-          ? ports.length > 0
-          : ports.some((p) => p.port === args.port);
-      };
-      while (!ready() && ctx.now() < deadline) await ctx.sleep(POLL_MS);
+      const ready = () => portAnswers(portsNow(), args.port);
+      let open = await ready();
+      while (!open && ctx.now() < deadline) {
+        await ctx.sleep(POLL_MS);
+        open = await ready();
+      }
       const ports = portsNow();
-      if (!ready())
+      if (!open)
         throw new ToolError(
           `«${t.target}» no escucha en ${args.port === undefined ? 'ningún puerto' : `el puerto ${args.port}`} tras ${args.timeout ?? 30} s`,
           'error',
