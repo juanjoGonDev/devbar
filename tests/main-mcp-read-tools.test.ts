@@ -12,6 +12,7 @@ import {
   type McpHarness,
 } from './helpers/mcp-fakes.js';
 import { workflow } from './helpers/workflows.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
 
 const NORMAL = makeCommandId('back', 'normal');
 const VPN = makePreScriptId('back', 'vpn');
@@ -304,6 +305,149 @@ describe('src/main/mcp/tools/read-tools.ts', () => {
       ]);
     });
 
+    const everyKind = (h: McpHarness): void => {
+      h.runtime.workflows.push(
+        workflow(
+          'dev',
+          { kind: 'manual', confirm: false },
+          {
+            name: 'Entorno',
+            graph: {
+              blocks: [
+                {
+                  id: 'b1',
+                  scripts: [
+                    { groupId: 'back', scriptId: 'vpn' },
+                    { kind: 'action', groupId: 'back', actionId: 'build' },
+                    {
+                      ...defaultCommandNode('back', 'normal'),
+                      ready: { on: 'port', port: 3000 },
+                      afterRun: 'stopIfStartedHere',
+                    } as const,
+                    { kind: 'workflow', workflowId: 'boot' },
+                  ],
+                  x: 0,
+                  y: 0,
+                  requireAll: true,
+                },
+              ],
+              edges: [{ from: 'trigger', to: 'b1' }],
+            },
+          },
+        ),
+      );
+    };
+
+    const described = [
+      {
+        kind: 'script',
+        groupId: 'back',
+        group: 'Back',
+        scriptId: 'vpn',
+        script: 'VPN',
+      },
+      {
+        kind: 'action',
+        groupId: 'back',
+        group: 'Back',
+        actionId: 'build',
+        action: 'Build',
+      },
+      {
+        kind: 'command',
+        groupId: 'back',
+        group: 'Back',
+        commandId: 'normal',
+        command: 'Normal',
+        op: 'start',
+        ready: { on: 'port', port: 3000 },
+        readyTimeoutSecs: 60,
+        afterRun: 'stopIfStartedHere',
+      },
+      { kind: 'workflow', workflowId: 'boot', workflow: 'Arranque' },
+    ];
+
+    it('describes every kind of node with the names of what it runs', async () => {
+      const h = await harness();
+      everyKind(h);
+
+      const { data } = await call(h, 'list_workflows');
+
+      const dev = (data as { id: string; graph: { blocks: unknown[] } }[]).find(
+        (w) => w.id === 'dev',
+      );
+      expect(dev?.graph.blocks).toEqual([
+        { id: 'b1', x: 0, y: 0, requireAll: true, scripts: described },
+      ]);
+    });
+
+    it('describes every node of a run the same way', async () => {
+      const h = await harness();
+      everyKind(h);
+      const run = (index: number) => ({
+        blockId: 'b1',
+        status: 'success' as const,
+        startedAt: 1,
+        finishedAt: 2,
+        exitCode: index === 2 ? null : 0,
+      });
+      const dev = h.runtime.workflows.find((w) => w.id === 'dev');
+      h.runtime.runStates.set('dev', {
+        workflowId: 'dev',
+        runId: 1,
+        status: 'success',
+        scripts: (dev?.graph.blocks[0]?.scripts ?? []).map((ref, index) => ({
+          ...ref,
+          ...run(index),
+        })),
+      } as WorkflowRunState);
+
+      const { data } = await call(h, 'workflow_status', {
+        workflow: 'Entorno',
+      });
+
+      expect((data as { scripts: unknown[] }).scripts).toEqual(
+        described.map((node, index) => ({ ...node, ...run(index) })),
+      );
+    });
+
+    it('hides a workflow that calls one reaching a group the client cannot see', async () => {
+      const h = await harness();
+      everyKind(h);
+      h.runtime.workflows.push(
+        workflow(
+          'front-only',
+          { kind: 'manual', confirm: false },
+          {
+            graph: {
+              blocks: [
+                {
+                  id: 'b1',
+                  scripts: [{ kind: 'workflow', workflowId: 'dev' }],
+                  x: 0,
+                  y: 0,
+                  requireAll: true,
+                },
+              ],
+              edges: [{ from: 'trigger', to: 'b1' }],
+            },
+          },
+        ),
+      );
+      h.clients.update(h.clients.list()[0]?.id ?? '', { groups: ['front'] });
+
+      const { data } = await call(h, 'list_workflows');
+      const status = await call(h, 'workflow_status', {
+        workflow: 'front-only',
+      });
+
+      expect(data).toEqual([]);
+      expect(status).toEqual({
+        isError: true,
+        data: 'No hay ningún workflow «front-only» al que tengas acceso',
+      });
+    });
+
     it('reports a workflow that never ran, then its latest run', async () => {
       const h = await harness();
 
@@ -312,7 +456,8 @@ describe('src/main/mcp/tools/read-tools.ts', () => {
         workflowId: 'boot',
         runId: 1,
         status: 'success',
-      } as WorkflowRunState);
+        scripts: [],
+      } as unknown as WorkflowRunState);
       const ran = await call(h, 'workflow_status', { workflow: 'boot' });
 
       expect(never.data).toEqual({ workflowId: 'boot', status: 'never-run' });

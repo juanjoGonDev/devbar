@@ -9,8 +9,16 @@ import type {
   Command,
   Group,
   LogEntry,
+  Pipeline,
+  PipelineNodeRef,
   PreScript,
+  Workflow,
 } from '../../../domain-types.js';
+import {
+  isActionRef,
+  isCommandRef,
+  isWorkflowRef,
+} from '../../../pipeline-graph.js';
 import type { GroupState } from '../../../ipc-contract.js';
 import { findGroup, ToolError, type ToolContext } from './tool-kit.js';
 
@@ -90,6 +98,60 @@ export function groupView(ctx: Redacting, group: Group): View {
     commands: group.commands.map((command) => commandView(ctx, command)),
     actions: group.actions.map((action) => actionView(ctx, action)),
     preScripts: group.preScripts.map((script) => preScriptView(ctx, script)),
+  };
+}
+
+export function nodeView(
+  groups: readonly Group[],
+  workflows: readonly Workflow[],
+  ref: PipelineNodeRef,
+): View {
+  if (isWorkflowRef(ref))
+    return {
+      kind: 'workflow',
+      workflowId: ref.workflowId,
+      workflow: workflows.find((w) => w.id === ref.workflowId)?.name ?? null,
+    };
+  const group = groups.find((g) => g.id === ref.groupId);
+  const where = { groupId: ref.groupId, group: group?.name ?? null };
+  if (isActionRef(ref))
+    return {
+      kind: 'action',
+      ...where,
+      actionId: ref.actionId,
+      action: group?.actions.find((a) => a.id === ref.actionId)?.name ?? null,
+    };
+  if (isCommandRef(ref))
+    return {
+      kind: 'command',
+      ...where,
+      commandId: ref.commandId,
+      command:
+        group?.commands.find((c) => c.id === ref.commandId)?.name ?? null,
+      op: ref.op,
+      ready: ref.ready,
+      readyTimeoutSecs: ref.readyTimeoutSecs,
+      afterRun: ref.afterRun,
+    };
+  return {
+    kind: 'script',
+    ...where,
+    scriptId: ref.scriptId,
+    script: group?.preScripts.find((p) => p.id === ref.scriptId)?.name ?? null,
+  };
+}
+
+export function graphView(
+  groups: readonly Group[],
+  workflows: readonly Workflow[],
+  graph: Pipeline,
+): View {
+  return {
+    blocks: graph.blocks.map((block) => ({
+      ...block,
+      scripts: block.scripts.map((ref) => nodeView(groups, workflows, ref)),
+    })),
+    edges: graph.edges,
   };
 }
 
