@@ -1,4 +1,6 @@
 import type {
+  Action,
+  Command,
   Group,
   PreScript,
   Workflow,
@@ -11,7 +13,8 @@ import {
   type PreScriptRunner,
   type RunResult,
 } from './pre-script-runner.js';
-import { emptyPipeline } from './pipeline-graph.js';
+import type { WorkflowCall } from './pre-script/run-one.js';
+import { emptyPipeline, workflowCallRefusal } from './pipeline-graph.js';
 import {
   SCHEDULE_ORIGIN,
   STARTUP_ORIGIN,
@@ -29,7 +32,11 @@ import {
  */
 
 /** What started a run: only a manual one asks for confirmation. */
-type WorkflowRunCause = 'manual' | 'startup' | 'schedule';
+type WorkflowRunCause = 'manual' | 'startup' | 'schedule' | 'chained';
+
+interface WorkflowRunOptions {
+  chain?: readonly string[];
+}
 
 interface WorkflowBlockCompleteEvent {
   workflowId: string;
@@ -67,6 +74,8 @@ export interface WorkflowRunnerDeps {
     origin: RunOrigin,
   ) => Promise<boolean>;
   cancelConfirm?: () => void;
+  confirmTarget?: (target: Action | Command, group: Group) => Promise<boolean>;
+  portsOf?: (processId: string) => readonly { port: number }[];
 }
 
 export interface WorkflowRunner {
@@ -74,6 +83,7 @@ export interface WorkflowRunner {
     workflowId: string,
     cause?: WorkflowRunCause,
     origin?: RunOrigin,
+    options?: WorkflowRunOptions,
   ): Promise<RunResult>;
   stop(workflowId: string): { ok: boolean; error?: string | undefined };
   retryFrom(workflowId: string, blockId: string): Promise<RunResult>;
@@ -95,6 +105,7 @@ const CAUSE_ORIGINS: Record<WorkflowRunCause, RunOrigin> = {
   manual: USER_ORIGIN,
   startup: STARTUP_ORIGIN,
   schedule: SCHEDULE_ORIGIN,
+  chained: USER_ORIGIN,
 };
 
 export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
@@ -150,15 +161,58 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       },
       confirmScript: deps.confirmScript,
       cancelConfirm: deps.cancelConfirm,
+      confirmTarget: deps.confirmTarget,
+      portsOf: deps.portsOf,
+      callWorkflow: (calleeId, chain, origin) =>
+        callWorkflow(calleeId, chain, origin),
     });
     runners.set(id, runner);
     return runner;
+  }
+
+  function callWorkflow(
+    calleeId: string,
+    chain: readonly string[],
+    origin: RunOrigin,
+  ): WorkflowCall {
+    const workflows = deps.configStore.listWorkflows();
+    const refusal = workflowCallRefusal(chain, calleeId, workflows);
+    if (refusal) return { ok: false, reason: refusal };
+    const callee = find(calleeId);
+    if (!callee) return { ok: false, reason: 'not_found', missing: true };
+    if (closing) return { ok: false, reason: 'DevBar se está cerrando' };
+    const runner = runnerFor(calleeId);
+    const inFlight = runner.current();
+    if (inFlight)
+      return {
+        ok: true,
+        name: callee.name,
+        adopted: true,
+        result: inFlight,
+        cancel: () => undefined,
+      };
+    let settled = false;
+    const result = run(calleeId, 'chained', origin, {
+      chain: [...chain, calleeId],
+    }).finally(() => {
+      settled = true;
+    });
+    return {
+      ok: true,
+      name: callee.name,
+      adopted: false,
+      result,
+      cancel: () => {
+        if (!settled) runner.cancel();
+      },
+    };
   }
 
   async function run(
     workflowId: string,
     cause: WorkflowRunCause = 'manual',
     origin: RunOrigin = CAUSE_ORIGINS[cause],
+    options: WorkflowRunOptions = {},
   ): Promise<RunResult> {
     const workflow = find(workflowId);
     if (closing) return CLOSING;
@@ -173,7 +227,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       if (!confirmed) return { ok: false, error: 'cancelled', cancelled: true };
     }
     // The quit may have begun while it asked.
-    return closing ? CLOSING : runner.run(origin);
+    return closing ? CLOSING : runner.run({ ...options, origin });
   }
 
   const live = (): [string, PreScriptRunner][] => {

@@ -42,6 +42,9 @@ export interface LiveRun {
   finishedAt: number | null;
   /** `Bloque 2/5` — how the aggregator log names a block. */
   labelOf: (blockId: string) => string;
+  chain: readonly string[];
+  aborts: Map<string, () => void>;
+  stopAtEnd: Set<string>;
 }
 
 const SETTLED_OK: readonly WorkflowNodeStatus[] = ['success', 'warning'];
@@ -95,6 +98,7 @@ export function freshRun(
   pipeline: Pipeline,
   runId: number,
   origin: RunOrigin = USER_ORIGIN,
+  chain: readonly string[] = [],
 ): LiveRun {
   const order = runnableBlocks(pipeline);
   const runnable = new Set(order);
@@ -145,6 +149,9 @@ export function freshRun(
     // (that goes to the script's own buffer), so blocks go by their place
     // in the run's topological order.
     labelOf: (id) => `Bloque ${order.indexOf(id) + 1}/${order.length}`,
+    chain,
+    aborts: new Map(),
+    stopAtEnd: new Set(),
   };
 }
 
@@ -188,6 +195,7 @@ export function planRetry(
   pipeline: Pipeline,
   blockId: string,
   nextRunId: () => number,
+  chain: readonly string[] = [],
 ): LiveRun | 'unknown_block' | 'not_ready' {
   if (!pipeline.blocks.some((b) => b.id === blockId)) return 'unknown_block';
   const settledOk = (id: string): boolean =>
@@ -200,7 +208,7 @@ export function planRetry(
     blockId,
     ...descendants(pipeline, blockId).filter((id) => !settledOk(id)),
   ]);
-  const next = freshRun(pipeline, nextRunId());
+  const next = freshRun(pipeline, nextRunId(), USER_ORIGIN, chain);
   const runnable = new Set(runnableBlocks(pipeline));
   for (const block of pipeline.blocks) {
     if (rerun.has(block.id) || !runnable.has(block.id)) continue;

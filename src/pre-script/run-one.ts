@@ -1,129 +1,51 @@
 /**
- * One script of one workflow block: the collaborator contracts it needs, the
- * per-run handle it mutates, and the single `runOne` call that starts the
- * process and settles when it finishes, fails, times out or is declined.
+ * One node of one workflow block: the collaborator contracts it needs, the
+ * per-run handle it mutates, and the single `runOne` call that starts it and
+ * settles when it finishes, fails, times out or is declined.
  *
  * Split out of `pre-script-runner.ts` so the block/pipeline scheduling there
  * reads as sequencing, and this one script's lifecycle reads as a lifecycle.
  */
 import type {
-  Action,
+  ActionNodeRef,
   Group,
   LogEntry,
-  Pipeline,
   PipelineNodeRef,
-  PreScript,
+  PreStepScriptRef,
 } from '../domain-types.js';
-import { isScriptRef } from '../pipeline-graph/node-ref.js';
-import { makePreScriptId } from '../compound-id.js';
+import {
+  isActionRef,
+  isCommandRef,
+  isWorkflowRef,
+} from '../pipeline-graph/node-ref.js';
+import { makeActionId, makePreScriptId } from '../compound-id.js';
 import { formatUptime } from '../format-uptime.js';
 import type { RunOrigin } from '../run-origin.js';
 import { safeRegex, stripAnsi } from '../process/log-filters.js';
+import {
+  skipBrokenRef,
+  type OneResult,
+  type RunHandle,
+  type RunOneDeps,
+} from './node-contract.js';
+import { runCommandNode } from './run-command.js';
+import { runWorkflowNode } from './run-workflow.js';
 
-export interface ConfigStoreLike {
-  getGroup(groupId: string): Group | null;
-  /** The graph this runner runs: its own workflow's. */
-  getPipeline(): Pipeline;
-}
+export type {
+  ConfigStoreLike,
+  OneResult,
+  PreScriptProcessManager,
+  RunHandle,
+  RunOneDeps,
+  WorkflowCall,
+} from './node-contract.js';
 
-export interface PreScriptProcessManager {
-  pushLog(id: string, entry: LogEntry): void;
-  on(
-    event: 'log',
-    listener: (payload: { id: string; entry: LogEntry }) => void,
-  ): unknown;
-  on(
-    event: 'action:done',
-    listener: (payload: {
-      processId: string;
-      code: number | null;
-      group: Group;
-      target: Action | PreScript;
-    }) => void,
-  ): unknown;
-  removeListener(
-    event: 'log',
-    listener: (payload: { id: string; entry: LogEntry }) => void,
-  ): unknown;
-  removeListener(
-    event: 'action:done',
-    listener: (payload: {
-      processId: string;
-      code: number | null;
-      group: Group;
-      target: Action | PreScript;
-    }) => void,
-  ): unknown;
-  start(
-    processId: string,
-    origin?: RunOrigin,
-  ): { ok: boolean; error?: string | undefined };
-  stop(processId: string): Promise<{ ok: boolean; error?: string | undefined }>;
-  /** Tells a script already running — e.g. for another workflow — apart. */
-  getState?(processId: string): { status: string };
-  /** Empties a script's buffer: a start that failed did not. */
-  clearLogs?(processId: string): unknown;
-}
-
-type RunnerStatus = 'running' | 'done' | 'error' | 'idle';
-
-export interface RunHandle {
-  runId: number;
-  aggregatorId: string;
-  cancelled: boolean;
-  childPids: Set<string>;
-  /** Scripts settled so far — finished, failed or skipped. */
-  doneScripts: number;
-  /** Scripts this run will try: those of its runnable blocks. */
-  totalScripts: number;
-  status: RunnerStatus;
-  _timedOutScripts: Set<string>;
-  origin: RunOrigin;
-}
-
-export interface OneResult {
-  ok: boolean;
-  code: number | null;
-  error?: string | undefined;
-  cancelled?: boolean;
-  skipped?: boolean;
-  /** A clean exit whose output matched the group's warn pattern. */
-  warned?: boolean;
-  /** Why it was turned away before it started, as its own log says it. */
-  reason?: string;
-}
-
-/** Writes one narration line into a log buffer (`pushSysLog` in the runner). */
-type PushSysLog = (
-  bufferId: string,
-  line: string,
-  level?: 'warn' | 'error' | null,
-) => void;
-
-export interface RunOneDeps {
-  processManager: PreScriptProcessManager;
-  configStore: ConfigStoreLike;
-  /** Pipeline-level narration: the run itself, never one script. */
-  pushAggregatorLog: PushSysLog;
-  /**
-   * Narration ABOUT one script goes into that script's OWN buffer, so the
-   * merged view tags it `[Back] [Make setup]` from a real source instead of
-   * attributing it to the pipeline. The tag now carries the identity, so the
-   * message no longer repeats `Script "Grupo · Script"` in its text.
-   */
-  pushScriptLog: PushSysLog;
-  confirmScript:
-    | ((
-        script: PreScript,
-        group: Group | null,
-        groupId: string,
-        origin: RunOrigin,
-      ) => Promise<boolean>)
-    | undefined;
-  /** Checked right before spawning: the run or the block gave up meanwhile. */
-  shouldAbort?: () => boolean;
-  /** The process is about to be spawned. */
-  onStarted?: () => void;
+interface ExitingTarget {
+  pid: string;
+  group: Group;
+  confirm: boolean;
+  timeoutMs: number | null;
+  ask: (origin: RunOrigin) => Promise<boolean>;
 }
 
 /**
@@ -140,6 +62,48 @@ function warnMatchers(group: Group): RegExp[] {
   });
 }
 
+function scriptTarget(
+  ref: PreStepScriptRef,
+  deps: RunOneDeps,
+): ExitingTarget | null {
+  const group = deps.configStore.getGroup(ref.groupId);
+  const script = group?.preScripts.find(
+    (candidate) => candidate.id === ref.scriptId,
+  );
+  if (!group || !script) return null;
+  return {
+    pid: makePreScriptId(ref.groupId, script.id),
+    group,
+    confirm: script.confirm,
+    timeoutMs: script.timeoutMs,
+    ask: (origin) =>
+      deps.confirmScript
+        ? deps.confirmScript(script, group, ref.groupId, origin)
+        : Promise.resolve(false),
+  };
+}
+
+function actionTarget(
+  ref: ActionNodeRef,
+  deps: RunOneDeps,
+): ExitingTarget | null {
+  const group = deps.configStore.getGroup(ref.groupId);
+  const action = group?.actions.find(
+    (candidate) => candidate.id === ref.actionId,
+  );
+  if (!group || !action) return null;
+  return {
+    pid: makeActionId(ref.groupId, action.id),
+    group,
+    confirm: action.confirm,
+    timeoutMs: null,
+    ask: (origin) =>
+      deps.confirmTarget
+        ? deps.confirmTarget(action, group, origin)
+        : Promise.resolve(false),
+  };
+}
+
 /**
  * Resolves `ref` against its OWN group for every run-time concern (script
  * definition, cwd, env) — never the block's or the pipeline's — since a
@@ -148,39 +112,34 @@ function warnMatchers(group: Group): RegExp[] {
  * edited JSON) is skipped with a warning rather than failing the block: a
  * leftover ref must not deadlock boot auto-start (D6).
  */
-export async function runOne(
+export function runOne(
   ref: PipelineNodeRef,
   handle: RunHandle,
   deps: RunOneDeps,
 ): Promise<OneResult> {
-  const { processManager, configStore, pushAggregatorLog, pushScriptLog } =
-    deps;
-  if (!isScriptRef(ref)) {
-    pushAggregatorLog(
-      handle.aggregatorId,
-      '── Este tipo de nodo aún no se puede ejecutar ──',
-      'error',
+  if (isWorkflowRef(ref)) return runWorkflowNode(ref, handle, deps);
+  if (isCommandRef(ref)) return runCommandNode(ref, handle, deps);
+  const target = isActionRef(ref)
+    ? actionTarget(ref, deps)
+    : scriptTarget(ref, deps);
+  if (!target)
+    return Promise.resolve(
+      skipBrokenRef(
+        handle,
+        deps,
+        isActionRef(ref) ? 'grupo o acción' : 'grupo o script',
+      ),
     );
-    return {
-      ok: false,
-      code: -1,
-      error: 'unsupported_node',
-      reason: 'Este tipo de nodo aún no se puede ejecutar',
-    };
-  }
-  const group = configStore.getGroup(ref.groupId);
-  const script = group?.preScripts.find(
-    (candidate) => candidate.id === ref.scriptId,
-  );
-  if (!group || !script) {
-    pushAggregatorLog(
-      handle.aggregatorId,
-      `── Referencia rota (grupo o script inexistente), omitida ──`,
-      'warn',
-    );
-    return { ok: true, code: null, skipped: true };
-  }
-  const pid = makePreScriptId(ref.groupId, script.id);
+  return runExiting(target, handle, deps);
+}
+
+async function runExiting(
+  target: ExitingTarget,
+  handle: RunHandle,
+  deps: RunOneDeps,
+): Promise<OneResult> {
+  const { processManager, pushScriptLog } = deps;
+  const { pid, group } = target;
   /** Turned away before it started: said in its own log, and in the result. */
   const refuse = (
     reason: string,
@@ -198,10 +157,8 @@ export async function runOne(
       error: 'no_group_path',
     });
   }
-  if (script.confirm) {
-    const confirmed = deps.confirmScript
-      ? await deps.confirmScript(script, group, ref.groupId, handle.origin)
-      : false;
+  if (target.confirm) {
+    const confirmed = await target.ask(handle.origin);
     if (!confirmed)
       return refuse('Cancelado por el usuario', null, {
         error: 'confirm_declined',
@@ -270,7 +227,8 @@ export async function runOne(
       resolve({ ok, code, warned: ok && warned });
     };
     processManager.on('action:done', handler);
-    if (script.timeoutMs) {
+    const { timeoutMs } = target;
+    if (timeoutMs) {
       timeoutToken = setTimeout(() => {
         pushScriptLog(
           pid,
@@ -279,7 +237,7 @@ export async function runOne(
         );
         handle._timedOutScripts.add(pid);
         void processManager.stop(pid);
-      }, script.timeoutMs);
+      }, timeoutMs);
     }
     deps.onStarted?.();
     const result = processManager.start(pid, handle.origin);
