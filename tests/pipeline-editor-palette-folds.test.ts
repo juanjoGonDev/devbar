@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
   all,
@@ -44,6 +47,21 @@ function search(text: string): void {
 
 describe('renderer/pipeline-editor.ts', () => {
   const { openWith } = editorHarness();
+
+  describe('the panel’s folding styles', () => {
+    it('lets a folded list hide although the panel lays its lists out as flex', () => {
+      const css = fs.readFileSync(
+        path.resolve(
+          path.dirname(fileURLToPath(import.meta.url)),
+          '../renderer/styles.css',
+        ),
+        'utf8',
+      );
+      expect(css).toMatch(
+        /\.pipeline-palette-group ul\[hidden\],\s*\.pipeline-palette-section-body\[hidden\]\s*\{\s*display: none;/,
+      );
+    });
+  });
 
   describe('the panel’s folding groups', () => {
     it('shows every section and group open, each behind a disclosure button', async () => {

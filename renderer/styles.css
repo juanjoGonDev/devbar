@@ -5042,6 +5042,10 @@ dialog form {
   flex-direction: column;
   gap: 1px;
 }
+.pipeline-palette-group ul[hidden],
+.pipeline-palette-section-body[hidden] {
+  display: none;
+}
 .pipeline-palette-empty {
   margin: 6px 8px;
 }
