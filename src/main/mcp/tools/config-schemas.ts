@@ -185,6 +185,35 @@ export const COMMAND_INPUT = {
       url: z.string().max(2000).optional(),
     })
     .optional(),
+  lifecycle: z
+    .object({
+      persistent: z
+        .boolean()
+        .describe(
+          'false: the command ends but leaves something running outside DevBar (e.g. `docker compose up -d`).',
+        ),
+      check: z
+        .string()
+        .max(4000)
+        .nullable()
+        .optional()
+        .describe(
+          'Command that exits 0 while the service is up; also usable as a workflow readiness check.',
+        ),
+      checkNeedsOutput: z
+        .boolean()
+        .optional()
+        .describe('The check also has to print something to count as up.'),
+      stop: z
+        .string()
+        .max(4000)
+        .nullable()
+        .optional()
+        .describe(
+          'Non-persistent only: command DevBar runs to stop it (e.g. `docker compose down`).',
+        ),
+    })
+    .optional(),
   warnRegex: z.string().max(1000).optional(),
   errorRegex: z.string().max(1000).optional(),
   maxLogLines: z.number().int().min(100).max(50_000).nullable().optional(),

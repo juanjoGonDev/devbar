@@ -4,9 +4,11 @@ import {
   makeCommandId,
   makePreScriptId,
 } from '../../../compound-id.js';
+import { lifecycleOf } from '../../../command-lifecycle.js';
 import type {
   Action,
   Command,
+  CommandLifecycle,
   Group,
   LogEntry,
   Pipeline,
@@ -38,6 +40,15 @@ const envView = (ctx: Redacting, entries: Group['env']) =>
     enabled: entry.enabled,
   }));
 
+function lifecycleView(ctx: Redacting, lifecycle: CommandLifecycle): View {
+  return {
+    persistent: lifecycle.persistent,
+    check: lifecycle.check === null ? null : ctx.redact.text(lifecycle.check),
+    checkNeedsOutput: lifecycle.checkNeedsOutput,
+    stop: lifecycle.stop === null ? null : ctx.redact.text(lifecycle.stop),
+  };
+}
+
 export function commandView(ctx: Redacting, command: Command): View {
   return {
     id: command.id,
@@ -53,6 +64,7 @@ export function commandView(ctx: Redacting, command: Command): View {
     schedule: command.schedule,
     link: command.link ?? { mode: 'auto' },
     terminal: command.terminal ?? 'default',
+    lifecycle: lifecycleView(ctx, lifecycleOf(command)),
   };
 }
 

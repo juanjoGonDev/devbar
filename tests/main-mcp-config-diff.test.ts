@@ -80,6 +80,33 @@ describe('src/main/mcp/config-diff.ts', () => {
     ).toBe('cosmetic');
   });
 
+  it('calls a new check or stop command executing, since DevBar runs them on its own', () => {
+    const before = makeCommand();
+    const after = {
+      ...before,
+      lifecycle: {
+        persistent: false,
+        check: 'docker compose ps -q',
+        checkNeedsOutput: true,
+        stop: 'docker compose down',
+      },
+    };
+
+    const result = diffEntity(COMMAND_FIELDS, before, after);
+
+    expect(result.risk).toBe('executes');
+    expect(result.changed).toEqual([
+      'persistente',
+      'comprobación',
+      'comando de parada',
+    ]);
+    expect(result.diff).toContainEqual({
+      kind: 'add',
+      field: 'comprobación',
+      text: 'docker compose ps -q (y que muestre algo)',
+    });
+  });
+
   it('calls a new folder executing', () => {
     const before = makeGroup();
 

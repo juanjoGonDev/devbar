@@ -1,6 +1,7 @@
 import type {
   Action,
   Command,
+  CommandLifecycle,
   CommandNodeRef,
   EnvEntry,
   Group,
@@ -11,6 +12,7 @@ import type {
   WorkflowTrigger,
 } from '../../domain-types.js';
 import type { McpDiffLine, McpRisk } from '../../ipc-contract/mcp-api.js';
+import { lifecycleOf } from '../../command-lifecycle.js';
 import {
   isActionRef,
   isCommandRef,
@@ -37,6 +39,11 @@ export interface Field<T> {
 }
 
 const yesNo = (value: boolean): string => (value ? 'sí' : 'no');
+
+const checkText = (lifecycle: CommandLifecycle): string =>
+  lifecycle.check === null
+    ? ''
+    : `${lifecycle.check}${lifecycle.checkNeedsOutput ? ' (y que muestre algo)' : ''}`;
 
 /** Controls and bidi overrides/isolates that could reorder or hide a value. */
 const INVISIBLE =
@@ -165,6 +172,21 @@ export const COMMAND_FIELDS: Field<Command>[] = [
     render: (c) => (c.maxLogLines === null ? '' : String(c.maxLogLines)),
   },
   { label: 'terminal', render: (c) => c.terminal ?? '', executes: true },
+  {
+    label: 'persistente',
+    render: (c) => yesNo(lifecycleOf(c).persistent),
+    executes: true,
+  },
+  {
+    label: 'comprobación',
+    render: (c) => checkText(lifecycleOf(c)),
+    executes: true,
+  },
+  {
+    label: 'comando de parada',
+    render: (c) => lifecycleOf(c).stop ?? '',
+    executes: true,
+  },
 ];
 
 export const ACTION_FIELDS: Field<Action>[] = [

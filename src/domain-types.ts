@@ -67,6 +67,13 @@ export interface CommandLink {
   url?: string;
 }
 
+export interface CommandLifecycle {
+  persistent: boolean;
+  check: string | null;
+  checkNeedsOutput: boolean;
+  stop: string | null;
+}
+
 export interface Command extends ConfirmConfig {
   id: string;
   name: string;
@@ -88,6 +95,7 @@ export interface Command extends ConfirmConfig {
   /** Absent in old stores and backups; the normaliser fills `{ mode: 'auto' }`. */
   link?: CommandLink;
   terminal?: TerminalChoice;
+  lifecycle?: CommandLifecycle;
 }
 
 export interface Action extends ConfirmConfig {
