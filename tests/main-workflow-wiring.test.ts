@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workflowFeedback } from '../src/main/workflow-wiring.js';
+import {
+  nodeConfirmations,
+  workflowFeedback,
+} from '../src/main/workflow-wiring.js';
+import { normalizeGroup } from '../src/groups-model.js';
 import type { Workflow } from '../src/domain-types.js';
 import { graph } from './helpers/pipeline.js';
 
@@ -89,5 +93,22 @@ describe('src/main/workflow-wiring.ts', () => {
       },
       { via: 'user' },
     );
+  });
+
+  it('asks a workflow node its confirmation in the workflow queue, which a cancel clears', async () => {
+    const confirmScript = vi.fn(() => Promise.resolve(false));
+    const cancelConfirm = vi.fn();
+    const wiring = nodeConfirmations(() => ({ confirmScript, cancelConfirm }));
+    const group = normalizeGroup({
+      id: 'g',
+      name: 'G',
+      actions: [{ id: 'a', name: 'Desplegar', command: 'deploy' }],
+    });
+    const [action] = group.actions;
+    if (!action) throw new Error('fixture');
+    expect(await wiring.confirmTarget(action, group)).toBe(false);
+    wiring.cancelConfirm();
+    expect(confirmScript).toHaveBeenCalledWith(action, group);
+    expect(cancelConfirm).toHaveBeenCalledTimes(1);
   });
 });

@@ -74,7 +74,11 @@ export interface WorkflowRunnerDeps {
     origin: RunOrigin,
   ) => Promise<boolean>;
   cancelConfirm?: () => void;
-  confirmTarget?: (target: Action | Command, group: Group) => Promise<boolean>;
+  confirmTarget?: (
+    target: Action | Command,
+    group: Group,
+    origin: RunOrigin,
+  ) => Promise<boolean>;
   portsOf?: (processId: string) => readonly { port: number }[];
 }
 

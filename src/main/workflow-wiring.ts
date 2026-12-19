@@ -6,6 +6,7 @@ import {
 } from '../pipeline-labels.js';
 import type { RunOrigin } from '../run-origin.js';
 import type { WorkflowRunnerDeps } from '../workflow-runner.js';
+import type { ConfirmQueue } from './confirm-queue.js';
 
 /**
  * What the user hears about a workflow run — the error toast, the completion
@@ -67,5 +68,19 @@ export function workflowFeedback(deps: WorkflowFeedbackDeps): WorkflowFeedback {
         },
         origin,
       ),
+  };
+}
+
+export function nodeConfirmations(
+  confirms: () => Pick<ConfirmQueue, 'confirmScript' | 'cancelConfirm'>,
+): Required<
+  Pick<WorkflowRunnerDeps, 'confirmScript' | 'confirmTarget' | 'cancelConfirm'>
+> {
+  return {
+    confirmScript: (script, group, _groupId, origin) =>
+      confirms().confirmScript(script, group, origin),
+    confirmTarget: (target, group, origin) =>
+      confirms().confirmScript(target, group, origin),
+    cancelConfirm: () => confirms().cancelConfirm(),
   };
 }
