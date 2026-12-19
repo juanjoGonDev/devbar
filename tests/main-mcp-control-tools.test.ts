@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { McpConfirmPolicy } from '../src/ipc-contract/mcp-api.js';
 import { CONTROL_TOOLS } from '../src/main/mcp/tools/control-tools.js';
+import type { PipelineNodeRef, Workflow } from '../src/domain-types.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
 import { makeAction, makePreScript } from './helpers/main-fakes.js';
 import {
   fakeRuntime,
@@ -350,6 +352,71 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
 
     expect(resultData(started)).toEqual({ ok: true, started: true });
     expect(h.runtime.calls).toEqual(['workflow:boot', 'stopWorkflow:boot']);
+  });
+
+  describe('workflows that run other workflows', () => {
+    const calls = (id: string, nodes: PipelineNodeRef[]): Workflow => ({
+      id,
+      name: id,
+      enabled: true,
+      hidden: false,
+      trigger: { kind: 'manual', confirm: false },
+      graph: {
+        blocks: nodes.map((ref, index) => ({
+          id: `b${index}`,
+          scripts: [ref],
+          x: index,
+          y: 0,
+          requireAll: true,
+        })),
+        edges: nodes.map((_ref, index) => ({
+          from: 'trigger',
+          to: `b${index}`,
+        })),
+      },
+    });
+    const wf = (workflowId: string): PipelineNodeRef => ({
+      kind: 'workflow',
+      workflowId,
+    });
+
+    async function chained(): Promise<McpHarness> {
+      const h = await harness();
+      h.runtime.workflows = [
+        calls('vite', [defaultCommandNode('front', 'vite')]),
+        calls('api', [{ kind: 'action', groupId: 'back', actionId: 'build' }]),
+        calls('via-api', [wf('api')]),
+        calls('outer', [wf('via-api')]),
+        calls('left', [wf('vite')]),
+        calls('right', [wf('vite')]),
+        calls('diamond', [wf('left'), wf('right')]),
+      ];
+      h.clients.update(h.clients.list()[0]?.id ?? '', { groups: ['front'] });
+      return h;
+    }
+
+    it.each(['api', 'via-api', 'outer'])(
+      'refuses to run %s, which reaches a group out of scope',
+      async (id) => {
+        const h = await chained();
+
+        const result = await call(h, 'run_workflow', { workflow: id });
+
+        expect(resultData(result)).toBe(
+          `No hay ningún workflow «${id}» al que tengas acceso`,
+        );
+        expect(h.runtime.calls).toEqual([]);
+      },
+    );
+
+    it('runs a diamond of workflows that all stay in scope', async () => {
+      const h = await chained();
+
+      const result = await call(h, 'run_workflow', { workflow: 'diamond' });
+
+      expect(resultData(result)).toEqual({ ok: true, started: true });
+      expect(h.runtime.calls).toEqual(['workflow:diamond']);
+    });
   });
 
   it('hides a workflow that runs scripts of a group the client cannot see', async () => {
