@@ -52,6 +52,7 @@ is not supported):
 - **Groups of commands** — bundle every `pnpm start:*` of a monorepo under one group sharing the same `cwd` and git repo.
 - **Single or multi run mode** — pick one command at a time, or start several in parallel.
 - **One-shot actions** — fire-and-forget commands per group (`pnpm install`, run tests, etc.).
+- **Workflows** — graphs triggered by hand, at startup or on a schedule that run pre-scripts, actions and other workflows, and start, stop or restart commands, waiting until a command is ready (a port, a log line or a delay) and either leaving it running or stopping it at the end. A workflow that would end up running itself is refused.
 - **Icon battery** — pick from 115 curated emojis to tell groups, commands and actions apart at a glance.
 - **Live status colors** — a dot tinted green / yellow / red follows each command's stdout for warns and errors.
 - **Live uptime** — see how long each command has been running, right inside the popover and the logs window.
