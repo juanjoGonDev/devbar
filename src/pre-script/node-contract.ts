@@ -147,7 +147,7 @@ export type WorkflowCall =
       name: string;
       adopted: boolean;
       result: Promise<ChildRunResult>;
-      cancel: () => void;
+      cancel: () => boolean;
     };
 
 export function skipBrokenRef(

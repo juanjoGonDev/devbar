@@ -103,6 +103,44 @@ describe('src/pre-script/run-workflow.ts', () => {
     expect(await child).toMatchObject({ ok: true });
   });
 
+  it('keeps a child another parent adopted running when its starter is cancelled', async () => {
+    const { pm, runner, nodes } = nodeRunner([
+      nodeWorkflow('P1', [nodeBlock('b', [call('C')])]),
+      nodeWorkflow('P2', [nodeBlock('b', [call('C')])]),
+      nodeWorkflow('C', [script()], { name: 'Hijo' }),
+    ]);
+    const first = runner.run('P1');
+    await flush();
+    const second = runner.run('P2');
+    await flush();
+    runner.stop('P1');
+    expect(await first).toMatchObject({ cancelled: true });
+    expect(runner.isRunning('C')).toBe(true);
+    expect(nodes('P2')[0]?.status).toBe('running');
+    pm.finish('pre:g:S', 0);
+    expect(await second).toMatchObject({ ok: true });
+    expect(nodes('P2')[0]?.status).toBe('success');
+    expect(runner.runState('C')?.status).toBe('success');
+  });
+
+  it('cancels a shared child once no parent waits for it', async () => {
+    const { runner } = nodeRunner([
+      nodeWorkflow('P1', [nodeBlock('b', [call('C')])]),
+      nodeWorkflow('P2', [nodeBlock('b', [call('C')])]),
+      nodeWorkflow('C', [script()]),
+    ]);
+    const first = runner.run('P1');
+    await flush();
+    const second = runner.run('P2');
+    await flush();
+    runner.stop('P2');
+    expect(await second).toMatchObject({ cancelled: true });
+    expect(runner.isRunning('C')).toBe(true);
+    runner.stop('P1');
+    expect(await first).toMatchObject({ cancelled: true });
+    expect(runner.runState('C')?.status).toBe('cancelled');
+  });
+
   it('adopts the result of a child already running', async () => {
     const { pm, runner } = parentAndChild();
     void runner.run('B', 'startup');

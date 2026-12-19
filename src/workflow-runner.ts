@@ -38,6 +38,12 @@ interface WorkflowRunOptions {
   chain?: readonly string[];
 }
 
+interface ChainedRun {
+  result: Promise<RunResult>;
+  waiters: number;
+  cancel: () => boolean;
+}
+
 interface WorkflowBlockCompleteEvent {
   workflowId: string;
   blockId: string;
@@ -123,6 +129,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   };
   let closing = false;
   const CLOSING = { ok: false, error: 'closing' } as const;
+  const chained = new Map<string, ChainedRun>();
   const find = (id: string): Workflow | null =>
     deps.configStore.listWorkflows().find((w) => w.id === id) ?? null;
 
@@ -186,28 +193,46 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
     if (!callee) return { ok: false, reason: 'not_found', missing: true };
     if (closing) return { ok: false, reason: 'DevBar se está cerrando' };
     const runner = runnerFor(calleeId);
-    const inFlight = runner.current();
-    if (inFlight)
-      return {
-        ok: true,
-        name: callee.name,
-        adopted: true,
-        result: inFlight,
-        cancel: () => undefined,
-      };
-    let settled = false;
-    const result = run(calleeId, 'chained', origin, {
-      chain: [...chain, calleeId],
-    }).finally(() => {
-      settled = true;
+    const shared = chained.get(calleeId) ?? null;
+    const inFlight = shared?.result ?? runner.current();
+    if (inFlight) return waitFor(callee.name, true, inFlight, shared);
+    const entry: ChainedRun = {
+      result: run(calleeId, 'chained', origin, {
+        chain: [...chain, calleeId],
+      }),
+      waiters: 0,
+      cancel: () => runner.cancel().ok,
+    };
+    chained.set(calleeId, entry);
+    void entry.result.then(() => {
+      if (chained.get(calleeId) === entry) chained.delete(calleeId);
     });
+    return waitFor(callee.name, false, entry.result, entry);
+  }
+
+  function waitFor(
+    name: string,
+    adopted: boolean,
+    result: Promise<RunResult>,
+    entry: ChainedRun | null,
+  ): WorkflowCall {
+    if (entry) entry.waiters++;
+    let waiting = true;
+    const release = (): boolean => {
+      if (!waiting) return false;
+      waiting = false;
+      if (entry) entry.waiters--;
+      return true;
+    };
+    void result.then(release);
     return {
       ok: true,
-      name: callee.name,
-      adopted: false,
+      name,
+      adopted,
       result,
       cancel: () => {
-        if (!settled) runner.cancel();
+        if (!release() || !entry || entry.waiters > 0) return false;
+        return entry.cancel();
       },
     };
   }

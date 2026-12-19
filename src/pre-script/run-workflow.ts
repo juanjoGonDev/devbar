@@ -108,8 +108,7 @@ export async function runWorkflowNode(
   let settled = false;
   deps.onAbort?.(() => {
     if (settled) return;
-    if (call.adopted) abort?.();
-    else call.cancel();
+    if (!call.cancel()) abort?.();
   });
   const result = await Promise.race([call.result, aborted]);
   settled = true;
