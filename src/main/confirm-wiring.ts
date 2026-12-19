@@ -40,5 +40,9 @@ function isQuiet(context: PrescriptConfirmContext): boolean {
 }
 
 function isTall(context: PrescriptConfirmContext): boolean {
-  return context.message !== undefined || context.escalation !== undefined;
+  return (
+    context.message !== undefined ||
+    context.escalation !== undefined ||
+    context.confirmReason !== undefined
+  );
 }

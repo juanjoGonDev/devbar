@@ -124,6 +124,35 @@ describe('renderer/prescript-confirm.ts', () => {
       expect(byId('pc-detail').hidden).toBe(true);
     });
 
+    it('says who launched the run and why it asks first', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({
+          launchedBy: 'Claude Code (IA)',
+          confirmReason: '<b>Borra</b> la base local',
+          requestedBy: { label: 'Claude Code', verified: true },
+        }),
+      );
+      expect(byId('pc-asker').hidden).toBe(false);
+      expect(byId('pc-asker').textContent).toBe('Lanzado por Claude Code (IA)');
+      expect(byId('pc-reason').hidden).toBe(false);
+      expect(byId('pc-reason-text').textContent).toBe(
+        '<b>Borra</b> la base local',
+      );
+      expect(byId('pc-reason-text').children).toHaveLength(0);
+    });
+
+    it('hides the reason box when the item gives no reason', async () => {
+      const gate = await openGate('?token=t1');
+      await gate.settle(
+        'getPrescriptConfirmContext',
+        context({ launchedBy: 'su programación' }),
+      );
+      expect(byId('pc-reason').hidden).toBe(true);
+      expect(byId('pc-asker').textContent).toBe('Lanzado por su programación');
+    });
+
     it('qualifies the name with the group, since two groups may share it', async () => {
       const gate = await openGate('?token=t1');
       await gate.settle(

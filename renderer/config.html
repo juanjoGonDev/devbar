@@ -1423,6 +1423,24 @@
                 <span>Pedir confirmación antes de ejecutar</span>
                 <input type="checkbox" id="sf-confirm" />
               </label>
+              <div
+                class="sheet-row sheet-indent sheet-reason-row"
+                id="sf-confirm-reason-row"
+              >
+                <label for="sf-confirm-reason"
+                  >Motivo de la confirmación (opcional)</label
+                >
+                <input
+                  id="sf-confirm-reason"
+                  type="text"
+                  maxlength="140"
+                  placeholder="Ej.: borra y recrea la base de datos local"
+                  aria-describedby="sf-confirm-reason-count"
+                />
+                <small id="sf-confirm-reason-count" aria-live="polite"
+                  >0/140</small
+                >
+              </div>
               <div class="sheet-row sheet-indent" id="sf-confirm-details">
                 <label for="sf-confirm-secs">Si nadie responde en</label>
                 <input

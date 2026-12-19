@@ -43,7 +43,12 @@ export type YieldingOrigin = 'update' | 'preview';
 /** The fields a confirmable target contributes to the modal. */
 export type ConfirmableScript = Pick<
   PreScript,
-  'name' | 'command' | 'args' | 'confirmSecs' | 'confirmOnTimeout'
+  | 'name'
+  | 'command'
+  | 'args'
+  | 'confirmSecs'
+  | 'confirmOnTimeout'
+  | 'confirmReason'
 >;
 
 export interface ConfirmQueueDeps {

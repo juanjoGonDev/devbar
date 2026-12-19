@@ -25,10 +25,13 @@ type ConfirmOnTimeout = 'confirm' | 'cancel';
 /** How one item runs: absent follows Settings › Ejecución › Terminal interactiva. */
 export type TerminalChoice = 'pty' | 'pipe';
 
+export const CONFIRM_REASON_MAX = 140;
+
 export interface ConfirmConfig {
   confirm: boolean;
   confirmSecs: number | null;
   confirmOnTimeout: ConfirmOnTimeout;
+  confirmReason?: string;
 }
 
 export interface SilencedPatterns {

@@ -5577,7 +5577,29 @@ body.prescript-confirm {
   border-radius: 6px;
   -webkit-app-region: no-drag;
 }
+.prescript-confirm #pc-reason {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+}
+.prescript-confirm .pc-reason-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 .prescript-confirm #pc-asker[hidden],
+.prescript-confirm #pc-reason[hidden],
 .prescript-confirm #pc-escalation[hidden],
 .prescript-confirm #pc-message[hidden],
 .prescript-confirm .pc-options[hidden],
@@ -10000,6 +10022,30 @@ dialog.sub-sheet::backdrop {
 .sheet-indent {
   padding-left: 14px;
   border-left: 2px solid var(--border);
+}
+.sheet-reason-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+}
+.sheet-reason-row[hidden] {
+  display: none;
+}
+.sheet-reason-row > input {
+  grid-column: 1 / -1;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg-card-strong);
+  color: inherit;
+}
+.sheet-reason-row > small {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 11px;
+  color: var(--muted);
 }
 .sheet-num {
   width: 90px;

@@ -159,6 +159,8 @@ export interface PrescriptConfirmContext {
   placeholder?: string;
   secret?: boolean;
   requestedBy?: PromptRequester;
+  launchedBy?: string;
+  confirmReason?: string;
   escalation?: { by: string; note: string };
 }
 export type PromptKind = 'confirm' | 'choice' | 'text';

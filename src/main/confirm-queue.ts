@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { PrescriptConfirmContext } from '../ipc-contract.js';
 import type { ConfirmDecision } from './ipc-validators.js';
-import type { RunOrigin } from '../run-origin.js';
+import { launcherLabel, type RunOrigin } from '../run-origin.js';
 import {
   acceptsValue,
   askContext,
@@ -215,6 +215,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       onTimeout: script.confirmOnTimeout,
       logo: deps.logo(),
       groupName,
+      ...(script.confirmReason ? { confirmReason: script.confirmReason } : {}),
     };
   }
 
@@ -243,6 +244,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     const context = scriptContext(script, group.name);
     const asker = requester(runOrigin ?? null);
     if (asker) context.requestedBy = asker;
+    context.launchedBy = launcherLabel(runOrigin ?? null);
     const meta: PromptMeta = {
       source,
       runOrigin: runOrigin ?? null,
@@ -474,6 +476,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
         args: target.args,
         confirmSecs: target.confirmSecs,
         confirmOnTimeout: target.confirmOnTimeout,
+        ...(target.confirmReason
+          ? { confirmReason: target.confirmReason }
+          : {}),
       };
       const at = { id: group?.id ?? null, name: group?.name ?? null };
       return confirmFor(script, at, 'element_confirm', runOrigin, true);

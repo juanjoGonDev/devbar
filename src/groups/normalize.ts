@@ -37,6 +37,7 @@ import type {
   ScheduleRule,
   ScheduleWindow,
 } from '../domain-types.js';
+import { CONFIRM_REASON_MAX } from '../domain-types.js';
 
 export function clampMaxLogLinesOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -151,11 +152,20 @@ function normalizeConfirm(value: UnknownRecord): ConfirmConfig {
     : value.confirmSecs === undefined
       ? 60
       : clampConfirmSecsOrNull(value.confirmSecs);
+  const reason =
+    confirm && typeof value.confirmReason === 'string'
+      ? value.confirmReason
+          .trim()
+          .slice(0, CONFIRM_REASON_MAX)
+          .replace(/[\uD800-\uDBFF]$/, '')
+          .trim()
+      : '';
   return {
     confirm,
     confirmSecs,
     confirmOnTimeout:
       confirm && value.confirmOnTimeout === 'confirm' ? 'confirm' : 'cancel',
+    ...(reason ? { confirmReason: reason } : {}),
   };
 }
 

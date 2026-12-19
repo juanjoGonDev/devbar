@@ -64,6 +64,13 @@ function promptValue(): string | null {
 function paintAsker(context: PrescriptConfirmContext): void {
   const asker = byId('pc-asker', HTMLElement);
   asker.replaceChildren();
+  if (context.launchedBy) {
+    const name = document.createElement('strong');
+    name.textContent = context.launchedBy;
+    asker.append('Lanzado por ', name);
+    asker.hidden = false;
+    return;
+  }
   const who = context.requestedBy;
   asker.hidden = !who;
   if (!who) return;
@@ -236,6 +243,8 @@ async function init(): Promise<void> {
   const detail = byId('pc-detail', HTMLElement);
   detail.textContent = context.detail ?? '';
   detail.hidden = !context.detail;
+  byId('pc-reason-text', HTMLElement).textContent = context.confirmReason ?? '';
+  byId('pc-reason', HTMLElement).hidden = !context.confirmReason;
   if (context.confirmLabel)
     byId('pc-btn-confirm', HTMLButtonElement).textContent =
       context.confirmLabel;

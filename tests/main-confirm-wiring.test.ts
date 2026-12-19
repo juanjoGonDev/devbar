@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { confirmQueueFor } from '../src/main/confirm-wiring.js';
 import { createWindowRegistry } from '../src/main/renderer-bus.js';
 import type { ConfirmQueue } from '../src/main/confirm-queue.js';
+import { makeCommand, makeGroup } from './helpers/main-fakes.js';
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
@@ -58,6 +59,19 @@ describe('src/main/confirm-wiring.ts', () => {
     const ctx = setup();
     queue = ctx.queue;
     ctx.queue.ask(input('Se borrarán 2 GB'));
+    await settle();
+    expect(ctx.opened).toEqual([
+      { token: expect.any(String) as string, tall: true },
+    ]);
+  });
+
+  it('opens a tall window for an element confirmation that explains itself', async () => {
+    const ctx = setup();
+    queue = ctx.queue;
+    void ctx.queue.confirmIfNeeded(
+      makeCommand({ confirm: true, confirmReason: 'Borra la base' }),
+      makeGroup(),
+    );
     await settle();
     expect(ctx.opened).toEqual([
       { token: expect.any(String) as string, tall: true },

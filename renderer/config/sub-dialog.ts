@@ -9,6 +9,7 @@ import { wireSheetChrome } from './sheet-chrome.js';
 import { buildEnvEditor, type EnvEditorHandle } from './env-editor.js';
 import type { ScheduleSection } from './schedule-editor.js';
 import type { DetectedPort, Group, PreScript } from '../../src/domain-types.js';
+import { readConfirmFields, showConfirmFields } from './confirm-fields.js';
 import type { GroupStore } from './group-store.js';
 import { errorMessage, type ShowToast } from './toast.js';
 import { fillGroupTile } from '../pipeline/group-tile.js';
@@ -58,6 +59,8 @@ export interface SubDialogElements {
   confirmDetails: HTMLElement;
   confirmOnTimeout: HTMLSelectElement;
   confirmSecs: HTMLInputElement;
+  confirmReason: HTMLInputElement;
+  confirmReasonCount: HTMLElement;
   /** The "Grupo" select, shown only when creating from the canvas. */
   groupField: HTMLElement;
   group: HTMLSelectElement;
@@ -252,16 +255,7 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
         ? String(Math.round(item.timeoutMs / 1000))
         : '';
 
-    // Confirmation gate — commands, actions and pre-scripts alike.
-    els.confirm.checked = !!(item && item.confirm);
-    els.confirmOnTimeout.value = item?.confirmOnTimeout || 'cancel';
-    els.confirmSecs.value =
-      item && item.confirmSecs != null ? String(item.confirmSecs) : '';
-    const syncConfirm = (): void => {
-      els.confirmDetails.style.display = els.confirm.checked ? '' : 'none';
-    };
-    syncConfirm();
-    els.confirm.onchange = syncConfirm;
+    showConfirmFields(els, item);
 
     // «Logs y detección» — commands only; the sections decide visibility.
     const command = isCommand && item && 'cwd' in item ? item : null;
@@ -416,8 +410,6 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
       maxLogLinesStr === '' ? null : Number(maxLogLinesStr) || null;
     const timeoutSecsStr = els.timeoutSecs ? els.timeoutSecs.value.trim() : '';
     const timeoutSecs = timeoutSecsStr ? parseInt(timeoutSecsStr, 10) : null;
-    const confirmSecsStr = els.confirmSecs ? els.confirmSecs.value.trim() : '';
-    const confirmSecs = confirmSecsStr ? parseInt(confirmSecsStr, 10) : null;
     return {
       icon: els.iconBtn.dataset.value || null,
       // Kept even under an image (which it cannot tint), so switching back
@@ -439,10 +431,7 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
       silenceErrors: els.silenceErr.checked,
       maxLogLines,
       timeoutSecs,
-      confirm: els.confirm.checked,
-      confirmSecs,
-      confirmOnTimeout:
-        els.confirmOnTimeout.value === 'confirm' ? 'confirm' : 'cancel',
+      ...readConfirmFields(els),
       schedule: deps.schedule.readSchedule(),
       link: link.read(),
     };

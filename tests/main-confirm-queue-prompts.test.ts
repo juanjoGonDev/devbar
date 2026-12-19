@@ -138,6 +138,43 @@ describe('src/main/confirm-queue.ts prompts', () => {
     });
   });
 
+  it('tells the dialog who launched the run and why it asks', async () => {
+    const cases = [
+      [mcpOrigin, 'Claude Code (IA)'],
+      [{ via: 'schedule' as const }, 'su programación'],
+      [{ via: 'startup' as const }, 'el arranque de DevBar'],
+      [{ via: 'user' as const }, 'ti'],
+    ] as const;
+    for (const [origin, label] of cases) {
+      const { queue } = harness();
+      void queue.confirmIfNeeded(
+        makeCommand({
+          confirm: true,
+          confirmSecs: 10,
+          confirmReason: 'Borra la base local',
+        }),
+        makeGroup({ id: 'g1' }),
+        origin,
+      );
+      await tick();
+      expect(queue.getContext('t1')).toMatchObject({
+        launchedBy: label,
+        confirmReason: 'Borra la base local',
+      });
+    }
+  });
+
+  it('leaves the reason out when the item gives none', async () => {
+    const { queue } = harness();
+    void queue.confirmIfNeeded(
+      makeCommand({ confirm: true, confirmSecs: 10 }),
+      makeGroup({ id: 'g1' }),
+    );
+    await tick();
+    expect(queue.getContext('t1')).not.toHaveProperty('confirmReason');
+    expect(queue.getContext('t1')?.launchedBy).toBe('ti');
+  });
+
   it('answers a shown prompt for a client and closes its window', async () => {
     const { queue, windows, answered } = harness();
     const started = queue.confirmIfNeeded(
