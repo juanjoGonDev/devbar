@@ -219,6 +219,15 @@ async function settleReady(
   return failure(reason, 'ready_timeout');
 }
 
+function adopted(
+  target: CommandTarget,
+  handle: RunHandle,
+  deps: RunOneDeps,
+): OneResult {
+  narrator(handle, deps)(`${target.label} ya estaba en marcha`);
+  return { ok: true, code: null };
+}
+
 async function startNode(
   target: CommandTarget,
   handle: RunHandle,
@@ -228,8 +237,7 @@ async function startNode(
   const { ref, pid, label, command, group } = target;
   if (ref.op === 'start' && statusOf(deps, pid) === 'running') {
     deps.onStarted?.();
-    say(`${label} ya estaba en marcha`);
-    return { ok: true, code: null };
+    return adopted(target, handle, deps);
   }
   if (command.confirm) {
     const confirmed = deps.confirmTarget
@@ -251,6 +259,7 @@ async function startNode(
   }
   if (deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
+  if (statusOf(deps, pid) === 'running') return adopted(target, handle, deps);
   const started = deps.processManager.start(pid, handle.origin);
   if (!started.ok) {
     const reason = `No ha podido arrancar: ${started.error ?? 'error desconocido'}`;

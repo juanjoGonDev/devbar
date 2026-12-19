@@ -145,6 +145,40 @@ describe('src/pre-script/run-command.ts', () => {
     expect(confirmTarget).not.toHaveBeenCalled();
   });
 
+  it('adopts a command someone else started while it waited for confirmation, never stopping it', async () => {
+    const { pm, runner, confirmTarget, nodes } = nodeRunner(
+      [
+        nodeWorkflow('w', [
+          nodeBlock('b', [
+            command(
+              { on: 'port', port: 1 },
+              { afterRun: 'stopIfStartedHere', readyTimeoutSecs: 2 },
+            ),
+          ]),
+        ]),
+      ],
+      {
+        group: nodeGroup({
+          commands: [
+            { id: 'web', name: 'Web', command: 'serve', confirm: true },
+          ],
+        }),
+      },
+    );
+    confirmTarget.mockImplementationOnce(() => {
+      pm.states.set(WEB, 'running');
+      return Promise.resolve(true);
+    });
+    const run = runner.run('w');
+    await tick(3000);
+    expect(await run).toMatchObject({ ok: true });
+    expect(pm.started).toEqual([]);
+    expect(pm.stopped).toEqual([]);
+    expect(pm.getState(WEB).status).toBe('running');
+    expect(nodes('w')[0]?.status).toBe('success');
+    expect(pm.narration()).toContain('── Comando «Web» ya estaba en marcha ──');
+  });
+
   it('asks the command confirmation and cancels when declined', async () => {
     const { pm, runner, confirmTarget, nodes } = nodeRunner(
       [nodeWorkflow('w', [nodeBlock('b', [command({ on: 'spawn' })])])],
