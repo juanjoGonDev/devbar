@@ -1,7 +1,11 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type * as configStoreModule from '../../config-store.js';
-import { makePreScriptId } from '../../compound-id.js';
-import type { PreStepScriptRef, WorkflowTrigger } from '../../domain-types.js';
+import {
+  makeActionId,
+  makeCommandId,
+  makePreScriptId,
+} from '../../compound-id.js';
+import type { WorkflowTrigger } from '../../domain-types.js';
 import type { WorkflowEntry } from '../../ipc-contract.js';
 import type { WorkflowRunner } from '../../workflow-runner.js';
 import {
@@ -44,12 +48,36 @@ export interface WorkflowsIpcDeps {
   openLogs: (processId: string) => void;
 }
 
-function ipcRef(value: unknown): PreStepScriptRef {
+type LogTarget = { processId: string } | { workflowId: string };
+
+function ipcLogTarget(value: unknown): LogTarget {
   const raw = ipcRecord(value, 'ref');
-  return {
-    groupId: ipcString(raw.groupId, 'groupId'),
-    scriptId: ipcString(raw.scriptId, 'scriptId'),
-  };
+  const group = (): string => ipcString(raw.groupId, 'groupId');
+  switch (raw.kind) {
+    case undefined:
+    case 'script':
+      return {
+        processId: makePreScriptId(
+          group(),
+          ipcString(raw.scriptId, 'scriptId'),
+        ),
+      };
+    case 'action':
+      return {
+        processId: makeActionId(group(), ipcString(raw.actionId, 'actionId')),
+      };
+    case 'command':
+      return {
+        processId: makeCommandId(
+          group(),
+          ipcString(raw.commandId, 'commandId'),
+        ),
+      };
+    case 'workflow':
+      return { workflowId: ipcString(raw.workflowId, 'workflowId') };
+    default:
+      throw new TypeError('Invalid IPC ref.kind: unknown node kind');
+  }
 }
 
 /** Only the shape: `createWorkflow` normalizes the rest of the trigger. */
@@ -125,12 +153,15 @@ export function registerWorkflowsIpc(
     'workflows:openLog',
     (_e: IpcMainInvokeEvent, payload: unknown) => {
       const raw = ipcRecord(payload);
-      if (raw.ref !== null && raw.ref !== undefined) {
-        const ref = ipcRef(raw.ref);
-        deps.openLogs(makePreScriptId(ref.groupId, ref.scriptId));
+      const target =
+        raw.ref !== null && raw.ref !== undefined
+          ? ipcLogTarget(raw.ref)
+          : { workflowId: workflowId(payload) };
+      if ('processId' in target) {
+        deps.openLogs(target.processId);
         return { ok: true };
       }
-      const state = runner.runState(workflowId(payload));
+      const state = runner.runState(target.workflowId);
       if (!state) return { ok: false, error: 'not_run' };
       deps.openLogs(state.aggregatorId);
       return { ok: true };

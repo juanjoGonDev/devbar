@@ -1,7 +1,6 @@
 import type {
   Group,
   PipelineNodeRef,
-  PreStepScriptRef,
   Workflow,
   WorkflowRunRecord,
   WorkflowRunResult,
@@ -136,10 +135,13 @@ export interface WorkflowsApi {
   ): Promise<WorkflowRunOutcome>;
   /** The latest run of every workflow that ran this session. */
   getWorkflowRunStates(): Promise<WorkflowRunState[]>;
-  /** The logs window, on the script (or, with no ref, the run's narration). */
+  /**
+   * The logs window, on the node's process (a workflow node: that workflow's
+   * own narration), or, with no ref, the run's narration.
+   */
   openWorkflowLog(
     workflowId: string,
-    ref?: PreStepScriptRef | null,
+    ref?: PipelineNodeRef | null,
   ): Promise<SimpleResult>;
   onWorkflowsUpdate(callback: (entries: WorkflowEntry[]) => void): () => void;
   onWorkflowRunState(callback: (state: WorkflowRunState) => void): () => void;
