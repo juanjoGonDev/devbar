@@ -1,6 +1,11 @@
 import { formatWhen } from '../tray/workflow-format.js';
 import { formatScriptCount } from '../../src/pipeline-labels.js';
-import { refGroupId } from '../../src/pipeline-graph.js';
+import { stepCountText } from '../pipeline/node-catalog.js';
+import {
+  calledWorkflowIds,
+  isScriptRef,
+  refGroupId,
+} from '../../src/pipeline-graph.js';
 import type {
   Group,
   ScheduleInterval,
@@ -225,7 +230,9 @@ export function scriptsLine(
   groups: readonly Group[],
 ): string {
   const refs = workflow.graph.blocks.flatMap((block) => block.scripts);
-  const count = formatScriptCount(refs.length);
+  const count = refs.every(isScriptRef)
+    ? formatScriptCount(refs.length)
+    : stepCountText(refs.length);
   const groupIds = [...new Set(refs.flatMap((ref) => refGroupId(ref) ?? []))];
   if (groupIds.length === 0) return count;
   if (groupIds.length > 2) return `${count} · ${groupIds.length} grupos`;
@@ -233,4 +240,33 @@ export function scriptsLine(
     (id) => groups.find((group) => group.id === id)?.name ?? '?',
   );
   return `${count} · ${names.join(', ')}`;
+}
+
+function workflowCallers(
+  workflowId: string,
+  entries: readonly WorkflowEntry[],
+): Workflow[] {
+  return entries
+    .map((entry) => entry.workflow)
+    .filter(
+      (w) =>
+        w.id !== workflowId && calledWorkflowIds(w.graph).includes(workflowId),
+    );
+}
+
+export function deleteConfirmText(
+  workflow: Workflow,
+  entries: readonly WorkflowEntry[],
+): string {
+  const question = `¿Eliminar el workflow «${workflow.name}»?`;
+  const callers = workflowCallers(workflow.id, entries).map(
+    (w) => `«${w.name}»`,
+  );
+  if (callers.length === 0) return question;
+  const names =
+    callers.length === 1
+      ? callers[0]
+      : `${callers.slice(0, -1).join(', ')} y ${callers.at(-1)}`;
+  const verb = callers.length === 1 ? 'Lo llama' : 'Lo llaman';
+  return `${question}\n\n${verb} ${names}: se quitará de sus pasos.`;
 }

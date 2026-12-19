@@ -10,6 +10,7 @@ import {
   paginate,
   runningCount,
   scheduleSummary,
+  deleteConfirmText,
   scriptsLine,
   workflowStatus,
 } from '../renderer/workflows/list-model.js';
@@ -365,6 +366,74 @@ describe('renderer/workflows/list-model.ts', () => {
 
     it('says only the count for an empty graph', () => {
       expect(line([])).toBe('0 scripts');
+    });
+
+    it('counts steps once the workflow runs more than scripts', () => {
+      const graph: Pipeline = {
+        blocks: [
+          {
+            id: 'b0',
+            scripts: [
+              { groupId: 'back', scriptId: 'x' },
+              { kind: 'action', groupId: 'back', actionId: 'a' },
+              { kind: 'workflow', workflowId: 'other' },
+            ],
+            x: 0,
+            y: 0,
+            requireAll: true,
+          },
+        ],
+        edges: [],
+      };
+      expect(
+        scriptsLine(entry('a', MANUAL, {}, { graph }).workflow, groups),
+      ).toBe('3 pasos · Back');
+    });
+  });
+
+  describe('deleteConfirmText', () => {
+    const calling = (id: string, callee: string): WorkflowEntry =>
+      entry(
+        id,
+        MANUAL,
+        {},
+        {
+          graph: {
+            blocks: [
+              {
+                id: 'b',
+                scripts: [{ kind: 'workflow', workflowId: callee }],
+                x: 0,
+                y: 0,
+                requireAll: true,
+              },
+            ],
+            edges: [],
+          },
+        },
+      );
+
+    it('only asks when no other workflow calls it', () => {
+      const target = entry('deploy', MANUAL);
+      expect(deleteConfirmText(target.workflow, [target])).toBe(
+        '¿Eliminar el workflow «deploy»?',
+      );
+    });
+
+    it('names the workflows that call it, whose steps lose it', () => {
+      const target = entry('build', MANUAL);
+      const list = [
+        target,
+        calling('deploy', 'build'),
+        calling('nightly', 'build'),
+        calling('e2e', 'other'),
+      ];
+      expect(deleteConfirmText(target.workflow, list)).toBe(
+        '¿Eliminar el workflow «build»?\n\nLo llaman «deploy» y «nightly»: se quitará de sus pasos.',
+      );
+      expect(deleteConfirmText(target.workflow, list.slice(0, 2))).toBe(
+        '¿Eliminar el workflow «build»?\n\nLo llama «deploy»: se quitará de sus pasos.',
+      );
     });
   });
 });
