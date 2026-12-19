@@ -35,7 +35,7 @@ import {
  * the run-state pushes stamped with the workflow they belong to.
  */
 
-/** What started a run: only a manual one asks for confirmation. */
+/** What started a run: a manual or chained one asks for confirmation. */
 type WorkflowRunCause = 'manual' | 'startup' | 'schedule' | 'chained';
 
 interface WorkflowRunOptions {
@@ -133,6 +133,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   };
   let closing = false;
   const CLOSING = { ok: false, error: 'closing' } as const;
+  const CANCELLED = { ok: false, error: 'cancelled', cancelled: true } as const;
   const chained = new Map<string, ChainedRun>();
   const waitingOn = new Map<string, string[]>();
   const find = (id: string): Workflow | null =>
@@ -205,18 +206,44 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       if (loop) return { ok: false, reason: loop };
       return waitFor(chain, calleeId, callee.name, true, inFlight, shared);
     }
-    const entry: ChainedRun = {
-      result: run(calleeId, 'chained', origin, {
-        chain: [...chain, calleeId],
-      }),
-      waiters: 0,
-      cancel: () => runner.cancel().ok,
-    };
+    const entry = startChained(callee, runner, chain, origin);
     chained.set(calleeId, entry);
     void entry.result.then(() => {
       if (chained.get(calleeId) === entry) chained.delete(calleeId);
     });
     return waitFor(chain, calleeId, callee.name, false, entry.result, entry);
+  }
+
+  function startChained(
+    callee: Workflow,
+    runner: PreScriptRunner,
+    chain: readonly string[],
+    origin: RunOrigin,
+  ): ChainedRun {
+    let abandoned = false;
+    let started = false;
+    const { trigger } = callee;
+    const start = async (): Promise<RunResult> => {
+      if (trigger.kind === 'manual' && trigger.confirm) {
+        const confirmed =
+          (await deps.confirmWorkflow?.(callee, origin)) ?? false;
+        if (!confirmed || abandoned) return CANCELLED;
+        const other = runner.current();
+        if (other) return other;
+      }
+      started = true;
+      return run(callee.id, 'chained', origin, {
+        chain: [...chain, callee.id],
+      });
+    };
+    return {
+      result: start(),
+      waiters: 0,
+      cancel: () => {
+        abandoned = true;
+        return started && runner.cancel().ok;
+      },
+    };
   }
 
   function waitFor(
@@ -269,7 +296,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       const confirmed = deps.confirmWorkflow
         ? await deps.confirmWorkflow(workflow, origin)
         : false;
-      if (!confirmed) return { ok: false, error: 'cancelled', cancelled: true };
+      if (!confirmed) return CANCELLED;
     }
     // The quit may have begun while it asked.
     return closing ? CLOSING : runner.run({ ...options, origin });
