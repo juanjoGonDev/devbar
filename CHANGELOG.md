@@ -3,6 +3,31 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.20.0] - 2026-12-19
+
+### Añadido
+
+- **Los workflows ya no solo lanzan pre-scripts.** Un bloque puede ejecutar
+  una acción, ejecutar otro workflow y esperar a su resultado, o arrancar,
+  detener o reiniciar un comando.
+- **Esperar a que un comando esté listo.** Al arrancar un comando (por
+  ejemplo, un servidor de Node), el workflow espera a que esté listo antes de
+  seguir: cuando escucha en un puerto, cuando escribe una línea concreta en el
+  log o cuando pasa un tiempo, con un tiempo máximo opcional. Tú eliges si el
+  comando sigue en marcha al terminar el workflow o si se detiene, solo cuando
+  lo arrancó ese workflow.
+- **Sin bucles.** DevBar no deja guardar ni importar un workflow que acabaría
+  ejecutándose a sí mismo, directamente o a través de otros, y te dice qué
+  cadena formaría el bucle.
+- **Tu IA también puede hacerlo.** Por MCP, un asistente puede crear y
+  modificar workflows con acciones, comandos y otros workflows, ve qué hace
+  cada paso y, si borra un workflow, la confirmación te dice qué otros
+  workflows lo llamaban. Un asistente limitado a algunos grupos no ve ni
+  ejecuta un workflow que, aunque sea a través de otro, toque un grupo fuera
+  de su alcance. Deshacer el borrado de una acción, un comando o un workflow
+  devuelve también los pasos que lo usaban, y lo temporal que un workflow
+  permanente sigue usando ya no se borra.
+
 ## [0.19.0] - 2026-12-10
 
 ### Añadido
