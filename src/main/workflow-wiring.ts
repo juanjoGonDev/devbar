@@ -73,7 +73,10 @@ export function workflowFeedback(deps: WorkflowFeedbackDeps): WorkflowFeedback {
 }
 
 export function nodeConfirmations(
-  confirms: () => Pick<ConfirmQueue, 'confirmScript' | 'cancelConfirm'>,
+  confirms: () => Pick<
+    ConfirmQueue,
+    'confirmScript' | 'confirmNode' | 'cancelConfirm'
+  >,
 ): Required<
   Pick<WorkflowRunnerDeps, 'confirmScript' | 'confirmTarget' | 'cancelConfirm'>
 > {
@@ -81,7 +84,7 @@ export function nodeConfirmations(
     confirmScript: (script, group, _groupId, origin) =>
       confirms().confirmScript(script, group, origin),
     confirmTarget: (target, group, origin) =>
-      confirms().confirmScript(target, group, origin),
+      confirms().confirmNode(target, group, origin),
     cancelConfirm: () => confirms().cancelConfirm(),
   };
 }

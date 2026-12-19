@@ -88,6 +88,11 @@ export interface ConfirmQueue {
     group: Group | null,
     origin?: RunOrigin,
   ) => Promise<boolean>;
+  confirmNode: (
+    target: Command | Action | null | undefined,
+    group: Group | null,
+    origin?: RunOrigin,
+  ) => Promise<boolean>;
   /**
    * «Reiniciar e instalar» for a downloaded update; waits for an answer.
    * `later` is the third one: «Posponer…» to the time chosen there.

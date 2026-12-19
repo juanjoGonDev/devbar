@@ -134,9 +134,14 @@ describe('src/main/workflow-wiring.ts', () => {
   });
 
   it('asks a workflow node its confirmation in the workflow queue, which a cancel clears', async () => {
-    const confirmScript = vi.fn(() => Promise.resolve(false));
+    const confirmScript = vi.fn(() => Promise.resolve(true));
+    const confirmNode = vi.fn(() => Promise.resolve(false));
     const cancelConfirm = vi.fn();
-    const wiring = nodeConfirmations(() => ({ confirmScript, cancelConfirm }));
+    const wiring = nodeConfirmations(() => ({
+      confirmScript,
+      confirmNode,
+      cancelConfirm,
+    }));
     const group = normalizeGroup({
       id: 'g',
       name: 'G',
@@ -146,7 +151,8 @@ describe('src/main/workflow-wiring.ts', () => {
     if (!action) throw new Error('fixture');
     expect(await wiring.confirmTarget(action, group, USER_ORIGIN)).toBe(false);
     wiring.cancelConfirm();
-    expect(confirmScript).toHaveBeenCalledWith(action, group, USER_ORIGIN);
+    expect(confirmNode).toHaveBeenCalledWith(action, group, USER_ORIGIN);
+    expect(confirmScript).not.toHaveBeenCalled();
     expect(cancelConfirm).toHaveBeenCalledTimes(1);
   });
 });
