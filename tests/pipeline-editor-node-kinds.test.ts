@@ -363,6 +363,36 @@ describe('renderer/pipeline-editor.ts', () => {
       expect(document.activeElement).toBe(inspectorInput('Arrancar'));
     });
 
+    it('picks a readiness from its own field when the user goes straight to it', async () => {
+      const { win } = await openMixed();
+      click(node('API'));
+      labelled('Segundos').focus();
+      expect(inspectorInput('Tras N segundos').checked).toBe(true);
+      expect((await written(win)).blocks[1]?.scripts[0]).toMatchObject({
+        ready: { on: 'delay', secs: 5 },
+      });
+      change(labelled('Segundos'), '12');
+      const stored = await written(win);
+      expect(stored.blocks[1]?.scripts[0]).toMatchObject({
+        ready: { on: 'delay', secs: 12 },
+      });
+    });
+
+    it('keeps a log text typed before its choice was picked', async () => {
+      const { win } = await openMixed();
+      click(node('API'));
+      const pattern = labelled('Texto o regex del log');
+      pattern.value = 'ready';
+      pattern.dispatchEvent(new Event('input', { bubbles: true }));
+      expect(inspectorInput('Aparece en el log').checked).toBe(true);
+      expect(textOf(query('.pl-inspector-error'))).toBe('');
+      change(pattern, 'ready');
+      const stored = await written(win);
+      expect(stored.blocks[1]?.scripts[0]).toMatchObject({
+        ready: { on: 'log', pattern: 'ready' },
+      });
+    });
+
     it('closes on Escape and gives the focus back to its node', async () => {
       await openMixed();
       click(node('API'));

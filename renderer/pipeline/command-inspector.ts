@@ -171,7 +171,16 @@ export function createCommandInspector(
         ref.ready.on === on,
       );
       const extra = extras[on];
-      if (extra) choice.wrap.append(extra);
+      if (extra) {
+        const claim = (): void => {
+          if (choice.input.checked) return;
+          choice.input.checked = true;
+          commit(true);
+        };
+        extra.addEventListener('focus', claim);
+        extra.addEventListener('input', claim);
+        choice.wrap.append(extra);
+      }
       ready.append(choice.wrap);
       return choice.input;
     });
@@ -270,11 +279,11 @@ export function createCommandInspector(
       }
     }
 
-    function commit(): void {
+    function commit(quiet = false): void {
       paintMode();
       const parsed = parseNodeRef(candidate());
       if (!parsed.ok) {
-        showError(parsed.error);
+        if (!quiet) showError(parsed.error);
         return;
       }
       const next = parsed.value as CommandNodeRef;
@@ -292,7 +301,7 @@ export function createCommandInspector(
       showError('');
     }
 
-    form.addEventListener('change', commit);
+    form.addEventListener('change', () => commit());
     form.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
         event.preventDefault();
