@@ -131,6 +131,24 @@ function readyTimeout(value: unknown): Parsed<number | null> {
     : { ok: true, value: secs };
 }
 
+function delayOutlastsTimeout(
+  ready: CommandReadyCondition,
+  timeoutSecs: number | null,
+): boolean {
+  return (
+    ready.on === 'delay' && timeoutSecs !== null && ready.secs >= timeoutSecs
+  );
+}
+
+function timeoutAfterDelay(secs: number): number | null {
+  return secs >= MAX_COMMAND_READY_TIMEOUT_SECS
+    ? null
+    : Math.min(
+        secs + DEFAULT_COMMAND_READY_TIMEOUT_SECS,
+        MAX_COMMAND_READY_TIMEOUT_SECS,
+      );
+}
+
 function commandNode(raw: Raw): Parsed<CommandNodeRef> {
   const groupId = text(raw.groupId);
   const commandId = text(raw.commandId);
@@ -151,6 +169,11 @@ function commandNode(raw: Raw): Parsed<CommandNodeRef> {
   if (!ready.ok) return ready;
   const timeout = readyTimeout(raw.readyTimeoutSecs);
   if (!timeout.ok) return timeout;
+  if (op !== 'stop' && delayOutlastsTimeout(ready.value, timeout.value))
+    return {
+      ok: false,
+      error: 'La espera de «listo» debe ser menor que el tiempo máximo',
+    };
   return {
     ok: true,
     value: {
@@ -209,13 +232,20 @@ export function normalizeNodeRef(value: unknown): PipelineNodeRef | null {
   const fallback = defaultCommandNode(groupId, commandId);
   const op = COMMAND_OPS.find((candidate) => candidate === raw.op);
   const afterRun = AFTER_RUN.find((candidate) => candidate === raw.afterRun);
-  const ready = readyCondition(raw.ready);
-  const timeout = readyTimeout(raw.readyTimeoutSecs);
+  const parsedReady = readyCondition(raw.ready);
+  const parsedTimeout = readyTimeout(raw.readyTimeoutSecs);
+  const ready = parsedReady.ok ? parsedReady.value : fallback.ready;
+  const timeout = parsedTimeout.ok
+    ? parsedTimeout.value
+    : fallback.readyTimeoutSecs;
   return {
     ...fallback,
     op: op ?? fallback.op,
     afterRun: afterRun ?? fallback.afterRun,
-    ready: ready.ok ? ready.value : fallback.ready,
-    readyTimeoutSecs: timeout.ok ? timeout.value : fallback.readyTimeoutSecs,
+    ready,
+    readyTimeoutSecs:
+      ready.on === 'delay' && delayOutlastsTimeout(ready, timeout)
+        ? timeoutAfterDelay(ready.secs)
+        : timeout,
   };
 }

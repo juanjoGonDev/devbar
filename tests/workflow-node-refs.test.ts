@@ -117,6 +117,99 @@ describe('src/pipeline-graph/node-ref.ts', () => {
     });
   });
 
+  it('refuses a started command whose delay readiness is not shorter than its timeout', () => {
+    const base = { kind: 'command', groupId: 'g', commandId: 'api' };
+    const refused = {
+      ok: false,
+      error: 'La espera de «listo» debe ser menor que el tiempo máximo',
+    };
+    for (const op of ['start', 'restart'])
+      for (const secs of [30, 45])
+        expect(
+          parseNodeRef({
+            ...base,
+            op,
+            ready: { on: 'delay', secs },
+            readyTimeoutSecs: 30,
+          }),
+        ).toEqual(refused);
+    expect(
+      parseNodeRef({
+        ...base,
+        op: 'start',
+        ready: { on: 'delay', secs: 29 },
+        readyTimeoutSecs: 30,
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseNodeRef({
+        ...base,
+        op: 'start',
+        ready: { on: 'delay', secs: 120 },
+        readyTimeoutSecs: null,
+      }).ok,
+    ).toBe(true);
+    expect(
+      parseNodeRef({
+        ...base,
+        op: 'stop',
+        ready: { on: 'delay', secs: 120 },
+        readyTimeoutSecs: 30,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validatePipeline({
+        blocks: [
+          nodes('A', [
+            {
+              ...defaultCommandNode('g', 'api'),
+              ready: { on: 'delay' as const, secs: 90 },
+            },
+          ]),
+        ],
+        edges: [{ from: 'trigger', to: 'A' }],
+      }),
+    ).toEqual(refused);
+  });
+
+  it('raises the timeout of a delay readiness that outlasts it on a lenient read', () => {
+    const base = {
+      kind: 'command',
+      groupId: 'g',
+      commandId: 'api',
+      op: 'start',
+    };
+    expect(
+      normalizeNodeRef({
+        ...base,
+        ready: { on: 'delay', secs: 90 },
+        readyTimeoutSecs: 30,
+      }),
+    ).toMatchObject({
+      ready: { on: 'delay', secs: 90 },
+      readyTimeoutSecs: 90 + DEFAULT_COMMAND_READY_TIMEOUT_SECS,
+    });
+    expect(
+      normalizeNodeRef({
+        ...base,
+        ready: { on: 'delay', secs: 3590 },
+        readyTimeoutSecs: 60,
+      }),
+    ).toMatchObject({ readyTimeoutSecs: 3600 });
+    expect(
+      normalizeNodeRef({
+        ...base,
+        ready: { on: 'delay', secs: 3600 },
+        readyTimeoutSecs: 60,
+      }),
+    ).toMatchObject({ readyTimeoutSecs: null });
+    expect(
+      normalizeNodeRef({ ...base, ready: { on: 'delay', secs: 90 } }),
+    ).toMatchObject({
+      readyTimeoutSecs: 90 + DEFAULT_COMMAND_READY_TIMEOUT_SECS,
+    });
+  });
+
   it('falls back to defaults one setting at a time on a lenient read', () => {
     expect(
       normalizeNodeRef({

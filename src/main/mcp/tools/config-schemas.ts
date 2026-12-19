@@ -300,7 +300,7 @@ const commandNode = z
       .nullable()
       .optional()
       .describe(
-        `Fails the node when \`ready\` has not held after this many seconds (default ${DEFAULT_COMMAND_READY_TIMEOUT_SECS}); null waits forever.`,
+        `Fails the node when \`ready\` has not held after this many seconds (default ${DEFAULT_COMMAND_READY_TIMEOUT_SECS}); null waits forever. Must be greater than a \`delay\` readiness's \`secs\`.`,
       ),
     afterRun: z
       .enum(['keep', 'stopIfStartedHere'])
