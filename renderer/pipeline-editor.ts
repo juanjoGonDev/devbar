@@ -72,6 +72,7 @@ export interface PipelineEditorHandle {
 const STUB_REACH = 40;
 /** Room the breadcrumb pill takes above the panel and the graph. */
 const CRUMB_HEIGHT = 46;
+const INSPECTOR_ROOM = 312;
 
 function div(className: string): HTMLDivElement {
   const node = document.createElement('div');
@@ -292,7 +293,7 @@ export function initPipelineEditor(
     const next = fitView(bounds, {
       x: covered,
       y: CRUMB_HEIGHT,
-      width: size.width - covered,
+      width: size.width - covered - (inspector.isOpen() ? INSPECTOR_ROOM : 0),
       height: size.height - CRUMB_HEIGHT,
     });
     if (next) setView(next);

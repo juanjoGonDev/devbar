@@ -140,5 +140,6 @@ export function createEditorInspector(deps: EditorInspectorDeps) {
       deps.root.classList.toggle('has-inspector', !inspector.element.hidden);
     },
     focus: (): void => inspector.focus(),
+    isOpen: (): boolean => !inspector.element.hidden,
   };
 }
