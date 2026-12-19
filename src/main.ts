@@ -123,7 +123,7 @@ const workflowRunner = createWorkflowRunner({
   ...workflowFeedback({
     toast: (kind, message) => toast(kind, message),
     notify: (...args) => notifications.showCompletionNotification(...args),
-    confirm: (s, origin) => confirms.confirmInteractive(s, null, origin),
+    confirm: (s, o, signal) => confirms.confirmInteractive(s, null, o, signal),
     bootReportsStartupFailure: () => !startup.shouldShowGenericFailureToast(),
     totalScripts: (id) => workflowRunner.runState(id)?.totalScripts ?? 0,
   }),

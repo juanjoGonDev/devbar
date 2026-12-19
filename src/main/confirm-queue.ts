@@ -18,6 +18,7 @@ import {
   type PromptSource,
 } from './prompt-model.js';
 import { createTicketBook, type Ticket } from './prompt-tickets.js';
+import { scriptContext } from './prompt-context.js';
 import type {
   AnswerExtras,
   ConfirmableScript,
@@ -206,21 +207,6 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     });
   }
 
-  function scriptContext(
-    script: ConfirmableScript,
-    groupName: string | null,
-  ): PrescriptConfirmContext {
-    return {
-      name: script.name,
-      command: [script.command, ...(script.args || [])].join(' ').trim(),
-      secs: script.confirmSecs,
-      onTimeout: script.confirmOnTimeout,
-      logo: deps.logo(),
-      groupName,
-      ...(script.confirmReason ? { confirmReason: script.confirmReason } : {}),
-    };
-  }
-
   function prompted(
     context: PrescriptConfirmContext,
     origin: ConfirmOrigin,
@@ -246,8 +232,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     origin: ConfirmOrigin = source === 'prescript_confirm'
       ? 'pipeline'
       : 'interactive',
+    signal?: AbortSignal,
   ): Promise<boolean> {
-    const context = scriptContext(script, group.name);
+    const context = scriptContext(script, group.name, deps.logo());
     const asker = requester(runOrigin ?? null);
     if (asker) context.requestedBy = asker;
     context.launchedBy = launcherLabel(runOrigin ?? null);
@@ -259,9 +246,11 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       escalated: null,
       askedAt: now(),
     };
-    return prompted(context, origin, meta, null, queued).outcome.then(
-      (answer) => answer.decision === 'confirm',
-    );
+    const { id, outcome } = prompted(context, origin, meta, null, queued);
+    if (signal?.aborted) book.cancel(id);
+    else
+      signal?.addEventListener('abort', () => book.cancel(id), { once: true });
+    return outcome.then((answer) => answer.decision === 'confirm');
   }
 
   const confirmElement =
@@ -278,9 +267,10 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     origin: ConfirmOrigin,
     groupName: string | null,
   ): Promise<boolean> {
-    return openModal(scriptContext(script, groupName), origin).then(
-      (answer) => answer.decision === 'confirm',
-    );
+    return openModal(
+      scriptContext(script, groupName, deps.logo()),
+      origin,
+    ).then((answer) => answer.decision === 'confirm');
   }
 
   /**
@@ -468,10 +458,18 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     // At once, outside the serial queue, as before: a workflow prompt with no
     // countdown must not hold a scheduled confirmation (and its timeout)
     // back. A waiting install prompt still steps aside for it.
-    confirmInteractive: (script, groupName, runOrigin) => {
+    confirmInteractive: (script, groupName, runOrigin, signal) => {
       stepAsideFor('interactive');
       const at = { id: null, name: groupName };
-      return confirmFor(script, at, 'workflow_confirm', runOrigin, false);
+      return confirmFor(
+        script,
+        at,
+        'workflow_confirm',
+        runOrigin,
+        false,
+        'interactive',
+        signal,
+      );
     },
 
     /**

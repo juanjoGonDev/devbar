@@ -21,7 +21,11 @@ export interface WorkflowFeedbackDeps {
   toast: (kind: string, message: string) => void;
   notify: (title: string, body: string) => void;
   /** The confirmation modal, as a manual command's would open. */
-  confirm: (script: ConfirmableScript, origin: RunOrigin) => Promise<boolean>;
+  confirm: (
+    script: ConfirmableScript,
+    origin: RunOrigin,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   /**
    * During boot, the startup workflow's failure is reported by the more
    * informative message naming the withheld groups.
@@ -58,7 +62,11 @@ export function workflowFeedback(deps: WorkflowFeedbackDeps): WorkflowFeedback {
         'DevBar — workflows',
         `«${workflow.name}» completado${warned ? ' con avisos' : ''} (${formatStepCount(scriptCount, runsOnlyScripts(workflow.graph))})`,
       ),
-    confirmWorkflow: (workflow: Workflow, origin: RunOrigin) =>
+    confirmWorkflow: (
+      workflow: Workflow,
+      origin: RunOrigin,
+      signal?: AbortSignal,
+    ) =>
       deps.confirm(
         {
           name: workflow.name,
@@ -68,6 +76,7 @@ export function workflowFeedback(deps: WorkflowFeedbackDeps): WorkflowFeedback {
           confirmOnTimeout: 'cancel',
         },
         origin,
+        signal,
       ),
   };
 }

@@ -43,6 +43,7 @@ describe('src/pre-script/run-workflow.ts', () => {
     expect(confirmWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'B' }),
       AI_ORIGIN,
+      expect.any(AbortSignal),
     );
     expect(runner.isRunning('B')).toBe(true);
     expect(nodes('A')[0]?.status).toBe('running');
@@ -64,6 +65,19 @@ describe('src/pre-script/run-workflow.ts', () => {
     expect(pm.started).toEqual([]);
     expect(runner.runState('B')).toBeNull();
     expect(nodes('A')[0]?.status).toBe('cancelled');
+  });
+
+  it('closes the called workflow confirmation when its only caller gives up', async () => {
+    const { runner, confirmWorkflow } = parentAndChild();
+    confirmWorkflow.mockReturnValueOnce(new Promise<boolean>(() => undefined));
+    const run = runner.run('A');
+    await flush();
+    const call = confirmWorkflow.mock.calls[0] as unknown[] | undefined;
+    const signal = call?.[2] as AbortSignal | undefined;
+    expect(signal?.aborted).toBe(false);
+    runner.stop('A');
+    await run;
+    expect(signal?.aborted).toBe(true);
   });
 
   it('does not run the child when the parent is cancelled while it asks', async () => {

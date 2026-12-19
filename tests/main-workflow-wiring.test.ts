@@ -93,6 +93,7 @@ describe('src/main/workflow-wiring.ts', () => {
         confirmOnTimeout: 'cancel',
       },
       { via: 'user' },
+      undefined,
     );
   });
 
@@ -130,6 +131,7 @@ describe('src/main/workflow-wiring.ts', () => {
     expect(h.confirm).toHaveBeenCalledWith(
       expect.objectContaining({ command: 'Workflow · 2 pasos' }),
       { via: 'user' },
+      undefined,
     );
   });
 

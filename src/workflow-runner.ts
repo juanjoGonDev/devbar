@@ -78,7 +78,11 @@ export interface WorkflowRunnerDeps {
     context: { runId: number; scriptCount: number; warned: boolean },
   ) => void;
   /** Asks the user before a manual run of a workflow with `confirm`. */
-  confirmWorkflow?: (workflow: Workflow, origin: RunOrigin) => Promise<boolean>;
+  confirmWorkflow?: (
+    workflow: Workflow,
+    origin: RunOrigin,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   confirmScript?: (
     script: PreScript,
     group: Group | null,
@@ -225,11 +229,13 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   ): ChainedRun {
     let abandoned = false;
     let started = false;
+    const asking = new AbortController();
     const { trigger } = callee;
     const start = async (): Promise<RunResult> => {
       if (trigger.kind === 'manual' && trigger.confirm) {
         const confirmed =
-          (await deps.confirmWorkflow?.(callee, origin)) ?? false;
+          (await deps.confirmWorkflow?.(callee, origin, asking.signal)) ??
+          false;
         if (!confirmed || abandoned) return CANCELLED;
         const other = runner.current();
         if (other) return other;
@@ -245,6 +251,7 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       cancel: () => {
         abandoned = true;
         if (started) return runner.cancel().ok;
+        asking.abort();
         if (chained.get(callee.id) === entry) chained.delete(callee.id);
         return false;
       },

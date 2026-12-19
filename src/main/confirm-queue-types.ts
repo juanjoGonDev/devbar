@@ -107,6 +107,7 @@ export interface ConfirmQueue {
     script: ConfirmableScript,
     groupName: string | null,
     origin?: RunOrigin,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   ask: (input: AskInput) => { id: string; outcome: Promise<ConfirmAnswer> };
   prompts: () => PendingPrompt[];
