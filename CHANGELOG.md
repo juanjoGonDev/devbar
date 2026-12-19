@@ -35,6 +35,11 @@ Todas las novedades relevantes de DevBar. El formato sigue
   le permitas (incluidas las que detecta la terminal, salvo contraseñas).
   Puede devolverte cualquier pregunta, y en la actividad se marca con
   «Auto» lo que respondió él.
+- **Motivo de la confirmación y quién lo lanzó.** Un comando, acción o
+  pre-script que pide confirmación puede guardar un motivo breve (hasta 140
+  caracteres) que el diálogo muestra junto a quién lo lanzó: tú, su
+  programación, el arranque de DevBar o el asistente de IA. El log del
+  arranque también indica quién lo lanzó cuando no fuiste tú.
 
 ### Corregido
 
