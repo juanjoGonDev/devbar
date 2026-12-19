@@ -1,10 +1,3 @@
-/**
- * What a workflow block can hold: a pre-script (the original, and the shape
- * stored refs without `kind` still have), an action, a command or another
- * workflow. Keys, type guards and the lenient/strict reads of one node.
- *
- * Dependency-free on purpose: the renderer imports it as well as main.
- */
 import type {
   ActionNodeRef,
   CommandAfterRun,
@@ -60,12 +53,6 @@ export function isCommandRef(ref: PipelineNodeRef): ref is CommandNodeRef {
 export function isWorkflowRef(ref: PipelineNodeRef): ref is WorkflowNodeRef {
   return ref.kind === 'workflow';
 }
-
-/**
- * One key per node, for sets: UUIDs never contain `::`. A script keeps the
- * key it always had; a command is keyed with its operation, so one workflow
- * can start a command and later stop it.
- */
 export function pipelineRefKey(ref: PipelineNodeRef): string {
   if (isActionRef(ref)) return `act::${ref.groupId}::${ref.actionId}`;
   if (isCommandRef(ref))
@@ -73,8 +60,6 @@ export function pipelineRefKey(ref: PipelineNodeRef): string {
   if (isWorkflowRef(ref)) return `wf::${ref.workflowId}`;
   return `${ref.groupId}::${ref.scriptId}`;
 }
-
-/** The group a node belongs to, or null for a workflow node. */
 export function refGroupId(ref: PipelineNodeRef): string | null {
   return isWorkflowRef(ref) ? null : ref.groupId;
 }
@@ -179,8 +164,6 @@ function commandNode(raw: Raw): Parsed<CommandNodeRef> {
     },
   };
 }
-
-/** Strict read of one node: the reason is user-facing (Spanish). */
 export function parseNodeRef(value: unknown): Parsed<PipelineNodeRef> {
   const raw = record(value);
   const invalid = {
@@ -215,11 +198,6 @@ export function parseNodeRef(value: unknown): Parsed<PipelineNodeRef> {
       return { ok: false, error: 'Tipo de nodo desconocido' };
   }
 }
-
-/**
- * Lenient read of one node: what cannot be read is null, and a command's
- * settings that do not read fall back to their defaults one by one.
- */
 export function normalizeNodeRef(value: unknown): PipelineNodeRef | null {
   const parsed = parseNodeRef(value);
   if (parsed.ok) return parsed.value;

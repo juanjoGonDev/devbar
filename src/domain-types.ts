@@ -116,13 +116,11 @@ export interface PreScript extends ConfirmConfig {
 
 /** A pipeline's reference to a script defined in its OWN group's `preScripts`. */
 export interface PreStepScriptRef {
-  /** Absent in stores written before workflows could run anything else. */
   kind?: 'script';
   groupId: string;
   scriptId: string;
 }
 
-/** A workflow node that runs one of a group's actions and waits for its exit. */
 export interface ActionNodeRef {
   kind: 'action';
   groupId: string;
@@ -131,43 +129,29 @@ export interface ActionNodeRef {
 
 export type CommandNodeOp = 'start' | 'stop' | 'restart';
 
-/**
- * When a started command counts as ready, so what waits on it may start: it
- * spawned, it listens on a port (any when `port` is null), a log line matched
- * `pattern`, or `secs` seconds went by.
- */
 export type CommandReadyCondition =
   | { on: 'spawn' }
   | { on: 'port'; port: number | null }
   | { on: 'log'; pattern: string }
   | { on: 'delay'; secs: number };
 
-/** What happens to a command a workflow started once the run is over. */
 export type CommandAfterRun = 'keep' | 'stopIfStartedHere';
 
-/**
- * A workflow node that starts, stops or restarts one of a group's long-lived
- * commands. A start finishes once `ready` holds (or at once when the command
- * was already running), not when the process exits.
- */
 export interface CommandNodeRef {
   kind: 'command';
   groupId: string;
   commandId: string;
   op: CommandNodeOp;
   ready: CommandReadyCondition;
-  /** Fails the node when `ready` has not held by then; null waits forever. */
   readyTimeoutSecs: number | null;
   afterRun: CommandAfterRun;
 }
 
-/** A workflow node that runs another workflow and waits for its result. */
 export interface WorkflowNodeRef {
   kind: 'workflow';
   workflowId: string;
 }
 
-/** Anything a workflow block can hold. */
 export type PipelineNodeRef =
   PreStepScriptRef | ActionNodeRef | CommandNodeRef | WorkflowNodeRef;
 
@@ -189,7 +173,6 @@ export interface PreStep {
  */
 export interface PipelineBlock {
   id: string;
-  /** Every node of the block, scripts or not; the name predates the others. */
   scripts: PipelineNodeRef[];
   x: number;
   y: number;

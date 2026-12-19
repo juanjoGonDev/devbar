@@ -1,11 +1,3 @@
-/**
- * Workflows that run other workflows form a call graph across the whole list.
- * Each graph is a DAG on its own, but A → B → A is two valid graphs: this is
- * where that loop is caught, when saving, when reading the store and when the
- * canvas offers a drop.
- *
- * Dependency-free on purpose: the renderer imports it as well as main.
- */
 import type { Pipeline, Workflow } from '../domain-types.js';
 import { isWorkflowRef } from './node-ref.js';
 
@@ -13,8 +5,6 @@ interface CallSource {
   id: string;
   graph: Pipeline;
 }
-
-/** The workflows `graph` calls, each once, in placement order. */
 export function calledWorkflowIds(graph: Pipeline): string[] {
   const ids = graph.blocks.flatMap((block) =>
     block.scripts.filter(isWorkflowRef).map((ref) => ref.workflowId),
@@ -25,8 +15,6 @@ export function calledWorkflowIds(graph: Pipeline): string[] {
 function callMap(workflows: readonly CallSource[]): Map<string, string[]> {
   return new Map(workflows.map((w) => [w.id, calledWorkflowIds(w.graph)]));
 }
-
-/** A path from `from` to `to` in the call graph, both ends included. */
 function pathBetween(
   calls: ReadonlyMap<string, readonly string[]>,
   from: string,
@@ -45,12 +33,6 @@ function pathBetween(
   };
   return walk(from);
 }
-
-/**
- * The loop `callerId` calling `calleeId` would close, as workflow ids from
- * the caller back to itself, or null when the call is safe. Calling itself
- * is the shortest loop.
- */
 export function workflowCallCycle(
   workflows: readonly CallSource[],
   callerId: string,
@@ -59,11 +41,6 @@ export function workflowCallCycle(
   const back = pathBetween(callMap(workflows), calleeId, callerId);
   return back ? [callerId, ...back] : null;
 }
-
-/**
- * The first loop in the list once `candidate` replaces (or joins) its
- * namesake, as workflow ids from `candidate` back to itself, or null.
- */
 export function findWorkflowCycle(
   workflows: readonly CallSource[],
   candidate: CallSource,
@@ -76,8 +53,6 @@ export function findWorkflowCycle(
   }
   return null;
 }
-
-/** «Entorno local → Tests e2e → Entorno local», for a refusal. */
 export function describeWorkflowCycle(
   cycle: readonly string[],
   workflows: readonly Pick<Workflow, 'id' | 'name'>[],
