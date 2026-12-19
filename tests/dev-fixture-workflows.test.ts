@@ -12,9 +12,11 @@ import {
   descendants,
   disconnectedBlocks,
   PIPELINE_TRIGGER,
+  refGroupId,
 } from '../src/pipeline-graph.js';
 import { normalizeWorkflows, validateWorkflow } from '../src/workflows.js';
-import type { Group, PreStepScriptRef, Workflow } from '../src/domain-types.js';
+import type { Group, PipelineNodeRef, Workflow } from '../src/domain-types.js';
+import { scriptIdOf } from './helpers/pipeline.js';
 
 function env(overrides: Partial<FixtureEnvironment> = {}): FixtureEnvironment {
   return {
@@ -27,11 +29,11 @@ function env(overrides: Partial<FixtureEnvironment> = {}): FixtureEnvironment {
 }
 
 function resolvesIn(groups: readonly Group[]) {
-  return (ref: PreStepScriptRef) =>
+  return (ref: PipelineNodeRef) =>
     groups.some(
       (group) =>
-        group.id === ref.groupId &&
-        group.preScripts.some((script) => script.id === ref.scriptId),
+        group.id === refGroupId(ref) &&
+        group.preScripts.some((script) => script.id === scriptIdOf(ref)),
     );
 }
 
@@ -75,10 +77,11 @@ describe('src/dev/fixture-workflows.ts', () => {
         for (const workflow of buildFixtureWorkflows())
           for (const block of workflow.graph.blocks)
             for (const ref of block.scripts) {
-              expect(ref.groupId).toBe(FIXTURE_SCRIPTS_GROUP_ID);
-              expect(resolves(ref), `${workflow.name}: ${ref.scriptId}`).toBe(
-                true,
-              );
+              expect(refGroupId(ref)).toBe(FIXTURE_SCRIPTS_GROUP_ID);
+              expect(
+                resolves(ref),
+                `${workflow.name}: ${scriptIdOf(ref)}`,
+              ).toBe(true);
             }
       }
     });
@@ -175,7 +178,7 @@ describe('src/dev/fixture-workflows.ts', () => {
     it('puts a failing script ahead of blocks it would skip', () => {
       const { graph } = byName(buildFixtureWorkflows(), /rama que falla/i);
       const failing = graph.blocks.find((b) =>
-        b.scripts.some((s) => s.scriptId === 'falla'),
+        b.scripts.some((s) => scriptIdOf(s) === 'falla'),
       );
       expect(descendants(graph, failing?.id ?? '').length).toBeGreaterThan(0);
     });

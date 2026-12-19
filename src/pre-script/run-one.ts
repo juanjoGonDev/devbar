@@ -11,9 +11,10 @@ import type {
   Group,
   LogEntry,
   Pipeline,
+  PipelineNodeRef,
   PreScript,
-  PreStepScriptRef,
 } from '../domain-types.js';
+import { isScriptRef } from '../pipeline-graph/node-ref.js';
 import { makePreScriptId } from '../compound-id.js';
 import { formatUptime } from '../format-uptime.js';
 import type { RunOrigin } from '../run-origin.js';
@@ -148,12 +149,25 @@ function warnMatchers(group: Group): RegExp[] {
  * leftover ref must not deadlock boot auto-start (D6).
  */
 export async function runOne(
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
   handle: RunHandle,
   deps: RunOneDeps,
 ): Promise<OneResult> {
   const { processManager, configStore, pushAggregatorLog, pushScriptLog } =
     deps;
+  if (!isScriptRef(ref)) {
+    pushAggregatorLog(
+      handle.aggregatorId,
+      '── Este tipo de nodo aún no se puede ejecutar ──',
+      'error',
+    );
+    return {
+      ok: false,
+      code: -1,
+      error: 'unsupported_node',
+      reason: 'Este tipo de nodo aún no se puede ejecutar',
+    };
+  }
   const group = configStore.getGroup(ref.groupId);
   const script = group?.preScripts.find(
     (candidate) => candidate.id === ref.scriptId,

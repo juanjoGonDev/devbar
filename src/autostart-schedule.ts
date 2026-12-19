@@ -1,5 +1,5 @@
 import type { Group, Pipeline } from './domain-types.js';
-import { runnableBlocks } from './pipeline-graph.js';
+import { refGroupId, runnableBlocks } from './pipeline-graph.js';
 
 /**
  * Pure release planner for staged login auto-start (D2). Kept free of
@@ -51,9 +51,11 @@ export function planAutoStartRelease(input: {
   for (const block of pipeline.blocks) {
     if (!runnableSet.has(block.id)) continue;
     for (const ref of block.scripts) {
-      const list = ownBlocks.get(ref.groupId) ?? [];
+      const groupId = refGroupId(ref);
+      if (groupId === null) continue;
+      const list = ownBlocks.get(groupId) ?? [];
       if (!list.includes(block.id)) list.push(block.id);
-      ownBlocks.set(ref.groupId, list);
+      ownBlocks.set(groupId, list);
     }
   }
   const immediate: string[] = [];

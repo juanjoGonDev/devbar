@@ -4,7 +4,7 @@ import {
   pipelineRefKey,
   removeScript,
 } from '../../src/pipeline-graph.js';
-import type { PreStepScriptRef } from '../../src/domain-types.js';
+import type { PipelineNodeRef } from '../../src/domain-types.js';
 import type { PipelineSync } from './sync.js';
 
 export interface EditorEventsDeps {
@@ -15,7 +15,7 @@ export interface EditorEventsDeps {
   consumeDragClick(): boolean;
   getSelected(): string | null;
   select(key: string | null): void;
-  editScript(ref: PreStepScriptRef): void;
+  editScript(ref: PipelineNodeRef): void;
   openPicker(stub: HTMLElement): void;
   /** The trigger node was clicked (or Enter/Space on it). */
   openTrigger(): void;
@@ -30,7 +30,7 @@ function asElement(target: EventTarget | null): Element | null {
   return target instanceof Element ? target : null;
 }
 
-function keyToRef(key: string | undefined): PreStepScriptRef | null {
+function keyToRef(key: string | undefined): PipelineNodeRef | null {
   const [groupId, scriptId] = (key ?? '').split('::');
   return groupId && scriptId ? { groupId, scriptId } : null;
 }

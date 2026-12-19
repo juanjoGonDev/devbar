@@ -1,5 +1,6 @@
 import { formatWhen } from '../tray/workflow-format.js';
 import { formatScriptCount } from '../../src/pipeline-labels.js';
+import { refGroupId } from '../../src/pipeline-graph.js';
 import type {
   Group,
   ScheduleInterval,
@@ -225,7 +226,7 @@ export function scriptsLine(
 ): string {
   const refs = workflow.graph.blocks.flatMap((block) => block.scripts);
   const count = formatScriptCount(refs.length);
-  const groupIds = [...new Set(refs.map((ref) => ref.groupId))];
+  const groupIds = [...new Set(refs.flatMap((ref) => refGroupId(ref) ?? []))];
   if (groupIds.length === 0) return count;
   if (groupIds.length > 2) return `${count} · ${groupIds.length} grupos`;
   const names = groupIds.map(

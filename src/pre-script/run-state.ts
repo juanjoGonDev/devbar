@@ -8,11 +8,12 @@ import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
  */
 import type {
   Pipeline,
-  PreStepScriptRef,
+  PipelineNodeRef,
   WorkflowRunResult,
 } from '../domain-types.js';
 import type {
   WorkflowBlockRunState,
+  WorkflowNodeRunFields,
   WorkflowNodeStatus,
   WorkflowRunState,
   WorkflowScriptRunState,
@@ -62,8 +63,8 @@ export function snapshotOf(run: LiveRun, workflowId: string): WorkflowRunState {
 
 export function setScript(
   run: LiveRun,
-  ref: PreStepScriptRef,
-  patch: Partial<WorkflowScriptRunState>,
+  ref: PipelineNodeRef,
+  patch: Partial<WorkflowNodeRunFields>,
 ): void {
   const key = pipelineRefKey(ref);
   const current = run.scripts.get(key);

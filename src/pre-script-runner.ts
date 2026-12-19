@@ -6,6 +6,7 @@ import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
 import { formatScriptCount } from './pipeline-labels.js';
 import {
   blocksToSkip,
+  isScriptRef,
   pipelineRefKey,
   readyBlocks,
   runnableScriptCount,
@@ -210,6 +211,7 @@ export function createPreScriptRunner({
             for (const sibling of block.scripts) {
               const siblingKey = pipelineRefKey(sibling);
               if (run.scripts.get(siblingKey)?.status !== 'running') continue;
+              if (!isScriptRef(sibling)) continue;
               stopped.add(siblingKey);
               void processManager.stop(
                 makePreScriptId(sibling.groupId, sibling.scriptId),

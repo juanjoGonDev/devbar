@@ -1,5 +1,6 @@
 import type {
   Group,
+  PipelineNodeRef,
   PreStepScriptRef,
   Workflow,
   WorkflowRunRecord,
@@ -32,7 +33,7 @@ export interface WorkflowBlockRunState {
   finishedAt: number | null;
 }
 
-export interface WorkflowScriptRunState extends PreStepScriptRef {
+export interface WorkflowNodeRunFields {
   blockId: string;
   status: WorkflowNodeStatus;
   startedAt: number | null;
@@ -41,6 +42,9 @@ export interface WorkflowScriptRunState extends PreStepScriptRef {
   /** Why it was turned away before it started (no path, declined…). */
   reason?: string;
 }
+
+/** One node of a run: its ref (script, action, command or workflow) and state. */
+export type WorkflowScriptRunState = PipelineNodeRef & WorkflowNodeRunFields;
 
 /**
  * One workflow's latest run — in flight or finished — as pushed on

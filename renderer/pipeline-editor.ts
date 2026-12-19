@@ -28,6 +28,7 @@ import {
 } from './pipeline/viewport.js';
 import { TRIGGER_META } from './workflows/trigger-meta.js';
 import {
+  isScriptRef,
   pipelineRefKey,
   placedRefKeys,
   runnableBlocks,
@@ -36,7 +37,7 @@ import type {
   Group,
   Pipeline,
   PreScript,
-  PreStepScriptRef,
+  PipelineNodeRef,
 } from '../src/domain-types.js';
 import type { WorkflowEntry, WorkflowRunState } from '../src/ipc-contract.js';
 
@@ -174,7 +175,8 @@ export function initPipelineEditor(
   const picker = createPicker(root);
 
   // ── Lookups ────────────────────────────────────────────────────────────
-  function findScript(ref: PreStepScriptRef): ResolvedScript | null {
+  function findScript(ref: PipelineNodeRef): ResolvedScript | null {
+    if (!isScriptRef(ref)) return null;
     const group = deps.getGroups().find((g) => g.id === ref.groupId);
     const script = group?.preScripts.find((s) => s.id === ref.scriptId);
     return group && script ? { group, script } : null;

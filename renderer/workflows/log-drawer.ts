@@ -2,9 +2,9 @@ import { iconButton } from '../icon.js';
 import { createLogView } from '../log-view/log-view.js';
 import { formatClock, formatPreciseDuration } from './list-model.js';
 import { runScripts } from '../pipeline/run-view.js';
-import { pipelineRefKey } from '../../src/pipeline-graph.js';
-import { makePreScriptId } from '../../src/compound-id.js';
-import type { Pipeline, PreStepScriptRef } from '../../src/domain-types.js';
+import { isScriptRef, pipelineRefKey } from '../../src/pipeline-graph.js';
+import { nodeProcessId } from '../../src/compound-id.js';
+import type { Pipeline, PipelineNodeRef } from '../../src/domain-types.js';
 import type {
   WorkflowRunState,
   WorkflowScriptRunState,
@@ -30,7 +30,7 @@ export interface LogDrawerDeps {
   workflowId: () => string | null;
   run: () => WorkflowRunState | null;
   pipeline: () => Pipeline;
-  nameOf: (ref: PreStepScriptRef) => string;
+  nameOf: (ref: PipelineNodeRef) => string;
   now: () => number;
   /** The drawer opened or closed (the legend makes room for it). */
   onToggle?: (open: boolean) => void;
@@ -141,7 +141,8 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
     const script = selectedScript();
     if (!script) return showNothing(null);
     if (!reachedThisRun(script)) return showNothing(pendingText(script));
-    const processId = makePreScriptId(script.groupId, script.scriptId);
+    const processId = nodeProcessId(script);
+    if (processId === null) return showNothing(null);
     const sameRun =
       shown?.processId === processId && shown.startedAt === script.startedAt;
     if (sameRun && !shown?.failed) return;
@@ -222,7 +223,9 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
     if (id)
       void window.api.openWorkflowLog(
         id,
-        script ? { groupId: script.groupId, scriptId: script.scriptId } : null,
+        script && isScriptRef(script)
+          ? { groupId: script.groupId, scriptId: script.scriptId }
+          : null,
       );
   });
 

@@ -4,6 +4,7 @@ import type {
   TemporaryMark,
 } from '../../ipc-contract/mcp-api.js';
 import { errorMessage } from '../ipc-validators.js';
+import { isScriptRef, refGroupId } from '../../pipeline-graph.js';
 import type { AuditLog } from './audit-log.js';
 import type {
   ConfigChanges,
@@ -380,8 +381,9 @@ export function createTemporaryItems(deps: TemporaryItemsDeps): TemporaryItems {
         w.graph.blocks.some((block) =>
           block.scripts.some(
             (ref) =>
-              ref.groupId === groupId &&
-              (scriptId === undefined || ref.scriptId === scriptId),
+              refGroupId(ref) === groupId &&
+              (scriptId === undefined ||
+                (isScriptRef(ref) && ref.scriptId === scriptId)),
           ),
         ),
       );

@@ -1,15 +1,12 @@
 import { icon, iconButton, type IconName } from '../icon.js';
 import { nodeOffset } from './geometry.js';
 import { pipelineRefKey } from '../../src/pipeline-graph.js';
-import type {
-  PipelineBlock,
-  PreStepScriptRef,
-} from '../../src/domain-types.js';
+import type { PipelineBlock, PipelineNodeRef } from '../../src/domain-types.js';
 import type { RunView } from './run-view.js';
 
 /** What the toolbars read off the canvas's paint input. */
 interface ToolbarInput {
-  resolve: (ref: PreStepScriptRef) => unknown;
+  resolve: (ref: PipelineNodeRef) => unknown;
   canEdit: boolean;
   run: RunView | null;
   locked: boolean;
@@ -55,7 +52,7 @@ function button(
 export function nodeToolbar(
   input: ToolbarInput,
   block: PipelineBlock,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
   index: number,
 ): HTMLElement {
   const toolbar = bar('', 'Acciones del nodo');

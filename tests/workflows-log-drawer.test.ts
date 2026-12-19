@@ -1,3 +1,4 @@
+import { scriptIdOf } from './helpers/pipeline.js';
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -89,7 +90,7 @@ describe('renderer/workflows/log-drawer.ts', () => {
       workflowId: () => 'w-start',
       run: () => run,
       pipeline: () => chain(),
-      nameOf: (ref) => NAMES[ref.scriptId] ?? '?',
+      nameOf: (ref) => NAMES[scriptIdOf(ref)] ?? '?',
       now: () => 1_000 + 5_000,
       onToggle: (open) => toggles.push(open),
     });
@@ -290,7 +291,7 @@ describe('renderer/workflows/log-drawer.ts', () => {
     // holds its previous run, the reason appended under it. The run says why.
     const state = finished();
     state.scripts = state.scripts.map((s): WorkflowScriptRunState =>
-      s.scriptId === 'deps'
+      scriptIdOf(s) === 'deps'
         ? {
             ...s,
             status: 'cancelled',

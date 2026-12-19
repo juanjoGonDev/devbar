@@ -7,18 +7,26 @@
  *   single pipeline (`workflowsFromPipeline`) and ref pruning.
  *
  * Invariants: at most ONE workflow has the `startup` trigger; within one
- * workflow a script appears at most once (the graph's own rule, see
- * src/pipeline-graph.ts), though it may appear in several workflows.
+ * workflow a node appears at most once (the graph's own rule, see
+ * src/pipeline-graph.ts), though it may appear in several workflows; and no
+ * chain of workflows running workflows loops back on itself.
  */
 import type {
   Group,
   Pipeline,
-  PreStepScriptRef,
+  PipelineNodeRef,
   Workflow,
   WorkflowSchedule,
   WorkflowTrigger,
 } from './domain-types.js';
-import { normalizePipeline, validatePipeline } from './pipeline-graph.js';
+import {
+  describeWorkflowCycle,
+  findWorkflowCycle,
+  isWorkflowRef,
+  normalizePipeline,
+  pruneRefs,
+  validatePipeline,
+} from './pipeline-graph.js';
 import { prunePipelineRefs } from './groups/pipeline-ops.js';
 import {
   normalizeScheduleInterval,
@@ -105,16 +113,69 @@ function normalizeOne(value: unknown, id: string): Workflow {
   };
 }
 
+/** Whether `to` is reachable from `from` in `calls`. */
+function reaches(
+  calls: ReadonlyMap<string, ReadonlySet<string>>,
+  from: string,
+  to: string,
+): boolean {
+  const seen = new Set<string>();
+  const stack = [from];
+  while (stack.length > 0) {
+    const id = stack.pop() as string;
+    if (id === to) return true;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...(calls.get(id) ?? []));
+  }
+  return false;
+}
+
 /**
- * Lenient read of the stored list: a repeated or missing id is re-minted, and
+ * Drops, in list order, every workflow node that points at no workflow of
+ * the list or closes a loop with the ones kept so far, so whatever the file
+ * says no chain of workflows can loop. A block it empties is bridged out
+ * like any pruned ref.
+ */
+function withoutLoops(workflows: readonly Workflow[]): Workflow[] {
+  const ids = new Set(workflows.map((w) => w.id));
+  const calls = new Map<string, Set<string>>(
+    workflows.map((w) => [w.id, new Set<string>()]),
+  );
+  return workflows.map((workflow) => {
+    const own = calls.get(workflow.id) ?? new Set<string>();
+    const dropped = new Set<string>();
+    for (const ref of workflow.graph.blocks.flatMap((b) => b.scripts)) {
+      if (!isWorkflowRef(ref)) continue;
+      const callee = ref.workflowId;
+      if (!ids.has(callee) || reaches(calls, callee, workflow.id))
+        dropped.add(callee);
+      else own.add(callee);
+    }
+    if (dropped.size === 0) return workflow;
+    const graph = pruneRefs(
+      workflow.graph,
+      (ref) => !isWorkflowRef(ref) || !dropped.has(ref.workflowId),
+    );
+    return { ...workflow, graph };
+  });
+}
+
+/**
+ * Lenient read of the stored list: a repeated or missing id is re-minted,
  * every startup workflow after the first becomes manual (keeping its flags),
- * so the single-startup invariant holds whatever the file says.
+ * so the single-startup invariant holds whatever the file says, and a
+ * workflow node that would loop is dropped.
  */
 export function normalizeWorkflows(
   value: unknown,
   newId: () => string = newWorkflowId,
 ): Workflow[] {
   if (!Array.isArray(value)) return [];
+  return withoutLoops(readList(value, newId));
+}
+
+function readList(value: readonly unknown[], newId: () => string): Workflow[] {
   const used = new Set<string>();
   let startupSeen = false;
   return value.map((candidate) => {
@@ -205,7 +266,9 @@ export function validateWorkflow(
   value: unknown,
   options: {
     others: readonly Workflow[];
-    resolves?: (ref: PreStepScriptRef) => boolean;
+    resolves?: (ref: PipelineNodeRef) => boolean;
+    /** Whether a workflow node's target exists; unchecked when absent. */
+    workflowExists?: (id: string) => boolean;
     newId?: () => string;
   },
 ): WorkflowValidation {
@@ -226,6 +289,24 @@ export function validateWorkflow(
     options.resolves ? { resolves: options.resolves } : {},
   );
   if (!graph.ok) return graph;
+  const missing = graph.pipeline.blocks
+    .flatMap((block) => block.scripts)
+    .find(
+      (ref) =>
+        isWorkflowRef(ref) &&
+        options.workflowExists?.(ref.workflowId) === false,
+    );
+  if (missing)
+    return { ok: false, error: 'Un bloque referencia un workflow inexistente' };
+  const cycle = findWorkflowCycle(options.others, {
+    id,
+    graph: graph.pipeline,
+  });
+  if (cycle)
+    return {
+      ok: false,
+      error: `Crearía un bucle: ${describeWorkflowCycle(cycle, [...options.others, { id, name }])}`,
+    };
   return {
     ok: true,
     workflow: {
@@ -239,13 +320,19 @@ export function validateWorkflow(
   };
 }
 
-/** `prunePipelineRefs` over every workflow's graph (run on each persist). */
+/**
+ * `prunePipelineRefs` over every workflow's graph, then the workflow nodes
+ * that point at a workflow no longer in the list or would loop (run on each
+ * persist).
+ */
 export function pruneWorkflowRefs(
   workflows: readonly Workflow[],
   groups: readonly Group[],
 ): Workflow[] {
-  return workflows.map((w) => {
-    const graph = prunePipelineRefs(w.graph, groups);
-    return graph === w.graph ? w : { ...w, graph };
-  });
+  return withoutLoops(
+    workflows.map((w) => {
+      const graph = prunePipelineRefs(w.graph, groups);
+      return graph === w.graph ? w : { ...w, graph };
+    }),
+  );
 }

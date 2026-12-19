@@ -1,9 +1,13 @@
 import { z } from 'zod';
-import type { Group, Workflow } from '../../../domain-types.js';
+import type {
+  Group,
+  PipelineNodeRef,
+  Workflow,
+} from '../../../domain-types.js';
 import { PIPELINE_TRIGGER } from '../../../pipeline-graph.js';
 import { validateWorkflow } from '../../../workflows.js';
 import { validateImportedConfig } from '../../../config-io.js';
-import { diffEntity, workflowFields } from '../config-diff.js';
+import { diffEntity, nodeNamer, workflowFields } from '../config-diff.js';
 import { importDiff } from '../import-diff.js';
 import {
   applyChange,
@@ -42,15 +46,11 @@ const WRITES = { destructiveHint: false, openWorldHint: false } as const;
 const COLUMN = 240;
 const ROW = 120;
 
-function scriptNamer(
-  ctx: ToolContext,
-): (groupId: string, scriptId: string) => string {
-  const groups = ctx.runtime.listGroups();
-  return (groupId, scriptId) => {
-    const group = groups.find((g) => g.id === groupId);
-    const script = group?.preScripts.find((s) => s.id === scriptId);
-    return `${group?.name ?? groupId} › ${script?.name ?? scriptId}`;
-  };
+function scriptNamer(ctx: ToolContext): (ref: PipelineNodeRef) => string {
+  return nodeNamer(
+    ctx.runtime.listGroups(),
+    ctx.runtime.workflowEntries().map((entry) => entry.workflow),
+  );
 }
 
 /** Names → ids, and a position for every block that has none. */

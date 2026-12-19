@@ -18,7 +18,7 @@ import type {
   Pipeline,
   PipelineBlock,
   PreScript,
-  PreStepScriptRef,
+  PipelineNodeRef,
 } from '../../src/domain-types.js';
 import type { Point } from './viewport.js';
 import { spinPhase } from '../spin-phase.js';
@@ -47,7 +47,7 @@ export interface ResolvedScript {
 
 export interface WorldInput {
   pipeline: Pipeline;
-  resolve: (ref: PreStepScriptRef) => ResolvedScript | null;
+  resolve: (ref: PipelineNodeRef) => ResolvedScript | null;
   /** Blocks that will actually run; every other one is drawn dimmed. */
   runnable: ReadonlySet<string>;
   selectedKey: string | null;
@@ -188,7 +188,7 @@ function paintRun(
 function node(
   input: WorldInput,
   block: PipelineBlock,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
   index: number,
 ): HTMLElement {
   const key = pipelineRefKey(ref);

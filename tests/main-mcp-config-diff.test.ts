@@ -1,3 +1,4 @@
+import { scriptIdOf } from './helpers/pipeline.js';
 import { describe, expect, it } from 'vitest';
 import type { McpDiffLine } from '../src/ipc-contract/mcp-api.js';
 import {
@@ -156,8 +157,10 @@ describe('src/main/mcp/config-diff.ts', () => {
   });
 
   it('describes a workflow by its trigger, blocks and edges', () => {
-    const fields = workflowFields(
-      (groupId, scriptId) => `${groupId}/${scriptId}`,
+    const fields = workflowFields((node) =>
+      node.kind === 'workflow'
+        ? node.workflowId
+        : `${node.groupId}/${scriptIdOf(node)}`,
     );
     const workflow = {
       id: 'w',

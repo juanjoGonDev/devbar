@@ -2,9 +2,11 @@ import type {
   CustomIcon,
   GlobalSettings,
   Group,
+  PipelineNodeRef,
   Workflow,
 } from '../../domain-types.js';
 import type { SimpleResult } from '../../ipc-contract/simple-result.js';
+import { isScriptRef, refGroupId } from '../../pipeline-graph.js';
 import type { DecodedImage } from '../custom-icon-upload.js';
 import type { ConfigImportResult } from '../config-import.js';
 import { errorMessage } from '../ipc-validators.js';
@@ -86,7 +88,7 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
   /** The workflows of the backup that run anything `matches`. */
   const restoreWorkflowsUsing = async (
     snapshot: ConfigSnapshot,
-    matches: (ref: { groupId: string; scriptId: string }) => boolean,
+    matches: (ref: PipelineNodeRef) => boolean,
   ): Promise<void> => {
     for (const workflow of snapshot.workflows)
       if (workflow.graph.blocks.some((block) => block.scripts.some(matches)))
@@ -116,7 +118,7 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
       if (result.ok)
         await restoreWorkflowsUsing(
           snapshot,
-          (ref) => ref.groupId === group.id,
+          (ref) => refGroupId(ref) === group.id,
         );
       return result;
     }
@@ -167,7 +169,10 @@ export function createConfigChanges(port: McpConfigPort): ConfigChanges {
     if (result.ok)
       await restoreWorkflowsUsing(
         snapshot,
-        (ref) => ref.groupId === groupId && ref.scriptId === slice.id,
+        (ref) =>
+          isScriptRef(ref) &&
+          ref.groupId === groupId &&
+          ref.scriptId === slice.id,
       );
     return result;
   };

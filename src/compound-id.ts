@@ -1,3 +1,4 @@
+import type { PipelineNodeRef } from './domain-types.js';
 import { PIPELINE_LOG_GROUP_ID } from './pipeline-labels.js';
 
 export type ParsedProcessId =
@@ -21,6 +22,22 @@ export function makeActionId(groupId: string, actionId: string): string {
  */
 export function makePreScriptId(groupId: string, scriptId: string): string {
   return `pre:${groupId}:${scriptId}`;
+}
+/**
+ * The process a workflow node runs, whose log is that node's: null for a
+ * workflow node, which runs no process of its own.
+ */
+export function nodeProcessId(ref: PipelineNodeRef): string | null {
+  switch (ref.kind) {
+    case 'action':
+      return makeActionId(ref.groupId, ref.actionId);
+    case 'command':
+      return makeCommandId(ref.groupId, ref.commandId);
+    case 'workflow':
+      return null;
+    default:
+      return makePreScriptId(ref.groupId, ref.scriptId);
+  }
 }
 /**
  * `groupId` is deliberately absent: there is exactly one pipeline run (and

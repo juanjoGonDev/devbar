@@ -9,7 +9,7 @@
 import type {
   Pipeline,
   PipelineBlock,
-  PreStepScriptRef,
+  PipelineNodeRef,
 } from '../domain-types.js';
 import {
   PIPELINE_GRID,
@@ -38,7 +38,7 @@ export function removeBlock(pipeline: Pipeline, blockId: string): Pipeline {
 /** Takes `ref` out of its block; an emptied block goes with its edges. */
 export function removeScript(
   pipeline: Pipeline,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
 ): Pipeline {
   const holder = blockOf(pipeline, ref);
   if (!holder) return pipeline;
@@ -73,7 +73,7 @@ export interface AddBlockOptions {
  */
 export function addBlock(
   pipeline: Pipeline,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
   options: AddBlockOptions = {},
 ): Pipeline {
   const base = removeScript(pipeline, ref);
@@ -101,7 +101,7 @@ export function addBlock(
 /** Drops `ref` into `blockId`, turning it into (or growing) a parallel frame. */
 export function joinIntoBlock(
   pipeline: Pipeline,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
   blockId: string,
 ): Pipeline {
   const target = pipeline.blocks.find((block) => block.id === blockId);
@@ -125,7 +125,7 @@ export function joinIntoBlock(
  */
 export function extractFromBlock(
   pipeline: Pipeline,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
   options: { id?: string } = {},
 ): Pipeline {
   const holder = blockOf(pipeline, ref);

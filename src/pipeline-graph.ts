@@ -49,3 +49,20 @@ export {
   validatePipeline,
   type PipelineValidation,
 } from './pipeline-graph/normalize.js';
+export {
+  DEFAULT_COMMAND_READY_TIMEOUT_SECS,
+  defaultCommandNode,
+  isActionRef,
+  isCommandRef,
+  isScriptRef,
+  isWorkflowRef,
+  normalizeNodeRef,
+  parseNodeRef,
+  refGroupId,
+} from './pipeline-graph/node-ref.js';
+export {
+  calledWorkflowIds,
+  describeWorkflowCycle,
+  findWorkflowCycle,
+  workflowCallCycle,
+} from './pipeline-graph/workflow-calls.js';

@@ -7,11 +7,12 @@ import {
   addBlock,
   pipelineRefKey,
   placedRefKeys,
+  refGroupId,
 } from '../../src/pipeline-graph.js';
 import type {
   Group,
   PreScript,
-  PreStepScriptRef,
+  PipelineNodeRef,
 } from '../../src/domain-types.js';
 import type { Picker } from './picker.js';
 import type { PipelineSync } from './sync.js';
@@ -30,7 +31,7 @@ export interface PlacementDeps {
   sync: PipelineSync;
   picker: Picker;
   getGroups(): readonly Group[];
-  resolve: (ref: PreStepScriptRef) => ResolvedScript | null;
+  resolve: (ref: PipelineNodeRef) => ResolvedScript | null;
   getView(): Viewport;
   canvasSize(): { width: number; height: number };
   /** Screen pixels the floating panel covers on the canvas's left. */
@@ -45,9 +46,9 @@ export interface PlacementDeps {
 
 export interface Placement {
   /** A new block wired after `fromId` (a block or the trigger). */
-  placeAfter(ref: PreStepScriptRef, fromId: string): void;
+  placeAfter(ref: PipelineNodeRef, fromId: string): void;
   /** A new disconnected block centred on `at` (world), or in view. */
-  placeFree(ref: PreStepScriptRef, at: Point | null): void;
+  placeFree(ref: PipelineNodeRef, at: Point | null): void;
   /** Opens the new-pre-script dialog for after `fromId`, or free. */
   createScript(fromId: string | null): void;
   /** Opens the "+" picker of a stub. */
@@ -58,7 +59,7 @@ export interface Placement {
 export function createPlacement(deps: PlacementDeps): Placement {
   const { sync } = deps;
 
-  function placeAfter(ref: PreStepScriptRef, fromId: string): void {
+  function placeAfter(ref: PipelineNodeRef, fromId: string): void {
     const pipeline = sync.get();
     const rect = rectOf(pipeline, fromId);
     if (!rect) return;
@@ -67,7 +68,7 @@ export function createPlacement(deps: PlacementDeps): Placement {
     sync.apply(addBlock(pipeline, ref, { from: fromId, x: spot.x, y: spot.y }));
   }
 
-  function placeFree(ref: PreStepScriptRef, at: Point | null): void {
+  function placeFree(ref: PipelineNodeRef, at: Point | null): void {
     const pipeline = sync.get();
     // An empty pipeline has nothing to keep apart from: start the chain.
     if (pipeline.blocks.length === 0 && at === null) {
@@ -101,7 +102,8 @@ export function createPlacement(deps: PlacementDeps): Placement {
     if (!deps.createScript) return;
     const groups = deps.getGroups();
     const fromBlock = sync.get().blocks.find((b) => b.id === fromId);
-    const groupId = fromBlock?.scripts[0]?.groupId ?? groups[0]?.id;
+    const first = fromBlock?.scripts[0];
+    const groupId = (first && refGroupId(first)) ?? groups[0]?.id;
     if (!groupId) {
       deps.showToast(
         'Crea primero un grupo para guardar el pre-script',

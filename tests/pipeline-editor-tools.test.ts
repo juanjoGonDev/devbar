@@ -1,3 +1,4 @@
+import { scriptIdOf } from './helpers/pipeline.js';
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { iconText } from './helpers/icon-text.js';
@@ -72,7 +73,9 @@ describe('renderer/pipeline-editor.ts', () => {
       const { win } = await openWith(chain());
       dropChip(chip('Seed'), canvas(), 474, 420);
       const stored = await written(win);
-      const seed = stored.blocks.find((b) => b.scripts[0]?.scriptId === 'seed');
+      const seed = stored.blocks.find(
+        (b) => scriptIdOf(b.scripts[0]) === 'seed',
+      );
       expect(seed).toMatchObject({ x: 400, y: 400 });
       expect(stored.edges.some((edge) => edge.to === seed?.id)).toBe(false);
     });
@@ -88,7 +91,9 @@ describe('renderer/pipeline-editor.ts', () => {
       const { win } = await openWith(chain());
       dropChip(chip('Seed'), query('.pipeline-pin.is-out[data-block="b"]'));
       const stored = await written(win);
-      const seed = stored.blocks.find((b) => b.scripts[0]?.scriptId === 'seed');
+      const seed = stored.blocks.find(
+        (b) => scriptIdOf(b.scripts[0]) === 'seed',
+      );
       expect(edgesOf(stored)).toContain(`b>${seed?.id}`);
     });
 
@@ -170,7 +175,9 @@ describe('renderer/pipeline-editor.ts', () => {
       press(query('.pipeline-picker input'), 'Enter');
       expect(document.querySelector('.pipeline-picker')).toBeNull();
       const stored = await written(win);
-      const seed = stored.blocks.find((b) => b.scripts[0]?.scriptId === 'seed');
+      const seed = stored.blocks.find(
+        (b) => scriptIdOf(b.scripts[0]) === 'seed',
+      );
       expect(edgesOf(stored)).toContain(`b>${seed?.id}`);
       expect(seed?.x).toBe(600 + 280);
     });
@@ -230,7 +237,9 @@ describe('renderer/pipeline-editor.ts', () => {
         ...groups()[0].preScripts[1],
       });
       const stored = await written(win);
-      const seed = stored.blocks.find((b) => b.scripts[0]?.scriptId === 'seed');
+      const seed = stored.blocks.find(
+        (b) => scriptIdOf(b.scripts[0]) === 'seed',
+      );
       expect(edgesOf(stored)).toContain(`b>${seed?.id}`);
     });
   });

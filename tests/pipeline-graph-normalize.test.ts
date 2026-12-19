@@ -8,7 +8,14 @@ import {
   validatePipeline,
   type PipelineValidation,
 } from '../src/pipeline-graph.js';
-import { block, blockList, edgeList, graph, ref } from './helpers/pipeline.js';
+import {
+  block,
+  blockList,
+  edgeList,
+  graph,
+  ref,
+  scriptIdOf,
+} from './helpers/pipeline.js';
 
 /**
  * `src/pipeline-graph.ts` — reading a stored/imported pipeline (lenient),
@@ -162,7 +169,7 @@ describe('src/pipeline-graph.ts normalization', () => {
 
     it('rejects a ref the caller cannot resolve', () => {
       const result = validatePipeline(graph(['A'], []), {
-        resolves: (r) => r.scriptId !== 'A',
+        resolves: (r) => scriptIdOf(r) !== 'A',
       });
       expect(result).toEqual({
         ok: false,
@@ -273,13 +280,13 @@ describe('src/pipeline-graph.ts normalization', () => {
   describe('pruneRefs', () => {
     it('drops refs that no longer resolve', () => {
       const frame = graph([block('F', ['x', 'y'])], ['trigger>F']);
-      const next = pruneRefs(frame, (r) => r.scriptId !== 'x');
+      const next = pruneRefs(frame, (r) => scriptIdOf(r) !== 'x');
       expect(blockList(next)).toEqual(['F:y']);
     });
 
     it('bridges an emptied block so what came after it still runs', () => {
       const chain = graph(['A', 'B', 'C'], ['trigger>A', 'A>B', 'B>C']);
-      const next = pruneRefs(chain, (r) => r.scriptId !== 'B');
+      const next = pruneRefs(chain, (r) => scriptIdOf(r) !== 'B');
       expect(blockList(next)).toEqual(['A:A', 'C:C']);
       expect(edgeList(next)).toEqual(['trigger>A', 'A>C']);
     });

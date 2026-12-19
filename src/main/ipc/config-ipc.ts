@@ -1,6 +1,7 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type * as configStoreModule from '../../config-store.js';
 import { makeActionId, makeCommandId } from '../../compound-id.js';
+import { refGroupId } from '../../pipeline-graph.js';
 import {
   ipcBooleanField,
   ipcGlobalSettingsPatch,
@@ -137,7 +138,7 @@ export function registerConfigIpc(
           .listWorkflows()
           .some((workflow) =>
             workflow.graph.blocks.some((block) =>
-              block.scripts.some((ref) => ref.groupId === groupId),
+              block.scripts.some((ref) => refGroupId(ref) === groupId),
             ),
           )
       )

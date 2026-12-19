@@ -1,14 +1,21 @@
 import type {
   Action,
   Command,
+  CommandNodeRef,
   EnvEntry,
   Group,
+  PipelineNodeRef,
   PreScript,
   Schedule,
   Workflow,
   WorkflowTrigger,
 } from '../../domain-types.js';
 import type { McpDiffLine, McpRisk } from '../../ipc-contract/mcp-api.js';
+import {
+  isActionRef,
+  isCommandRef,
+  isWorkflowRef,
+} from '../../pipeline-graph.js';
 
 /**
  * The human diff an assistant's configuration change is shown with, and how
@@ -208,8 +215,39 @@ export const PRESCRIPT_FIELDS: Field<PreScript>[] = [
   { label: 'terminal', render: (s) => s.terminal ?? '', executes: true },
 ];
 
+const COMMAND_OPS: Record<CommandNodeRef['op'], string> = {
+  start: 'arrancar',
+  stop: 'detener',
+  restart: 'reiniciar',
+};
+
+/** «Grupo › Nombre», with what a non-script node does, for a diff line. */
+export function nodeNamer(
+  groups: readonly Group[],
+  workflows: readonly Workflow[],
+): (ref: PipelineNodeRef) => string {
+  return (ref) => {
+    if (isWorkflowRef(ref)) {
+      const workflow = workflows.find((w) => w.id === ref.workflowId);
+      return `workflow ${workflow?.name ?? ref.workflowId}`;
+    }
+    const group = groups.find((g) => g.id === ref.groupId);
+    const where = group?.name ?? ref.groupId;
+    if (isActionRef(ref)) {
+      const action = group?.actions.find((a) => a.id === ref.actionId);
+      return `acción ${where} › ${action?.name ?? ref.actionId}`;
+    }
+    if (isCommandRef(ref)) {
+      const command = group?.commands.find((c) => c.id === ref.commandId);
+      return `${COMMAND_OPS[ref.op]} ${where} › ${command?.name ?? ref.commandId}`;
+    }
+    const script = group?.preScripts.find((s) => s.id === ref.scriptId);
+    return `${where} › ${script?.name ?? ref.scriptId}`;
+  };
+}
+
 export function workflowFields(
-  scriptName: (groupId: string, scriptId: string) => string,
+  nodeName: (ref: PipelineNodeRef) => string,
 ): Field<Workflow>[] {
   return [
     { label: 'nombre', render: (w) => w.name, context: true },
@@ -225,7 +263,7 @@ export function workflowFields(
       render: (w) =>
         w.graph.blocks.map(
           (block) =>
-            `${block.id}: ${block.scripts.map((ref) => scriptName(ref.groupId, ref.scriptId)).join(' + ')}${block.scripts.length > 1 && !block.requireAll ? ' (sin «Todos OK»)' : ''}`,
+            `${block.id}: ${block.scripts.map(nodeName).join(' + ')}${block.scripts.length > 1 && !block.requireAll ? ' (sin «Todos OK»)' : ''}`,
         ),
       executes: true,
     },

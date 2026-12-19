@@ -19,6 +19,7 @@ import type {
 import type { McpSettings } from '../../../domain-types.js';
 import type { RunOrigin } from '../../../run-origin.js';
 import type { PromptDesk } from '../prompt-desk.js';
+import { isWorkflowRef, refGroupId } from '../../../pipeline-graph.js';
 import type { ConfigChanges } from '../config-changes.js';
 import type { Redactor } from '../redact.js';
 import type { McpRuntime } from '../runtime.js';
@@ -185,11 +186,29 @@ export function findPreScript(group: Group, ref: string): PreScript {
   return script;
 }
 
-/** Whether every script a workflow runs belongs to a group the client sees. */
+/**
+ * Whether everything a workflow runs belongs to a group the client sees,
+ * through every workflow it runs in turn: a workflow must not reach a group
+ * the client cannot.
+ */
 export function workflowAllowed(ctx: ToolContext, workflow: Workflow): boolean {
-  return workflow.graph.blocks.every((block) =>
-    block.scripts.every((ref) => ctx.groupAllowed(ref.groupId)),
-  );
+  const all = ctx.runtime.workflowEntries().map((entry) => entry.workflow);
+  const seen = new Set<string>();
+  const allowed = (current: Workflow): boolean => {
+    if (seen.has(current.id)) return true;
+    seen.add(current.id);
+    return current.graph.blocks.every((block) =>
+      block.scripts.every((ref) => {
+        if (!isWorkflowRef(ref)) {
+          const groupId = refGroupId(ref);
+          return groupId !== null && ctx.groupAllowed(groupId);
+        }
+        const callee = all.find((w) => w.id === ref.workflowId);
+        return callee === undefined || allowed(callee);
+      }),
+    );
+  };
+  return allowed(workflow);
 }
 
 export function findWorkflow(ctx: ToolContext, ref: string): Workflow {

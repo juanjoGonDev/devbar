@@ -1,7 +1,7 @@
 import { icon } from '../icon.js';
 import { groupTile } from './group-tile.js';
 import { pipelineRefKey } from '../../src/pipeline-graph.js';
-import type { Group, PreStepScriptRef } from '../../src/domain-types.js';
+import type { Group, PipelineNodeRef } from '../../src/domain-types.js';
 import type { Point } from './viewport.js';
 
 interface PickerRequest {
@@ -9,7 +9,7 @@ interface PickerRequest {
   at: Point;
   groups: readonly Group[];
   placed: ReadonlySet<string>;
-  onPick(ref: PreStepScriptRef): void;
+  onPick(ref: PipelineNodeRef): void;
   /** "Nuevo pre-script…": offered only when set. */
   onCreate: (() => void) | null;
   /** Runs however the picker closes (pick, Esc, a click outside). */
