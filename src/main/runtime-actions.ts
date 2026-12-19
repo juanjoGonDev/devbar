@@ -1,6 +1,7 @@
 import { makeActionId, makeCommandId, parseProcessId } from '../compound-id.js';
 import type { Action, Command, Group, ProcessState } from '../domain-types.js';
 import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
+import { stopSingleModeSiblings } from '../process/single-mode.js';
 
 /**
  * Starting and stopping things — commands, actions, workflows —
@@ -173,12 +174,8 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       // indefinitely, and the mode may have been edited while it was up.
       if (parsed.kind === 'command') {
         const group = configStore.getGroup(parsed.groupId);
-        if (group && group.mode === 'single') {
-          const siblings = (group.commands || [])
-            .map((c) => makeCommandId(group.id, c.id))
-            .filter((pid) => pid !== processId && running(pid));
-          for (const pid of siblings) await processManager.stop(pid);
-        }
+        if (group)
+          await stopSingleModeSiblings(group, processId, processManager);
       }
 
       const res = processManager.start(processId, origin);
