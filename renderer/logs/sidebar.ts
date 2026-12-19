@@ -6,6 +6,7 @@
  * repainted in place, because a full rebuild would lose the scroll position,
  * the focus, and any click already in progress on a counter button.
  */
+import { typedInTerminal } from './terminal-focus.js';
 import { latestWins } from '../latest-wins.js';
 import { icon } from '../icon.js';
 import { PIPELINE_LOG_GROUP_ID } from '../../src/pipeline-labels.js';
@@ -200,7 +201,7 @@ if (window.api.platform === 'darwin')
 
 // ⌘K / Ctrl+K jumps to the service search, from anywhere in the window.
 document.addEventListener('keydown', (event) => {
-  if (logsParams.isDetached) return;
+  if (logsParams.isDetached || typedInTerminal(event)) return;
   if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k')
     return;
   event.preventDefault();

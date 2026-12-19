@@ -88,7 +88,7 @@ function manager(): InstanceType<typeof ProcessManager> {
   return new ProcessManager({
     getGroup: (id: string) => (id === 'g1' ? current : null),
     listGroups: () => [current],
-    getGlobalSettings: () => ({}) as GlobalSettings,
+    getGlobalSettings: () => ({ interactiveTerminal: false }) as GlobalSettings,
   });
 }
 
@@ -137,6 +137,22 @@ describe('src/process-manager.ts — service output and exit', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe('the start line', () => {
+    it('names who launched a run that the user did not start', () => {
+      const pm = manager();
+      pm.start(CMD_ID, { via: 'schedule' });
+      expect(pm.getLogs(CMD_ID)[0]?.line).toMatch(
+        /^▶ start: .* · lanzado por su programación$/,
+      );
+    });
+
+    it('adds nothing to a run the user started', () => {
+      const pm = manager();
+      pm.start(CMD_ID);
+      expect(pm.getLogs(CMD_ID)[0]?.line).not.toContain('lanzado por');
+    });
   });
 
   describe('classifying a command line', () => {

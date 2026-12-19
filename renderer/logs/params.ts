@@ -20,6 +20,7 @@ export interface LogsParams {
   level: SilenceLevel | null;
   /** The single service to show, when the window was opened on one. */
   processId: string | null;
+  terminal: boolean;
 }
 
 /**
@@ -46,5 +47,6 @@ export function readLogsParams(search: string): LogsParams {
           : null,
     level: rawLevel === 'warn' || rawLevel === 'error' ? rawLevel : null,
     processId: params.get('id'),
+    terminal: params.get('terminal') === '1',
   };
 }

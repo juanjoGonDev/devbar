@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   KOFFI_BINARIES,
+  NODE_PTY_BINARIES,
   looksLikeWindowsExe,
   main,
 } from '../scripts/verify-win-release.js';
@@ -96,7 +97,7 @@ describe('scripts/verify-win-release.ts', () => {
           overrides[name] ?? peFixture(),
         );
       }
-      for (const binary of KOFFI_BINARIES) {
+      for (const binary of [...KOFFI_BINARIES, ...NODE_PTY_BINARIES]) {
         if (omitted.includes(binary)) continue;
         await mkdir(path.dirname(path.join(directory, binary)), {
           recursive: true,
@@ -133,6 +134,7 @@ describe('scripts/verify-win-release.ts', () => {
         'ok: DevBar-1.0.0-win-arm64-setup.exe (MZ header)',
         'ok: DevBar-1.0.0-win-arm64-portable.exe (MZ header)',
         ...KOFFI_BINARIES.map((binary) => `ok: ${binary}`),
+        ...NODE_PTY_BINARIES.map((binary) => `ok: ${binary}`),
       ]);
     });
 
@@ -143,6 +145,17 @@ describe('scripts/verify-win-release.ts', () => {
         captureLogs();
         await expect(main({ directory, version: VERSION })).rejects.toThrow(
           `koffi's binary is missing from the build: ${binary}`,
+        );
+      },
+    );
+
+    it.each(NODE_PTY_BINARIES)(
+      'rejects a build without node-pty’s binary (%s)',
+      async (binary) => {
+        const directory = await artifactSet({}, [binary]);
+        captureLogs();
+        await expect(main({ directory, version: VERSION })).rejects.toThrow(
+          `node-pty's binary is missing from the build: ${binary}`,
         );
       },
     );

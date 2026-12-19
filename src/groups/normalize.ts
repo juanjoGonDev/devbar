@@ -26,6 +26,7 @@ import type {
   Action,
   Command,
   ConfirmConfig,
+  TerminalChoice,
   EnvEntry,
   Group,
   PreScript,
@@ -36,6 +37,7 @@ import type {
   ScheduleRule,
   ScheduleWindow,
 } from '../domain-types.js';
+import { CONFIRM_REASON_MAX } from '../domain-types.js';
 
 export function clampMaxLogLinesOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === '') return null;
@@ -139,6 +141,10 @@ export function normalizeSchedule(value: unknown): Schedule {
   };
 }
 
+function normalizeTerminal(value: unknown): { terminal?: TerminalChoice } {
+  return value === 'pty' || value === 'pipe' ? { terminal: value } : {};
+}
+
 function normalizeConfirm(value: UnknownRecord): ConfirmConfig {
   const confirm = value.confirm === true;
   const confirmSecs = !confirm
@@ -146,11 +152,20 @@ function normalizeConfirm(value: UnknownRecord): ConfirmConfig {
     : value.confirmSecs === undefined
       ? 60
       : clampConfirmSecsOrNull(value.confirmSecs);
+  const reason =
+    confirm && typeof value.confirmReason === 'string'
+      ? value.confirmReason
+          .trim()
+          .slice(0, CONFIRM_REASON_MAX)
+          .replace(/[\uD800-\uDBFF]$/, '')
+          .trim()
+      : '';
   return {
     confirm,
     confirmSecs,
     confirmOnTimeout:
       confirm && value.confirmOnTimeout === 'confirm' ? 'confirm' : 'cancel',
+    ...(reason ? { confirmReason: reason } : {}),
   };
 }
 
@@ -219,6 +234,7 @@ export function normalizeCommand(value: unknown): Command {
     schedule: normalizeSchedule(raw.schedule),
     maxLogLines: clampMaxLogLinesOrNull(raw.maxLogLines),
     link: normalizeCommandLink(raw.link),
+    ...normalizeTerminal(raw.terminal),
     ...normalizeConfirm(raw),
   };
 }
@@ -241,6 +257,7 @@ export function normalizeAction(value: unknown): Action {
     env: normalizeEnvEntries(raw.env),
     inheritGroupEnv,
     schedule: normalizeSchedule(raw.schedule),
+    ...normalizeTerminal(raw.terminal),
     ...normalizeConfirm(raw),
   };
 }
@@ -256,6 +273,7 @@ export function normalizePreScript(value: unknown): PreScript {
     inheritGroupEnv:
       typeof raw.inheritGroupEnv === 'boolean' ? raw.inheritGroupEnv : false,
     timeoutMs: clampTimeoutOrNull(raw.timeoutMs),
+    ...normalizeTerminal(raw.terminal),
     ...normalizeConfirm(raw),
   };
 }

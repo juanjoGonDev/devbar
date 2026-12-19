@@ -1,4 +1,5 @@
 import type { IpcMainInvokeEvent } from 'electron';
+import type { AskCommand } from '../ask/ask-command.js';
 import type { McpControl } from '../mcp/mcp-control.js';
 import {
   ipcBooleanField,
@@ -42,8 +43,13 @@ export interface McpIpcDeps {
     | 'answerConfirm'
     | 'listConfirms'
     | 'temporary'
-  >;
+  > & { askCommand?: AskCommand | null };
 }
+
+const NO_COMMAND = {
+  ok: false as const,
+  error: 'El comando devbar no está disponible en esta copia de DevBar.',
+};
 
 const idOf = (payload: unknown): string => ipcMcpId(ipcRecord(payload).id);
 const selectionOf = (payload: unknown) =>
@@ -53,6 +59,15 @@ export function registerMcpIpc(ipc: IpcRegistrar, deps: McpIpcDeps): void {
   const { mcp } = deps;
 
   ipc.handle('mcp:getState', () => mcp.state());
+  ipc.handle('askCommand:status', () => mcp.askCommand?.status() ?? null);
+  ipc.handle(
+    'askCommand:install',
+    () => mcp.askCommand?.install() ?? NO_COMMAND,
+  );
+  ipc.handle(
+    'askCommand:uninstall',
+    () => mcp.askCommand?.uninstall() ?? NO_COMMAND,
+  );
   ipc.handle('mcp:temporary', () => mcp.temporary());
   ipc.handle('mcp:setEnabled', (_e: IpcMainInvokeEvent, payload: unknown) =>
     mcp.setEnabled(ipcBooleanField(payload, 'enabled')),

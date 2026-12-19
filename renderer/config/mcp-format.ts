@@ -97,6 +97,7 @@ export const SCOPE_KEYS: readonly (keyof McpScopes)[] = [
   'control',
   'workflows',
   'config',
+  'ask',
 ];
 
 export const SCOPE_LABELS: Readonly<Record<keyof McpScopes, string>> = {
@@ -104,6 +105,7 @@ export const SCOPE_LABELS: Readonly<Record<keyof McpScopes, string>> = {
   control: 'Control',
   workflows: 'Workflows',
   config: 'Configuración',
+  ask: 'Preguntas',
 };
 
 const SHORT_DATE = new Intl.DateTimeFormat('es-ES', {

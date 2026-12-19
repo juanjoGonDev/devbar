@@ -35,6 +35,7 @@ export function subDialogElements(): {
         'sf-inherit-group-env',
         HTMLInputElement,
       ),
+      terminal: byId<HTMLSelectElement>('sf-terminal', HTMLSelectElement),
       cwd: byId<HTMLInputElement>('sf-cwd', HTMLInputElement),
       cwdPick: byId<HTMLButtonElement>('sf-cwd-pick', HTMLButtonElement),
       warn: byId<HTMLInputElement>('sf-warn', HTMLInputElement),
@@ -52,6 +53,14 @@ export function subDialogElements(): {
         HTMLSelectElement,
       ),
       confirmSecs: byId<HTMLInputElement>('sf-confirm-secs', HTMLInputElement),
+      confirmReason: byId<HTMLInputElement>(
+        'sf-confirm-reason',
+        HTMLInputElement,
+      ),
+      confirmReasonCount: byId<HTMLElement>(
+        'sf-confirm-reason-count',
+        HTMLElement,
+      ),
       groupField: byId<HTMLElement>('sf-group-field', HTMLElement),
       group: byId<HTMLSelectElement>('sf-group', HTMLSelectElement),
       groupTile: byId<HTMLElement>('sf-group-tile', HTMLElement),

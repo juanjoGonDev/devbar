@@ -5528,6 +5528,84 @@ body.prescript-confirm {
 .prescript-confirm #pc-other-time[hidden] {
   display: none;
 }
+.prescript-confirm #pc-asker {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.prescript-confirm #pc-asker .pc-unverified {
+  color: var(--warn);
+  font-weight: 600;
+}
+.prescript-confirm #pc-escalation {
+  margin: 0;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  border: 1px solid var(--accent);
+}
+.prescript-confirm #pc-message {
+  width: 100%;
+  max-height: 140px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-app-region: no-drag;
+  user-select: text;
+}
+.prescript-confirm .pc-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-height: 150px;
+  overflow: auto;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm #pc-text {
+  width: 100%;
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  -webkit-app-region: no-drag;
+}
+.prescript-confirm #pc-reason {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+  word-break: break-word;
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
+}
+.prescript-confirm .pc-reason-label {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.prescript-confirm #pc-asker[hidden],
+.prescript-confirm #pc-reason[hidden],
+.prescript-confirm #pc-escalation[hidden],
+.prescript-confirm #pc-message[hidden],
+.prescript-confirm .pc-options[hidden],
+.prescript-confirm #pc-text[hidden] {
+  display: none;
+}
 
 /* ================================================================
    SERVICE/LEGACY CLASSES KEPT FOR COMPATIBILITY (used in dist/ only)
@@ -9945,6 +10023,30 @@ dialog.sub-sheet::backdrop {
   padding-left: 14px;
   border-left: 2px solid var(--border);
 }
+.sheet-reason-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+}
+.sheet-reason-row[hidden] {
+  display: none;
+}
+.sheet-reason-row > input {
+  grid-column: 1 / -1;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--bg-card-strong);
+  color: inherit;
+}
+.sheet-reason-row > small {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 11px;
+  color: var(--muted);
+}
 .sheet-num {
   width: 90px;
   height: 30px;
@@ -10518,3 +10620,19 @@ dialog.sub-sheet::backdrop {
   color: var(--sched-text-2);
 }
 /* ── End Schedule editor ───────────────────────────────────────────── */
+
+.mcp-entry-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warn);
+  border: 1px solid currentColor;
+}
+.mcp-entry-auto .icon {
+  font-size: 11px;
+}

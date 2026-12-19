@@ -267,6 +267,7 @@ const settings = createSettingsPane(
     silenceWarnings: setSilenceWarnings,
     silenceErrors: setSilenceErrors,
     maxLogLines: setMaxLogLines,
+    interactiveTerminal: byId('set-interactive-terminal', HTMLInputElement),
     notifySuccess: setNotifySuccess,
     showHiddenGroupsFold: setShowHiddenGroupsFold,
     showHiddenWorkflowsFold: setShowHiddenWorkflowsFold,

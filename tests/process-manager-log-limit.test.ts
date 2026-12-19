@@ -65,7 +65,10 @@ function push(pm: InstanceType<typeof ProcessManager>, count: number): void {
 describe('src/process-manager.ts — log limit', () => {
   beforeEach(() => {
     current = group(100);
-    settings = { maxLogLines: 10_000 } as GlobalSettings;
+    settings = {
+      maxLogLines: 10_000,
+      interactiveTerminal: false,
+    } as GlobalSettings;
   });
 
   describe('getLogLimit', () => {

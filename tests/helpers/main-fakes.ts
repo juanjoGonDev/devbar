@@ -255,7 +255,15 @@ export function makeSettings(
     showHiddenWorkflowsFold: false,
     autoUpdate: true,
     resumeWindow: '10m',
-    mcp: { enabled: false, transport: 'stdio', auditRetentionDays: 30 },
+    interactiveTerminal: false,
+    mcp: {
+      enabled: false,
+      transport: 'stdio',
+      auditRetentionDays: 30,
+      escalationMinSeconds: 60,
+      autonomyMaxHours: 0,
+      askDefaultTimeoutSecs: 60,
+    },
     ...overrides,
   };
 }

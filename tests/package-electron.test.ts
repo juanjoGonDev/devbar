@@ -98,6 +98,14 @@ describe('scripts/package-electron.ts', () => {
       expect(options.appBundleId).toBe('io.github.juanjogondev.devbar');
     });
 
+    it('keeps node-pty outside the asar, where its helper can run', async () => {
+      const options = await packageOptions(['arm64', 'out']);
+      expect(options.asar).toEqual({
+        unpack: '**/{.**,**}/**/*.node',
+        unpackDir: 'node_modules/node-pty',
+      });
+    });
+
     it('resolves a relative output directory against the working directory', async () => {
       const options = await packageOptions([
         'arm64',

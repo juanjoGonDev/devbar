@@ -205,6 +205,14 @@ jobs:
           tests/postpone-choices.test.ts
           tests/gh-issue.test.ts
 
+      # A real pseudo-terminal per OS (ConPTY on Windows), on its own so its
+      # consoles never race the Ctrl+C tests above.
+      - name: Tests — interactive terminal
+        run: >-
+          pnpm test
+          tests/process-manager-pty-real.test.ts
+          tests/process-pty-child.test.ts
+
       - name: Build and verify macOS release
         if: matrix.os == 'macos'
         run: pnpm run release:mac

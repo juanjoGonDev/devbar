@@ -7,6 +7,7 @@
  * wrapper's `start /b` server, a turbo or Gradle daemon) stays — a known
  * limitation, the user's to stop.
  */
+import { isPtyChild } from './pty-child.js';
 import { isWin } from '../platform.js';
 import {
   windowsJobs,
@@ -66,6 +67,15 @@ export class ServiceJobs {
   attach(child: object, pid: number | undefined, make: JobFactory | null) {
     const job = pid && make ? make(pid) : null;
     if (job) this.jobs.set(child, job);
+  }
+
+  attachWhenKnown(
+    child: object & { pid?: number | undefined },
+    make: JobFactory | null,
+  ) {
+    if (isPtyChild(child) && !child.pid)
+      return child.whenPid((pid) => this.attach(child, pid, make));
+    this.attach(child, child.pid, make);
   }
 
   get(child: object): WindowsJob | null {

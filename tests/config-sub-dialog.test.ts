@@ -143,6 +143,51 @@ describe('renderer/config/sub-dialog.ts', () => {
       input('sf-confirm').dispatchEvent(new Event('change'));
       expect(el('sf-confirm-details').style.display).toBe('none');
     });
+    it('shows the confirmation reason with its count, only while it asks first', async () => {
+      await open({
+        commands: [
+          command('api', { confirm: true, confirmReason: 'Borra la base' }),
+        ],
+      });
+      click(editButtonIn('.sub-item-list[data-kind="command"] .sub-item-row'));
+      expect(input('sf-confirm-reason').value).toBe('Borra la base');
+      expect(el('sf-confirm-reason-count').textContent).toBe('13/140');
+      expect(el('sf-confirm-reason-row').style.display).toBe('');
+      input('sf-confirm-reason').value = 'Otra';
+      input('sf-confirm-reason').dispatchEvent(new Event('input'));
+      expect(el('sf-confirm-reason-count').textContent).toBe('4/140');
+      input('sf-confirm').checked = false;
+      input('sf-confirm').dispatchEvent(new Event('change'));
+      expect(el('sf-confirm-reason-row').style.display).toBe('none');
+    });
+
+    it('saves the reason only when the item asks first', async () => {
+      await open({});
+      click(addButton('Añadir acción'));
+      input('sf-name').value = 'seed';
+      input('sf-confirm').checked = true;
+      input('sf-confirm').dispatchEvent(new Event('change'));
+      input('sf-confirm-reason').value = '  Borra la base  ';
+      const saves = recordApiCalls('saveAction');
+      submit();
+      expect(payload(saves).confirmReason).toBe('Borra la base');
+    });
+
+    it('drops the reason of an item that no longer asks first', async () => {
+      await open({
+        preScripts: [
+          preScript('migrar', { confirm: true, confirmReason: 'Borra' }),
+        ],
+      });
+      click(
+        editButtonIn('.sub-item-list[data-kind="prescript"] .sub-item-row'),
+      );
+      input('sf-confirm').checked = false;
+      input('sf-confirm').dispatchEvent(new Event('change'));
+      const saves = recordApiCalls('savePreScript');
+      submit();
+      expect(payload(saves)).not.toHaveProperty('confirmReason');
+    });
   });
 
   describe('opening for an action', () => {
@@ -426,6 +471,25 @@ describe('renderer/config/sub-dialog.ts', () => {
         startupEntries({ blocks: [], edges: [] }),
       );
       expect(toastText()).toBe('Pre-script guardado');
+    });
+
+    it('writes the terminal choice only when one is picked', async () => {
+      await open({});
+      click(addButton('Añadir acción'));
+      input('sf-name').value = 'seed';
+      expect(el<HTMLSelectElement>('sf-terminal').value).toBe('');
+      const saves = recordApiCalls('saveAction');
+      submit();
+      expect(payload(saves)).not.toHaveProperty('terminal');
+    });
+
+    it('sends the classic mode for an item that opts out of the terminal', async () => {
+      await open({});
+      click(addButton('Añadir pre-script'));
+      el<HTMLSelectElement>('sf-terminal').value = 'pipe';
+      const saves = recordApiCalls('savePreScript');
+      submit();
+      expect(payload(saves).terminal).toBe('pipe');
     });
 
     it('sends a null timeout when the field is empty', async () => {

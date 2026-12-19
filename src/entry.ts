@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { isBridgeLaunch } from './mcp/launch.js';
+import { isAskLaunch, isBridgeLaunch } from './mcp/launch.js';
 
 /**
  * The app's entry point (package.json `main`). Assistants run the MCP bridge
@@ -14,10 +14,16 @@ import { isBridgeLaunch } from './mcp/launch.js';
  */
 const defaultApp = process.defaultApp === true;
 
-if (isBridgeLaunch(process.argv, defaultApp)) {
+const nodeScript = isBridgeLaunch(process.argv, defaultApp)
+  ? 'bridge'
+  : isAskLaunch(process.argv, defaultApp)
+    ? 'ask'
+    : null;
+
+if (nodeScript) {
   if (process.platform === 'win32' && !process.env.ELECTRON_RUN_AS_NODE) {
     // Electron's Windows main process exposes process.stdin as an EOF stream.
-    // Run the bridge in Node mode so it receives the assistant's stdio.
+    // Run the script in Node mode so it receives the caller's stdio.
     const cliIndex = defaultApp ? 2 : 1;
     const child = spawn(process.execPath, process.argv.slice(cliIndex), {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
@@ -26,9 +32,10 @@ if (isBridgeLaunch(process.argv, defaultApp)) {
     });
 
     child.once('error', (error) => {
-      console.error('Could not start the MCP bridge:', error);
+      console.error('Could not start the DevBar command:', error);
       process.exit(1);
     });
     child.once('exit', (code) => process.exit(code ?? 1));
-  } else await import('./mcp/cli.js');
+  } else if (nodeScript === 'bridge') await import('./mcp/cli.js');
+  else await import('./ask/cli.js');
 } else await import('./main.js');

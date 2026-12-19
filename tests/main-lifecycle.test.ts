@@ -28,6 +28,7 @@ function emitterHarness(overrides: Partial<ProcessEventDeps> = {}) {
     broadcast: () => calls.push('broadcast'),
     toast: (kind, message) => toasts.push({ kind, message }),
     broadcastLog: () => calls.push('broadcastLog'),
+    broadcastTerminal: () => calls.push('broadcastTerminal'),
     branchesChanged: (path) => calls.push(`branches:${path}`),
     claimScheduledAction: () => scheduled,
     showCompletionNotification: (_title, body) => notices.push(body),
@@ -61,6 +62,12 @@ describe('src/main/lifecycle.ts', () => {
       const h = emitterHarness();
       h.listeners.get('log')?.({ id: 'cmd:g1:web', entry });
       expect(h.calls).toEqual(['broadcastLog']);
+    });
+
+    it('forwards raw terminal output', () => {
+      const h = emitterHarness();
+      h.listeners.get('terminal')?.({ id: 'cmd:g1:web', data: 'x', end: 1 });
+      expect(h.calls).toEqual(['broadcastTerminal']);
     });
 
     it('forwards a repository change', () => {

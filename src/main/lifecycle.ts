@@ -28,6 +28,10 @@ interface ProcessEventSource {
     listener: (payload: { id: string; entry: LogEntry }) => void,
   ): unknown;
   on(
+    event: 'terminal',
+    listener: (payload: { id: string; data: string; end: number }) => void,
+  ): unknown;
+  on(
     event: 'action:done',
     listener: (payload: {
       processId: string;
@@ -46,6 +50,11 @@ export interface ProcessEventDeps {
   broadcast: () => void;
   toast: (kind: string, message: string) => void;
   broadcastLog: (payload: { id: string; entry: LogEntry }) => void;
+  broadcastTerminal: (payload: {
+    id: string;
+    data: string;
+    end: number;
+  }) => void;
   branchesChanged: (repoPath: string) => void;
   /** True exactly once per scheduled action, on its `action:done`. */
   claimScheduledAction: (processId: string) => boolean;
@@ -60,6 +69,9 @@ export function wireProcessEvents(deps: ProcessEventDeps): void {
     deps.trackResume();
   });
   deps.processManager.on('log', (payload) => deps.broadcastLog(payload));
+  deps.processManager.on('terminal', (payload) =>
+    deps.broadcastTerminal(payload),
+  );
   deps.processManager.on(
     'action:done',
     ({ processId, code, group, target }) => {

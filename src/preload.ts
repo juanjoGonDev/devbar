@@ -68,6 +68,13 @@ const api: DevBarApi = {
   getMergedSources: (groupId) =>
     ipcRenderer.invoke('logs:getMergedSources', groupId),
   clearLogs: (processId) => ipcRenderer.invoke('logs:clear', processId),
+  getTerminal: (processId) =>
+    ipcRenderer.invoke('terminal:snapshot', processId),
+  writeTerminal: (processId, data) =>
+    ipcRenderer.invoke('terminal:write', processId, data),
+  resizeTerminal: (processId, cols, rows) =>
+    ipcRenderer.invoke('terminal:resize', processId, cols, rows),
+  openTerminalLink: (url) => ipcRenderer.invoke('terminal:openLink', url),
   listLogs: () => ipcRenderer.invoke('logs:list'),
   isDev: () => ipcRenderer.invoke('app:isDev'),
   // Thin invokers; the simulation logic lives in src/dev, which packaged
@@ -165,6 +172,9 @@ const api: DevBarApi = {
   onRemotePairRequest: (cb) => subscribe('remote:pairRequest', cb),
   onRemotePairRequestClosed: (cb) => subscribe('remote:pairRequestClosed', cb),
   getMcpState: () => ipcRenderer.invoke('mcp:getState'),
+  getAskCommand: () => ipcRenderer.invoke('askCommand:status'),
+  installAskCommand: () => ipcRenderer.invoke('askCommand:install'),
+  uninstallAskCommand: () => ipcRenderer.invoke('askCommand:uninstall'),
   getMcpTemporary: () => ipcRenderer.invoke('mcp:temporary'),
   onMcpTemporary: (cb) => subscribe('mcp:temporary', cb),
   setMcpEnabled: (enabled) => ipcRenderer.invoke('mcp:setEnabled', { enabled }),
@@ -237,11 +247,16 @@ const api: DevBarApi = {
       decision,
       ...extras,
     }),
+  onPrescriptConfirmContext: (cb) => subscribe('prescriptConfirm:context', cb),
   quit: () => ipcRenderer.invoke('app:quit'),
   // Static platform value (not IPC) so renderers can adapt their text to the
   // OS synchronously at load time.
   platform: process.platform,
   arch: process.arch,
+  systemVersion:
+    typeof process.getSystemVersion === 'function'
+      ? process.getSystemVersion()
+      : '',
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   getChangelog: () => ipcRenderer.invoke('updates:changelog'),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
@@ -265,6 +280,7 @@ const api: DevBarApi = {
   onThemeChange: (cb) => subscribe('settings:theme', cb),
   onSettingsChange: (cb) => subscribe('settings:changed', cb),
   onLog: (cb) => subscribe('logs:line', cb),
+  onTerminalData: (cb) => subscribe('terminal:data', cb),
   onLogsSelect: (cb) => subscribe('logs:select', cb),
   onBranchesChanged: (cb) => subscribe('branches:changed', cb),
   onActionDone: (cb) => subscribe('action:done', cb),

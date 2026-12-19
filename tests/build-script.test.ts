@@ -65,6 +65,13 @@ function makeRoot(): string {
     join(root, 'node_modules', 'lucide-static', 'font', 'lucide.woff2'),
     'lucide-payload',
   );
+  mkdirSync(join(root, 'node_modules', '@xterm', 'xterm', 'css'), {
+    recursive: true,
+  });
+  writeFileSync(
+    join(root, 'node_modules', '@xterm', 'xterm', 'css', 'xterm.css'),
+    '.xterm{}',
+  );
   return root;
 }
 
@@ -73,6 +80,7 @@ interface BuildRun {
   events: string[];
   bundles: { entry: string; outfile: string }[];
   remoteBundles: { entry: string; outfile: string }[];
+  terminalBundles: { entry: string; outfile: string }[];
   staleAtFirstCompile: boolean | null;
 }
 
@@ -80,6 +88,7 @@ async function build(root: string): Promise<BuildRun> {
   const events: string[] = [];
   const bundles: { entry: string; outfile: string }[] = [];
   const remoteBundles: { entry: string; outfile: string }[] = [];
+  const terminalBundles: { entry: string; outfile: string }[] = [];
   let staleAtFirstCompile: boolean | null = null;
   await buildApp(root, {
     compile: (project) => {
@@ -109,8 +118,20 @@ async function build(root: string): Promise<BuildRun> {
       writeFileSync(outfile, 'bundle');
       return Promise.resolve();
     },
+    bundleTerminal: (entry, outfile) => {
+      events.push('bundle-terminal');
+      terminalBundles.push({ entry, outfile });
+      return Promise.resolve();
+    },
   });
-  return { root, events, bundles, remoteBundles, staleAtFirstCompile };
+  return {
+    root,
+    events,
+    bundles,
+    remoteBundles,
+    terminalBundles,
+    staleAtFirstCompile,
+  };
 }
 
 describe('scripts/build.ts', () => {
@@ -130,6 +151,7 @@ describe('scripts/build.ts', () => {
         'compile:tsconfig.node.json',
         'bundle',
         'bundle-remote',
+        'bundle-terminal',
       ]);
     });
 
@@ -269,6 +291,29 @@ describe('scripts/build.ts', () => {
       ).toBe(false);
     });
 
+    it('bundles the terminal host over its tsc emit and ships the xterm stylesheet', async () => {
+      const run = await build(makeRoot());
+      const out = join(run.root, 'build', 'renderer');
+      expect(run.terminalBundles).toEqual([
+        {
+          entry: join(run.root, 'renderer', 'terminal', 'xterm-host.ts'),
+          outfile: join(out, 'terminal', 'xterm-host.js'),
+        },
+      ]);
+      expect(readFileSync(join(out, 'xterm.css'), 'utf8')).toBe('.xterm{}');
+    });
+
+    it('refuses to build when the xterm stylesheet is missing from node_modules', async () => {
+      const root = makeRoot();
+      rmSync(join(root, 'node_modules', '@xterm'), {
+        recursive: true,
+        force: true,
+      });
+      await expect(build(root)).rejects.toThrow(
+        /xterm\.js stylesheet missing.*pnpm install/s,
+      );
+    });
+
     it('copies assets recursively, subdirectories included', async () => {
       const run = await build(makeRoot());
       expect(
@@ -286,7 +331,7 @@ describe('scripts/build.ts', () => {
       const root = makeRoot();
       rmSync(join(root, 'build'), { recursive: true, force: true });
       const run = await build(root);
-      expect(run.events).toHaveLength(4);
+      expect(run.events).toHaveLength(5);
       expect(existsSync(join(run.root, 'build', 'renderer', 'tray.html'))).toBe(
         true,
       );
@@ -366,6 +411,22 @@ describe('scripts/build.ts', () => {
       expect(emitted).not.toMatch(/^\s*import\b/m);
       expect(emitted).not.toMatch(/from\s*["']@noble/);
       expect(emitted).not.toMatch(/require\(/);
+    }, 30_000);
+
+    it('bundles the real terminal host with xterm.js inside it', async () => {
+      const root = makeRoot();
+      const outfile = join(root, 'build', 'renderer', 'terminal', 'host.js');
+      const repo = join(import.meta.dirname, '..');
+
+      await defaultBuildDeps(repo).bundleTerminal(
+        join(repo, 'renderer', 'terminal', 'xterm-host.ts'),
+        outfile,
+      );
+
+      const emitted = readFileSync(outfile, 'utf8');
+      expect(emitted).toContain('mountTerminal');
+      expect(emitted).not.toMatch(/from\s*["']@xterm/);
+      expect(emitted).not.toMatch(/^\s*import\b/m);
     }, 30_000);
   });
 });

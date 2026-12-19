@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { autonomyOff } from '../src/main/mcp/autonomy-model.js';
 import type {
   McpClient,
   McpClientKind,
@@ -388,10 +389,17 @@ describe('src/main/mcp/client-store.ts', () => {
           createdAt: 0,
           lastUsedAt: null,
           callsToday: 0,
-          scopes: { read: true, control: true, workflows: true, config: true },
+          scopes: {
+            read: true,
+            control: true,
+            workflows: true,
+            config: true,
+            ask: true,
+          },
           confirm: { control: 'never', workflows: 'always', config: 'always' },
           groups: ['g1'],
           redactSecrets: true,
+          autonomy: autonomyOff(),
         },
       ]);
     });
