@@ -53,6 +53,17 @@ function kindGroups(mode: 'single' | 'multi' = 'multi'): Group[] {
       commands: [
         { id: 'api', name: 'API', command: 'node server.js' },
         { id: 'worker', name: 'Worker', command: 'node worker.js' },
+        {
+          id: 'db',
+          name: 'DB',
+          command: 'docker compose up -d',
+          lifecycle: {
+            persistent: false,
+            check: 'docker compose ps -q',
+            checkNeedsOutput: true,
+            stop: 'docker compose down',
+          },
+        },
       ],
     }),
   ];
@@ -282,6 +293,48 @@ describe('renderer/pipeline-editor.ts', () => {
       expect(labelled('Segundos como máximo').value).toBe('60');
       expect(inspectorInput('Dejar en marcha').checked).toBe(true);
       expect(query('.pl-inspector-warning').hidden).toBe(true);
+    });
+
+    it('offers to wait for the check only on a command that has one', async () => {
+      await openMixed();
+      click(node('API'));
+      expect(
+        inspectorInput('Su comprobación pasa').closest('label')?.hidden,
+      ).toBe(true);
+      expect(textOf(query('.pl-inspector-persistent'))).toBe('persistente');
+    });
+
+    it('writes a wait for the check of a command that ends but keeps running', async () => {
+      const pipeline = graph(
+        [
+          {
+            id: 'a',
+            scripts: [defaultCommandNode('back', 'db')],
+            x: 300,
+            y: 40,
+            requireAll: true,
+          },
+        ],
+        ['trigger>a'],
+      );
+      const { win } = await openWith(pipeline, {
+        groups: kindGroups(),
+        entries: entriesFor(pipeline),
+      });
+      expect(textOf(node('DB').querySelector('.pipeline-node-badge'))).toBe(
+        'sigue fuera',
+      );
+      click(node('DB'));
+      expect(textOf(query('.pl-inspector-persistent'))).toBe(
+        'termina y sigue fuera',
+      );
+      const check = inspectorInput('Su comprobación pasa');
+      expect(check.closest('label')?.hidden).toBe(false);
+      change(check);
+      const stored = await written(win);
+      expect(stored.blocks[0]?.scripts[0]).toMatchObject({
+        ready: { on: 'check' },
+      });
     });
 
     it('writes a new operation and keeps the node selected', async () => {

@@ -27,10 +27,12 @@ import {
   pipelineRefKey,
 } from '../../src/pipeline-graph.js';
 import type {
+  CommandNodeRef,
   Pipeline,
   PipelineBlock,
   PipelineNodeRef,
 } from '../../src/domain-types.js';
+import { isLauncher } from '../../src/command-lifecycle.js';
 import type { Point } from './viewport.js';
 import { spinPhase } from '../spin-phase.js';
 
@@ -215,6 +217,11 @@ function nodeTile(resolved: ResolvedNode): HTMLElement {
   return tile;
 }
 
+function commandBadge(ref: CommandNodeRef, resolved: ResolvedNode): string {
+  const command = resolved.group?.commands.find((c) => c.id === ref.commandId);
+  return command && isLauncher(command) ? 'sigue fuera' : 'persistente';
+}
+
 function node(
   input: WorldInput,
   block: PipelineBlock,
@@ -245,7 +252,9 @@ function node(
     text.append(el('span', 'pipeline-node-name', name), line);
     card.append(nodeTile(resolved), text);
     if (isCommandRef(ref))
-      card.append(el('span', 'pipeline-node-badge', 'persistente'));
+      card.append(
+        el('span', 'pipeline-node-badge', commandBadge(ref, resolved)),
+      );
     card.setAttribute(
       'aria-label',
       `${nodeLabel(resolved, meta)}${runs ? '' : ', sin conectar'}`,

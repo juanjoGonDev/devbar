@@ -30,6 +30,16 @@ Todas las novedades relevantes de DevBar. El formato sigue
 - **Panel «Añadir al workflow» más ordenado.** Cada sección y cada grupo se
   pliega y despliega con un clic; plegado, indica cuántos elementos guarda.
   DevBar recuerda lo que plegaste y, al buscar, abre los grupos que coinciden.
+- **Comandos que terminan pero dejan algo en marcha.** En «Ciclo de vida»
+  puedes indicar que un comando, como `docker compose up -d`, termina pero
+  sigue en marcha fuera de DevBar. Le das una comprobación (por ejemplo,
+  `docker compose ps --status running -q` con «Solo cuenta si muestra algo»)
+  y un comando de parada (`docker compose down`). DevBar lo muestra en marcha
+  mientras la comprobación pase, lo detecta al abrirse si ya estaba en marcha,
+  «Detener» ejecuta su comando de parada y cerrar DevBar no lo detiene.
+- **Más formas de saber que un comando está listo.** Un workflow puede esperar
+  a que pase la comprobación del comando, y la espera por puerto ya funciona
+  aunque el puerto lo abra otro proceso, como Docker.
 
 ## [0.19.0] - 2026-12-10
 

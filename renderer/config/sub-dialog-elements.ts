@@ -70,6 +70,23 @@ export function subDialogElements(): {
       submitLabel: byId<HTMLElement>('sf-submit-label', HTMLElement),
       submitKey: byId<HTMLElement>('sf-submit-key', HTMLElement),
       deleteBtn: byId<HTMLButtonElement>('sf-delete', HTMLButtonElement),
+      lifecycle: {
+        modes: [
+          byId<HTMLInputElement>('sf-lifecycle-persistent', HTMLInputElement),
+          byId<HTMLInputElement>('sf-lifecycle-launcher', HTMLInputElement),
+        ],
+        launcherHint: byId<HTMLElement>(
+          'sf-lifecycle-launcher-hint',
+          HTMLElement,
+        ),
+        check: byId<HTMLInputElement>('sf-lifecycle-check', HTMLInputElement),
+        checkNeedsOutput: byId<HTMLInputElement>(
+          'sf-lifecycle-check-output',
+          HTMLInputElement,
+        ),
+        stopField: byId<HTMLElement>('sf-lifecycle-stop-field', HTMLElement),
+        stop: byId<HTMLInputElement>('sf-lifecycle-stop', HTMLInputElement),
+      },
       link: {
         modes: [
           byId<HTMLInputElement>('sf-link-mode-auto', HTMLInputElement),

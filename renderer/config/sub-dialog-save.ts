@@ -5,6 +5,7 @@ import {
 import type {
   Action,
   Command,
+  CommandLifecycle,
   CommandLink,
   EnvEntry,
   PreScript,
@@ -39,6 +40,7 @@ export interface SubFormData {
   schedule: Schedule;
   /** Commands only: what «abrir» opens. */
   link: CommandLink;
+  lifecycle: CommandLifecycle;
   terminal: TerminalChoice | null;
 }
 
@@ -103,6 +105,7 @@ export async function persistItem(
           ? item.silencedPatterns
           : { warn: [], error: [] },
       link: data.link,
+      lifecycle: data.lifecycle,
       ...terminalOf(data),
     });
     return null;

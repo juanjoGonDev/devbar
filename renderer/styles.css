@@ -10235,7 +10235,8 @@ dialog.sub-sheet::backdrop {
    The «Enlace» section of a command: the mode segment, the detected port
    card, the path input behind a muted host:port prefix, and the custom
    URL's inline error. */
-.sheet-link-modes {
+.sheet-link-modes,
+.sheet-lifecycle-modes {
   align-self: flex-start;
 }
 .sheet-link-pane {
@@ -10243,7 +10244,9 @@ dialog.sub-sheet::backdrop {
   flex-direction: column;
   gap: 12px;
 }
-.sheet-link-pane[hidden] {
+.sheet-link-pane[hidden],
+#sf-lifecycle-launcher-hint[hidden],
+#sf-lifecycle-stop-field[hidden] {
   display: none;
 }
 .sheet-link-detected {
