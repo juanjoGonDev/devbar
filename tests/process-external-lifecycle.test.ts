@@ -38,8 +38,10 @@ function setup(
   const logs: LogEntry[] = [];
   const calls: string[] = [];
   let child = false;
+  let current = lifecycle;
   const host: ExternalHost = {
-    target: () => (lifecycle ? { lifecycle, cwd: '/tmp', env: {} } : null),
+    target: () =>
+      current ? { lifecycle: current, cwd: '/tmp', env: {} } : null,
     status: (id) => status.get(id) ?? 'stopped',
     hasChild: () => child,
     update: (id, patch) => {
@@ -72,6 +74,7 @@ function setup(
     logs,
     calls,
     setChild: (value: boolean) => (child = value),
+    setLifecycle: (value: CommandLifecycle | null) => (current = value),
     lines: () => logs.map((entry) => entry.line),
   };
 }
@@ -251,7 +254,7 @@ describe('src/process/external-lifecycle.ts', () => {
     t.external.shutdown();
   });
 
-  it('reports a declined stop command as a failed stop once its process has ended', async () => {
+  it('reports a declined stop command as a refused stop without an error once its process has ended', async () => {
     const t = setup({ ...DOCKER, persistent: true });
     t.status.set('cmd:g:c', 'stopped');
     t.external.confirmStop = () => Promise.resolve(false);
@@ -265,7 +268,33 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(result.ok).toBe(false);
     expect(t.calls).not.toContain(DOCKER.stop);
     expect(t.status.get('cmd:g:c')).toBe('stopped');
-    expect(t.lines().at(-1)).toMatch(/Parada cancelada/);
+    expect(t.errors.get('cmd:g:c')).toBeNull();
+    expect(t.lines().at(-1)).toBe(
+      '■ Detenido; no se ha ejecutado su comando de parada',
+    );
+  });
+
+  it('runs no stop command that changed or was removed while it was being confirmed', async () => {
+    for (const next of [{ ...DOCKER, stop: 'docker compose down -v' }, null]) {
+      const t = setup();
+      t.status.set('cmd:g:c', 'running');
+      await t.external.launched('cmd:g:c');
+      t.external.confirmStop = () => {
+        t.setLifecycle(next);
+        return Promise.resolve(true);
+      };
+
+      const result = await t.external.stop('cmd:g:c');
+
+      expect(result).toMatchObject({ ok: false });
+      expect(
+        t.calls.some((line) => line.startsWith('docker compose down')),
+      ).toBe(false);
+      expect(t.lines().join('\n')).toMatch(
+        /ha cambiado mientras se confirmaba/,
+      );
+      t.external.shutdown();
+    }
   });
 
   it('keeps a service running while its stop waits for an answer, and lets quitting go on', async () => {

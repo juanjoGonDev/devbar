@@ -213,8 +213,9 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
                   ),
               );
             for (const p of others) {
-              await processManager.stop(p);
-              if (processManager.getState(p).status !== 'stopped') return false;
+              const result = await processManager.stop(p);
+              if (!result.ok || processManager.getState(p).status !== 'stopped')
+                return false;
             }
           }
           try {

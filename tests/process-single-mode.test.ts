@@ -33,7 +33,7 @@ describe('src/process/single-mode.ts', () => {
     const live = { ...statuses };
     const stop = vi.fn((pid: string) => {
       live[pid] = 'stopped';
-      return Promise.resolve();
+      return Promise.resolve({ ok: true });
     });
     const alone = await stopSingleModeSiblings(group, 'cmd:g:c', {
       getState: (pid) => ({ status: live[pid] ?? 'stopped' }),
@@ -45,9 +45,24 @@ describe('src/process/single-mode.ts', () => {
 
   it('gives up at the first sibling still alive after its stop', async () => {
     const group = normalizeGroup({ id: 'g', mode: 'single', commands });
-    const stop = vi.fn(() => Promise.resolve());
+    const stop = vi.fn(() => Promise.resolve({ ok: true }));
     const alone = await stopSingleModeSiblings(group, 'cmd:g:c', {
       getState: (pid) => ({ status: statusOf(pid) }),
+      stop,
+    });
+    expect(alone).toBe(false);
+    expect(stop.mock.calls).toEqual([['cmd:g:a']]);
+  });
+
+  it('gives up when a sibling stop was refused even though its process ended', async () => {
+    const group = normalizeGroup({ id: 'g', mode: 'single', commands });
+    const live = { ...statuses };
+    const stop = vi.fn((pid: string) => {
+      live[pid] = 'stopped';
+      return Promise.resolve({ ok: false });
+    });
+    const alone = await stopSingleModeSiblings(group, 'cmd:g:c', {
+      getState: (pid) => ({ status: live[pid] ?? 'stopped' }),
       stop,
     });
     expect(alone).toBe(false);

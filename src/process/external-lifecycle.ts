@@ -42,6 +42,9 @@ export interface ExternalOptions {
 }
 
 const DECLINED = 'Parada cancelada: no se ha ejecutado su comando';
+const CHANGED =
+  'El comando ha cambiado mientras se confirmaba: no se ha ejecutado su parada';
+const LEFT_OUTSIDE = 'Detenido; no se ha ejecutado su comando de parada';
 
 class Asker {
   private readonly controller = new AbortController();
@@ -319,17 +322,16 @@ export class ExternalLifecycle {
     }
     const waits = onFailure === 'running' && this.confirmStop !== null;
     if (!waits) this.host.update(id, { status: 'stopping', lastError: null });
-    if (!(await this.confirmed(id, line, signal))) {
-      const error = DECLINED;
-      this.host.log(id, sysLine(`■ ${error}`, 'warn'));
-      this.settle(id, onFailure, onFailure === 'running' ? null : error);
-      return { ok: false, error };
-    }
+    if (!(await this.confirmed(id, line, signal)))
+      return this.decline(id, onFailure, DECLINED);
+    const fresh = this.host.target(id);
+    if (!fresh || fresh.lifecycle.stop !== line)
+      return this.decline(id, onFailure, CHANGED);
     if (waits) this.host.update(id, { status: 'stopping', lastError: null });
     this.host.log(id, sysLine(`■ Deteniendo con: ${line}`));
     const result = await this.run(line, {
-      cwd: target.cwd,
-      env: target.env,
+      cwd: fresh.cwd,
+      env: fresh.env,
       timeoutMs: STOP_TIMEOUT_MS,
       onLine: (text, stream) =>
         this.host.log(id, { ts: Date.now(), stream, level: null, line: text }),
@@ -361,6 +363,25 @@ export class ExternalLifecycle {
     } finally {
       this.asking.delete(id);
     }
+  }
+
+  private decline(
+    id: string,
+    onFailure: ProcessStatus,
+    error: string,
+  ): StopResult {
+    if (onFailure === 'running') {
+      this.host.log(id, sysLine(`■ ${error}`, 'warn'));
+      this.settle(id, onFailure, null);
+    } else {
+      this.forget(id);
+      this.host.log(
+        id,
+        sysLine(`■ ${error === DECLINED ? LEFT_OUTSIDE : error}`, 'warn'),
+      );
+      this.host.update(id, { status: 'stopped', lastError: null });
+    }
+    return { ok: false, error };
   }
 
   private settle(
