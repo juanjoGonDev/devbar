@@ -30,13 +30,19 @@ describe('src/command-lifecycle.ts', () => {
     });
   });
 
-  it('drops the stop command of a persistent command and the output rule without a check', () => {
+  it('keeps the stop command of a persistent command, as for a foreground docker compose up', () => {
     expect(
       normalizeLifecycle({
         persistent: true,
         checkNeedsOutput: true,
         stop: 'docker compose down',
       }),
+    ).toEqual({ ...PERSISTENT_LIFECYCLE, stop: 'docker compose down' });
+  });
+
+  it('drops the output rule without a check', () => {
+    expect(
+      normalizeLifecycle({ persistent: true, checkNeedsOutput: true }),
     ).toEqual(PERSISTENT_LIFECYCLE);
   });
 

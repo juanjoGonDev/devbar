@@ -107,10 +107,24 @@ export class ExternalLifecycle {
     );
   }
 
-  stop(id: string): Promise<StopResult> {
+  after(
+    id: string,
+    wasLive: boolean,
+    stopping: Promise<StopResult>,
+  ): Promise<StopResult> {
+    const line = this.host.target(id)?.lifecycle.stop ?? null;
+    if (!wasLive || line === null) return stopping;
+    return stopping.then((result) =>
+      result.ok ? this.stop(id, 'stopped') : result,
+    );
+  }
+
+  stop(id: string, onFailure: ProcessStatus = 'running'): Promise<StopResult> {
     const inFlight = this.stops.get(id);
     if (inFlight) return inFlight;
-    const stopping = this.runStop(id).finally(() => this.stops.delete(id));
+    const stopping = this.runStop(id, onFailure).finally(() =>
+      this.stops.delete(id),
+    );
     this.stops.set(id, stopping);
     return stopping;
   }
@@ -147,7 +161,10 @@ export class ExternalLifecycle {
     this.schedule(id);
   }
 
-  private async runStop(id: string): Promise<StopResult> {
+  private async runStop(
+    id: string,
+    onFailure: ProcessStatus,
+  ): Promise<StopResult> {
     const target = this.host.target(id);
     const line = target?.lifecycle.stop ?? null;
     if (!target || line === null) {
@@ -181,7 +198,7 @@ export class ExternalLifecycle {
       ? 'El comando de parada no ha terminado a tiempo'
       : `El comando de parada ha fallado (${result.error ?? `salida ${result.code ?? '?'}`})`;
     this.host.log(id, sysLine(`✕ ${error}`, 'error'));
-    this.host.update(id, { status: 'running', lastError: error });
+    this.host.update(id, { status: onFailure, lastError: error });
     return { ok: false, error };
   }
 }

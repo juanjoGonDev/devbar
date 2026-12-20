@@ -210,7 +210,7 @@ export const COMMAND_INPUT = {
         .nullable()
         .optional()
         .describe(
-          'Non-persistent only: command DevBar runs to stop it (e.g. `docker compose down`).',
+          'Command DevBar runs when it is stopped, after ending its process if still alive (e.g. `docker compose down`). Quitting DevBar does not run it.',
         ),
     })
     .optional(),

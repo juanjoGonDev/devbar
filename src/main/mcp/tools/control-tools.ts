@@ -314,7 +314,9 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         await ctx.sleep(POLL_MS);
         open = await ready();
       }
-      const ports = portsNow();
+      const owned = portsNow();
+      const ports =
+        owned.length || args.port === undefined ? owned : [{ port: args.port }];
       if (!open)
         throw new ToolError(
           `«${t.target}» no escucha en ${args.port === undefined ? 'ningún puerto' : `el puerto ${args.port}`} tras ${args.timeout ?? 30} s`,

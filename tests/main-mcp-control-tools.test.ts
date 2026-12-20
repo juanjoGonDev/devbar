@@ -342,6 +342,7 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
         timeout: 1,
       });
       expect(found.isError).not.toBe(true);
+      expect(resultData(found)).toEqual([{ port }]);
     } finally {
       server.close();
     }

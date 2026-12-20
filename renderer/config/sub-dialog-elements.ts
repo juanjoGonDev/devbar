@@ -84,7 +84,6 @@ export function subDialogElements(): {
           'sf-lifecycle-check-output',
           HTMLInputElement,
         ),
-        stopField: byId<HTMLElement>('sf-lifecycle-stop-field', HTMLElement),
         stop: byId<HTMLInputElement>('sf-lifecycle-stop', HTMLInputElement),
       },
       link: {

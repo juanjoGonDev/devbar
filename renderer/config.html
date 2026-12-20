@@ -1635,7 +1635,7 @@
                 <span>Solo cuenta si muestra algo</span>
                 <input type="checkbox" id="sf-lifecycle-check-output" />
               </label>
-              <div class="field" id="sf-lifecycle-stop-field" hidden>
+              <div class="field" id="sf-lifecycle-stop-field">
                 <label for="sf-lifecycle-stop">Comando de parada</label>
                 <input
                   id="sf-lifecycle-stop"
@@ -1646,7 +1646,8 @@
                   aria-describedby="sf-lifecycle-stop-hint"
                 />
                 <small class="sheet-hint" id="sf-lifecycle-stop-hint"
-                  >Sin él, «Detener» solo deja de seguirlo.</small
+                  >Se ejecuta al detenerlo, después de parar el proceso si sigue
+                  vivo. Cerrar DevBar no lo ejecuta.</small
                 >
               </div>
             </div>

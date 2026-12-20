@@ -37,6 +37,9 @@ Todas las novedades relevantes de DevBar. El formato sigue
   y un comando de parada (`docker compose down`). DevBar lo muestra en marcha
   mientras la comprobación pase, lo detecta al abrirse si ya estaba en marcha,
   «Detener» ejecuta su comando de parada y cerrar DevBar no lo detiene.
+  Cualquier comando, también uno que se queda en marcha como
+  `docker compose up`, puede tener comando de parada: «Detener» lo ejecuta
+  después de parar el proceso.
 - **Más formas de saber que un comando está listo.** Un workflow puede esperar
   a que pase la comprobación del comando, y la espera por puerto ya funciona
   aunque el puerto lo abra otro proceso, como Docker (también `wait_for_port`

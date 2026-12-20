@@ -30,7 +30,9 @@ export function hasCheck(command: Pick<Command, 'lifecycle'>): boolean {
 }
 
 function isDefaultLifecycle(lifecycle: CommandLifecycle): boolean {
-  return lifecycle.persistent && lifecycle.check === null;
+  return (
+    lifecycle.persistent && lifecycle.check === null && lifecycle.stop === null
+  );
 }
 
 export function normalizeLifecycle(value: unknown): CommandLifecycle {
@@ -42,7 +44,7 @@ export function normalizeLifecycle(value: unknown): CommandLifecycle {
     persistent,
     check,
     checkNeedsOutput: check !== null && raw.checkNeedsOutput === true,
-    stop: persistent ? null : commandLine(raw.stop),
+    stop: commandLine(raw.stop),
   };
 }
 

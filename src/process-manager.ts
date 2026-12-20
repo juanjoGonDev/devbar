@@ -397,7 +397,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
     const ids = this.runningIds().filter((id) => !this.external.isUp(id));
     const results = await Promise.all(
-      ids.map(async (id) => ({ id, result: await this.stop(id) })),
+      ids.map(async (id) => ({ id, result: await this.stopProcess(id) })),
     );
     const failed = results.filter((r) => !r.result.ok).map((r) => r.id);
     // Confirmed-stopped entries (including earlier stopped ones) release
@@ -413,6 +413,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   stop(id: string): Promise<StopResult> {
     if (this.external.isUp(id)) return this.external.stop(id);
+    const wasLive = live(this.getState(id).status);
+    return this.external.after(id, wasLive, this.stopProcess(id));
+  }
+  private stopProcess(id: string): Promise<StopResult> {
     const state = this.states.get(id);
     // A second click, or stopAll during a stop: no second helper or timer.
     const inFlight = state?.child && this.stops.get(state.child);

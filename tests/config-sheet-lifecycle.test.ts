@@ -94,7 +94,7 @@ describe('renderer/config/sheet-lifecycle.ts', () => {
     });
   });
 
-  it('drops the stop command when the command goes back to staying in the foreground', async () => {
+  it('keeps the stop command when the command goes back to staying in the foreground', async () => {
     await open({
       commands: [
         command('db', {
@@ -111,14 +111,14 @@ describe('renderer/config/sheet-lifecycle.ts', () => {
     const persistent = input('sf-lifecycle-persistent');
     persistent.checked = true;
     persistent.dispatchEvent(new Event('change', { bubbles: true }));
-    expect(el<HTMLElement>('sf-lifecycle-stop-field').hidden).toBe(true);
+    expect(el<HTMLElement>('sf-lifecycle-launcher-hint').hidden).toBe(true);
     const saves = recordApiCalls('saveCommand');
     submit();
     expect(payload(saves).lifecycle).toEqual({
       persistent: true,
       check: null,
       checkNeedsOutput: false,
-      stop: null,
+      stop: 'docker compose down',
     });
   });
 });

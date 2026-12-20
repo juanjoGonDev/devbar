@@ -10,7 +10,6 @@ export interface SheetLifecycleElements {
   launcherHint: HTMLElement;
   check: HTMLInputElement;
   checkNeedsOutput: HTMLInputElement;
-  stopField: HTMLElement;
   stop: HTMLInputElement;
 }
 
@@ -31,7 +30,6 @@ export function createSheetLifecycle(
   function paint(): void {
     const launcher = !persistent();
     els.launcherHint.hidden = !launcher;
-    els.stopField.hidden = !launcher;
     els.checkNeedsOutput.disabled = els.check.value.trim() === '';
   }
 
