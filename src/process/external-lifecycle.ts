@@ -154,17 +154,21 @@ export class ExternalLifecycle {
 
   reconcile(): void {
     for (const id of new Set([...this.up, ...this.launches.keys()])) {
-      if (this.isLauncher(id)) continue;
-      this.forget(id);
-      this.host.log(
-        id,
-        sysLine(
-          '■ Ya no termina por su cuenta: DevBar deja de seguirlo, pero lo de fuera puede seguir en marcha',
-          'warn',
-        ),
-      );
-      this.host.update(id, { status: 'stopped' });
+      if (this.isLauncher(id) || this.stops.has(id)) continue;
+      this.release(id);
     }
+  }
+
+  private release(id: string): void {
+    this.forget(id);
+    this.host.log(
+      id,
+      sysLine(
+        '■ Ya no termina por su cuenta: DevBar deja de seguirlo, pero lo de fuera puede seguir en marcha',
+        'warn',
+      ),
+    );
+    this.host.update(id, { status: 'stopped' });
   }
 
   private isLauncher(id: string): boolean {
@@ -278,7 +282,8 @@ export class ExternalLifecycle {
       : `El comando de parada ha fallado (${result.error ?? `salida ${result.code ?? '?'}`})`;
     this.host.log(id, sysLine(`✕ ${error}`, 'error'));
     this.host.update(id, { status: onFailure, lastError: error });
-    if (onFailure === 'running') {
+    if (onFailure === 'running' && !this.isLauncher(id)) this.release(id);
+    else if (onFailure === 'running') {
       this.up.add(id);
       this.schedule(id);
     }

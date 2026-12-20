@@ -205,6 +205,29 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.lines().at(-1)).toMatch(/puede seguir en marcha/);
   });
 
+  it('lets a stop under way decide a command saved as persistent meanwhile', async () => {
+    vi.useFakeTimers();
+    const lifecycle = { ...DOCKER };
+    const t = setup(
+      lifecycle,
+      { [DOCKER.stop ?? '']: [failed(2)] },
+      { [DOCKER.stop ?? '']: 500 },
+    );
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    const stopping = t.external.stop('cmd:g:c');
+
+    lifecycle.persistent = true;
+    t.external.reconcile();
+    expect(t.status.get('cmd:g:c')).toBe('stopping');
+    await vi.advanceTimersByTimeAsync(500);
+    await stopping;
+
+    expect(t.external.isTracked('cmd:g:c')).toBe(false);
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.errors.get('cmd:g:c')).toMatch(/parada ha fallado/);
+  });
+
   it('counts a check that prints nothing as down when it must print something', async () => {
     const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok('  \n')] });
     t.status.set('cmd:g:c', 'running');
