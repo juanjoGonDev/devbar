@@ -49,7 +49,7 @@ export type ConfirmableScript = Pick<
   | 'confirmSecs'
   | 'confirmOnTimeout'
   | 'confirmReason'
->;
+> & { title?: string; confirmLabel?: string };
 
 export interface ConfirmQueueDeps {
   /** Opens the modal for `token`; called AFTER the entry is registered so the
@@ -87,6 +87,7 @@ export interface ConfirmQueue {
     target: Command | Action | null | undefined,
     group: Group | null,
     origin?: RunOrigin,
+    stopLine?: string,
   ) => Promise<boolean>;
   confirmNode: (
     target: Command | Action | null | undefined,

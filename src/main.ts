@@ -183,7 +183,7 @@ const tray = createTrayController({
   ),
 });
 
-const confirms = confirmQueueFor(registry, {
+const confirms = confirmQueueFor(registry, processManager, {
   windows: () => appWindows,
   logo: host.confirmLogo,
   running: () => sessionState.runningSet(processManager, workflowRunner),

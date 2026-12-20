@@ -211,7 +211,7 @@ export const COMMAND_INPUT = {
         .nullable()
         .optional()
         .describe(
-          'Command DevBar runs when it is stopped, after ending its process if still alive (e.g. `docker compose down`). Quitting DevBar does not run it.',
+          'Command DevBar runs when it is stopped, after ending its process if still alive (e.g. `docker compose down`). It asks first when the command asks before starting. Quitting DevBar does not run it.',
         ),
     })
     .optional(),

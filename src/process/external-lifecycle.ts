@@ -51,6 +51,7 @@ export class ExternalLifecycle {
   private readonly launchGraceMs: number;
   private readonly launchRetryMs: number;
   private closed = false;
+  confirmStop: ((id: string, line: string) => Promise<boolean>) | null = null;
 
   constructor(
     private readonly host: ExternalHost,
@@ -263,6 +264,16 @@ export class ExternalLifecycle {
       return { ok: true };
     }
     this.host.update(id, { status: 'stopping', lastError: null });
+    if (this.confirmStop && !(await this.confirmStop(id, line))) {
+      this.host.log(
+        id,
+        sysLine('■ Parada cancelada: no se ha ejecutado su comando', 'warn'),
+      );
+      this.settle(id, onFailure, null);
+      return onFailure === 'running'
+        ? { ok: false, error: 'Parada cancelada' }
+        : { ok: true };
+    }
     this.host.log(id, sysLine(`■ Deteniendo con: ${line}`));
     const result = await this.run(line, {
       cwd: target.cwd,
@@ -281,12 +292,19 @@ export class ExternalLifecycle {
       ? 'El comando de parada no ha terminado a tiempo'
       : `El comando de parada ha fallado (${result.error ?? `salida ${result.code ?? '?'}`})`;
     this.host.log(id, sysLine(`✕ ${error}`, 'error'));
-    this.host.update(id, { status: onFailure, lastError: error });
-    if (onFailure === 'running' && !this.isLauncher(id)) this.release(id);
-    else if (onFailure === 'running') {
-      this.up.add(id);
-      this.schedule(id);
-    }
+    this.settle(id, onFailure, error);
     return { ok: false, error };
+  }
+
+  private settle(
+    id: string,
+    status: ProcessStatus,
+    lastError: string | null,
+  ): void {
+    this.host.update(id, { status, lastError });
+    if (status !== 'running') return;
+    if (!this.isLauncher(id)) return this.release(id);
+    this.up.add(id);
+    this.schedule(id);
   }
 }

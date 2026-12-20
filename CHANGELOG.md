@@ -39,7 +39,8 @@ Todas las novedades relevantes de DevBar. El formato sigue
   «Detener» ejecuta su comando de parada y cerrar DevBar no lo detiene.
   Cualquier comando, también uno que se queda en marcha como
   `docker compose up`, puede tener comando de parada: «Detener» lo ejecuta
-  después de parar el proceso.
+  después de parar el proceso. Si el comando pide confirmación antes de
+  arrancar, también la pide antes de ejecutar su comando de parada.
 - **Más formas de saber que un comando está listo.** Un workflow puede esperar
   a que pase la comprobación del comando, y la espera por puerto ya funciona
   aunque el puerto lo abra otro proceso, como Docker (también `wait_for_port`

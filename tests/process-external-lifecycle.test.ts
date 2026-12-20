@@ -228,6 +228,53 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.errors.get('cmd:g:c')).toMatch(/parada ha fallado/);
   });
 
+  it('asks before running the stop command, and keeps the service when declined', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    const asked: string[] = [];
+    t.external.confirmStop = (_id, line) => {
+      asked.push(line);
+      return Promise.resolve(false);
+    };
+
+    const result = await t.external.stop('cmd:g:c');
+
+    expect(asked).toEqual([DOCKER.stop]);
+    expect(result).toEqual({ ok: false, error: 'Parada cancelada' });
+    expect(t.calls).not.toContain(DOCKER.stop);
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    t.external.shutdown();
+  });
+
+  it('ends a process already stopped without its stop command when that is declined', async () => {
+    const t = setup({ ...DOCKER, persistent: true });
+    t.status.set('cmd:g:c', 'stopped');
+    t.external.confirmStop = () => Promise.resolve(false);
+
+    const result = await t.external.after(
+      'cmd:g:c',
+      true,
+      Promise.resolve({ ok: true }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(t.calls).not.toContain(DOCKER.stop);
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.lines().at(-1)).toMatch(/Parada cancelada/);
+  });
+
+  it('runs the stop command once it is confirmed', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    t.external.confirmStop = () => Promise.resolve(true);
+
+    expect(await t.external.stop('cmd:g:c')).toEqual({ ok: true });
+    expect(t.calls).toContain(DOCKER.stop);
+  });
+
   it('counts a check that prints nothing as down when it must print something', async () => {
     const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok('  \n')] });
     t.status.set('cmd:g:c', 'running');

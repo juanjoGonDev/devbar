@@ -171,13 +171,21 @@ export function secsUntil(deadline: number, now: number): number {
   return Math.max(1, Math.ceil((deadline - now) / 1000));
 }
 
-export function elementScript(target: Action | Command) {
-  return {
+export function elementScript(target: Action | Command, stopLine?: string) {
+  const script = {
     name: target.name,
     command: target.command,
     args: target.args,
     confirmSecs: target.confirmSecs,
     confirmOnTimeout: target.confirmOnTimeout,
     ...(target.confirmReason ? { confirmReason: target.confirmReason } : {}),
+  };
+  if (stopLine === undefined) return script;
+  return {
+    ...script,
+    command: stopLine,
+    args: [],
+    title: `¿Detener «${target.name}» con su comando de parada?`,
+    confirmLabel: 'Detener',
   };
 }

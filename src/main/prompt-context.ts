@@ -14,5 +14,7 @@ export function scriptContext(
     logo,
     groupName,
     ...(script.confirmReason ? { confirmReason: script.confirmReason } : {}),
+    ...(script.title ? { title: script.title } : {}),
+    ...(script.confirmLabel ? { confirmLabel: script.confirmLabel } : {}),
   };
 }
