@@ -18,7 +18,7 @@ import {
   type PromptSource,
 } from './prompt-model.js';
 import { createTicketBook, type Ticket } from './prompt-tickets.js';
-import { scriptContext } from './prompt-context.js';
+import { remoteConfirm, scriptContext } from './prompt-context.js';
 import type {
   AnswerExtras,
   ConfirmableScript,
@@ -394,15 +394,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
             (context.kind ?? 'confirm') === 'confirm' &&
             !ASKED_SOURCES.has(ticket?.meta.source ?? 'element_confirm'),
         )
-        .map(([token, { context, deadline }]) => ({
-          token,
-          name: context.name,
-          command: context.command,
-          groupName: context.groupName,
-          secs: context.secs,
-          onTimeout: context.onTimeout,
-          deadline,
-        })),
+        .map(([token, { context, deadline }]) =>
+          remoteConfirm(token, context, deadline),
+        ),
     onChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);

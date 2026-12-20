@@ -1,4 +1,5 @@
 import type { PrescriptConfirmContext } from '../ipc-contract.js';
+import type { RemoteConfirmView } from '../ipc-contract/remote-wire.js';
 import type { ConfirmableScript } from './confirm-queue-types.js';
 
 export function scriptContext(
@@ -16,5 +17,23 @@ export function scriptContext(
     ...(script.confirmReason ? { confirmReason: script.confirmReason } : {}),
     ...(script.title ? { title: script.title } : {}),
     ...(script.confirmLabel ? { confirmLabel: script.confirmLabel } : {}),
+  };
+}
+
+export function remoteConfirm(
+  token: string,
+  context: PrescriptConfirmContext,
+  deadline: number | null,
+): RemoteConfirmView {
+  return {
+    token,
+    name: context.name,
+    command: context.command,
+    groupName: context.groupName,
+    secs: context.secs,
+    onTimeout: context.onTimeout,
+    deadline,
+    ...(context.title ? { title: context.title } : {}),
+    ...(context.confirmLabel ? { confirmLabel: context.confirmLabel } : {}),
   };
 }

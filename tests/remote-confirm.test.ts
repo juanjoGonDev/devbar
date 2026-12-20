@@ -38,6 +38,26 @@ describe('renderer/remote/confirm-dialog.ts', () => {
     );
   });
 
+  it('asks to stop, not to run, before a stop command', async () => {
+    const h = await startLinked();
+    h.source().emit('confirm', {
+      now: NOW,
+      confirms: [
+        {
+          ...CONFIRM,
+          command: 'docker compose down',
+          title: '¿Detener «migrate» con su comando de parada?',
+          confirmLabel: 'Detener',
+        },
+      ],
+    });
+
+    expect(text('confirm-title')).toBe(
+      '¿Detener «migrate» con su comando de parada?',
+    );
+    expect(text('confirm-run')).toBe('Detener');
+  });
+
   it('counts down on the button that wins at the timeout', async () => {
     const h = await startLinked();
     h.source().emit('confirm', { now: NOW, confirms: [CONFIRM] });

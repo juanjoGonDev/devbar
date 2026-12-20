@@ -46,6 +46,7 @@ export class ExternalLifecycle {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly stops = new Map<string, Promise<StopResult>>();
   private readonly launches = new Map<string, symbol>();
+  private readonly asking = new Set<string>();
   private readonly run: ShellLineRunner;
   private readonly pollMs: number;
   private readonly launchGraceMs: number;
@@ -177,7 +178,8 @@ export class ExternalLifecycle {
   }
 
   settling(): Promise<unknown> {
-    return Promise.allSettled([...this.stops.values()]);
+    const running = [...this.stops].filter(([id]) => !this.asking.has(id));
+    return Promise.allSettled(running.map(([, stopping]) => stopping));
   }
 
   after(
@@ -263,17 +265,15 @@ export class ExternalLifecycle {
       this.host.update(id, { status: 'stopped', lastError: null });
       return { ok: true };
     }
-    this.host.update(id, { status: 'stopping', lastError: null });
-    if (this.confirmStop && !(await this.confirmStop(id, line))) {
-      this.host.log(
-        id,
-        sysLine('■ Parada cancelada: no se ha ejecutado su comando', 'warn'),
-      );
-      this.settle(id, onFailure, null);
-      return onFailure === 'running'
-        ? { ok: false, error: 'Parada cancelada' }
-        : { ok: true };
+    const waits = onFailure === 'running' && this.confirmStop !== null;
+    if (!waits) this.host.update(id, { status: 'stopping', lastError: null });
+    if (!(await this.confirmed(id, line))) {
+      const error = 'Parada cancelada: no se ha ejecutado su comando';
+      this.host.log(id, sysLine(`■ ${error}`, 'warn'));
+      this.settle(id, onFailure, onFailure === 'running' ? null : error);
+      return { ok: false, error };
     }
+    if (waits) this.host.update(id, { status: 'stopping', lastError: null });
     this.host.log(id, sysLine(`■ Deteniendo con: ${line}`));
     const result = await this.run(line, {
       cwd: target.cwd,
@@ -294,6 +294,16 @@ export class ExternalLifecycle {
     this.host.log(id, sysLine(`✕ ${error}`, 'error'));
     this.settle(id, onFailure, error);
     return { ok: false, error };
+  }
+
+  private async confirmed(id: string, line: string): Promise<boolean> {
+    if (!this.confirmStop) return !this.closed;
+    this.asking.add(id);
+    try {
+      return (await this.confirmStop(id, line)) && !this.closed;
+    } finally {
+      this.asking.delete(id);
+    }
   }
 
   private settle(

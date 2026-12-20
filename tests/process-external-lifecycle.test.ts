@@ -241,14 +241,17 @@ describe('src/process/external-lifecycle.ts', () => {
     const result = await t.external.stop('cmd:g:c');
 
     expect(asked).toEqual([DOCKER.stop]);
-    expect(result).toEqual({ ok: false, error: 'Parada cancelada' });
+    expect(result).toEqual({
+      ok: false,
+      error: 'Parada cancelada: no se ha ejecutado su comando',
+    });
     expect(t.calls).not.toContain(DOCKER.stop);
     expect(t.status.get('cmd:g:c')).toBe('running');
     expect(t.external.isUp('cmd:g:c')).toBe(true);
     t.external.shutdown();
   });
 
-  it('ends a process already stopped without its stop command when that is declined', async () => {
+  it('reports a declined stop command as a failed stop once its process has ended', async () => {
     const t = setup({ ...DOCKER, persistent: true });
     t.status.set('cmd:g:c', 'stopped');
     t.external.confirmStop = () => Promise.resolve(false);
@@ -259,10 +262,29 @@ describe('src/process/external-lifecycle.ts', () => {
       Promise.resolve({ ok: true }),
     );
 
-    expect(result).toEqual({ ok: true });
+    expect(result.ok).toBe(false);
     expect(t.calls).not.toContain(DOCKER.stop);
     expect(t.status.get('cmd:g:c')).toBe('stopped');
     expect(t.lines().at(-1)).toMatch(/Parada cancelada/);
+  });
+
+  it('keeps a service running while its stop waits for an answer, and lets quitting go on', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    let answer: (value: boolean) => void = () => undefined;
+    t.external.confirmStop = () =>
+      new Promise<boolean>((resolve) => (answer = resolve));
+
+    const stopping = t.external.stop('cmd:g:c');
+    await Promise.resolve();
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    await t.external.settling();
+    t.external.shutdown();
+    answer(true);
+
+    expect((await stopping).ok).toBe(false);
+    expect(t.calls).not.toContain(DOCKER.stop);
   });
 
   it('runs the stop command once it is confirmed', async () => {

@@ -29,6 +29,8 @@ export interface RemoteConfirmView {
   onTimeout: 'confirm' | 'cancel';
   /** Epoch ms when main answers `onTimeout` itself; null waits forever. */
   deadline: number | null;
+  title?: string;
+  confirmLabel?: string;
 }
 
 export interface RemoteCommandView {

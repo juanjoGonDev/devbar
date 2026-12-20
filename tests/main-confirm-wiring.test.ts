@@ -107,6 +107,10 @@ describe('src/main/confirm-wiring.ts', () => {
       title: '¿Detener «' + gated.name + '» con su comando de parada?',
       command: 'docker compose down',
     });
+    expect(ctx.queue.pending()[0]).toMatchObject({
+      title: '¿Detener «' + gated.name + '» con su comando de parada?',
+      confirmLabel: 'Detener',
+    });
   });
 
   it('opens a terminal notice without taking the keyboard from what the user types', async () => {

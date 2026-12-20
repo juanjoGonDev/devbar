@@ -6,6 +6,7 @@ import type {
   RemoteStateView,
 } from '../../src/ipc-contract/remote-wire.js';
 import { createBranchSheet } from './branch-sheet.js';
+import { confirmTitle } from './confirm-dialog.js';
 import type { PanelContext } from './context.js';
 import type { PanelElements } from './elements.js';
 import { foldToggle } from './fold.js';
@@ -321,7 +322,7 @@ export function createGroupsTab(
     const [confirm] = state.confirms;
     els.confirmBanner.hidden = !confirm;
     if (confirm) {
-      els.confirmBannerTitle.textContent = `¿Ejecutar «${confirm.name}»?`;
+      els.confirmBannerTitle.textContent = confirmTitle(confirm);
       const prefix = [confirm.groupName, 'esperando respuesta']
         .filter(Boolean)
         .join(' · ');
