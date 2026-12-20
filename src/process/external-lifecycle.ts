@@ -132,6 +132,7 @@ export class ExternalLifecycle {
     return (
       this.launches.get(id) === token &&
       !this.closed &&
+      this.isLauncher(id) &&
       !this.up.has(id) &&
       !this.host.hasChild(id) &&
       this.host.status(id) === 'running'
@@ -145,17 +146,29 @@ export class ExternalLifecycle {
         const passed = await this.check(id);
         if (passed !== true || this.closed) return;
         if (this.up.has(id) || this.host.status(id) !== 'stopped') return;
+        if (!this.isLauncher(id)) return;
         this.adopt(id, 'En marcha fuera de DevBar');
       }),
     );
   }
 
   reconcile(): void {
-    for (const id of [...this.up]) {
-      if (this.host.target(id)?.lifecycle.persistent === false) continue;
+    for (const id of new Set([...this.up, ...this.launches.keys()])) {
+      if (this.isLauncher(id)) continue;
       this.forget(id);
-      this.host.update(id, { status: 'stopped', lastError: null });
+      this.host.log(
+        id,
+        sysLine(
+          '■ Ya no termina por su cuenta: DevBar deja de seguirlo, pero lo de fuera puede seguir en marcha',
+          'warn',
+        ),
+      );
+      this.host.update(id, { status: 'stopped' });
     }
+  }
+
+  private isLauncher(id: string): boolean {
+    return this.host.target(id)?.lifecycle.persistent === false;
   }
 
   settling(): Promise<unknown> {

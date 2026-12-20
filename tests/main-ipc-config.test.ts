@@ -101,6 +101,7 @@ function harness(groups: Group[] = [], overrides: Partial<ConfigIpcDeps> = {}) {
       },
       removeState: (id) => calls.push(`removeState:${id}`),
       recount: (id) => calls.push(`recount:${id}`),
+      external: { reconcile: () => calls.push('reconcile') },
     },
     snapshots: { snapshotGroupStates: () => [] },
     syncRepoWatchers: () => calls.push('syncRepoWatchers'),
@@ -157,7 +158,13 @@ describe('src/main/ipc/config-ipc.ts', () => {
     it('resyncs the repo watchers after a save', () => {
       const h = harness();
       h.ipc.invoke('groups:save', { id: 'g1' });
-      expect(h.calls).toEqual(['syncRepoWatchers', 'broadcast']);
+      expect(h.calls).toEqual(['reconcile', 'syncRepoWatchers', 'broadcast']);
+    });
+
+    it('releases outside services a saved command no longer launches', () => {
+      const h = harness();
+      h.ipc.invoke('commands:save', { groupId: 'g1', commandData: {} });
+      expect(h.calls).toEqual(['reconcile', 'broadcast']);
     });
 
     it('stops everything a group owns before deleting it', async () => {

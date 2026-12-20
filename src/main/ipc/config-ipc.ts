@@ -55,6 +55,7 @@ export interface ConfigIpcDeps {
     stop: (id: string) => Promise<{ ok: boolean; error?: string | undefined }>;
     removeState: (id: string) => void;
     recount: (id: string) => void;
+    external?: { reconcile(): void };
   };
   snapshots: { snapshotGroupStates(): GroupState[] };
   syncRepoWatchers: () => void;
@@ -92,6 +93,7 @@ export function registerConfigIpc(
 
   ipc.handle('groups:save', (_e: IpcMainInvokeEvent, groupData: unknown) => {
     const saved = configStore.saveGroup(groupData);
+    processManager.external?.reconcile();
     deps.syncRepoWatchers();
     broadcast();
     return saved;
@@ -170,6 +172,7 @@ export function registerConfigIpc(
       ipcString(raw.groupId, 'groupId'),
       raw.commandData,
     );
+    processManager.external?.reconcile();
     broadcast();
     return saved;
   });

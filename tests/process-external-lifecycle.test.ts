@@ -186,6 +186,25 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.status.get('cmd:g:c')).toBe('stopped');
   });
 
+  it('lets go of a launch still coming up once its command no longer ends on its own', async () => {
+    vi.useFakeTimers();
+    const lifecycle = { ...DOCKER };
+    const t = setup(lifecycle, { [DOCKER.check ?? '']: [failed(), ok()] });
+    Object.assign(t.external, { launchGraceMs: 5000, launchRetryMs: 100 });
+    t.status.set('cmd:g:c', 'running');
+    const launching = t.external.launched('cmd:g:c');
+    await vi.advanceTimersByTimeAsync(0);
+
+    lifecycle.persistent = true;
+    t.external.reconcile();
+    await vi.advanceTimersByTimeAsync(200);
+    await launching;
+
+    expect(t.external.isTracked('cmd:g:c')).toBe(false);
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+    expect(t.lines().at(-1)).toMatch(/puede seguir en marcha/);
+  });
+
   it('counts a check that prints nothing as down when it must print something', async () => {
     const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok('  \n')] });
     t.status.set('cmd:g:c', 'running');
