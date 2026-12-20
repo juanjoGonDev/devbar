@@ -47,7 +47,10 @@ export interface PreScriptProcessManager {
     processId: string,
     origin?: RunOrigin,
   ): { ok: boolean; error?: string | undefined };
-  stop(processId: string): Promise<{ ok: boolean; error?: string | undefined }>;
+  stop(
+    processId: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; error?: string | undefined }>;
   /** Tells a script already running — e.g. for another workflow — apart. */
   getState?(processId: string): { status: string };
   /** Empties a script's buffer: a start that failed did not. */

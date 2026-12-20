@@ -287,6 +287,29 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.calls).not.toContain(DOCKER.stop);
   });
 
+  it('asks nothing once DevBar is quitting, and passes the caller signal on', async () => {
+    const t = setup({ ...DOCKER, persistent: true });
+    const signals: (AbortSignal | undefined)[] = [];
+    t.external.confirmStop = (_id, _line, signal) => {
+      signals.push(signal);
+      return Promise.resolve(true);
+    };
+    const controller = new AbortController();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.after(
+      'cmd:g:c',
+      true,
+      Promise.resolve({ ok: true }),
+      controller.signal,
+    );
+    expect(signals).toEqual([controller.signal]);
+
+    t.external.shutdown();
+    await t.external.after('cmd:g:c', true, Promise.resolve({ ok: true }));
+
+    expect(signals).toHaveLength(1);
+  });
+
   it('runs the stop command once it is confirmed', async () => {
     const t = setup();
     t.status.set('cmd:g:c', 'running');

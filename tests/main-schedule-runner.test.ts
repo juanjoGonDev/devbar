@@ -27,6 +27,7 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
   const states = new Map<string, ProcessState>();
   const started: string[] = [];
   const stopped: string[] = [];
+  const refusedStops = new Set<string>();
   const logs: { id: string; line: string }[] = [];
   const timers: { fn: () => void; ms: number; repeating: boolean }[] = [];
   const broadcast = vi.fn();
@@ -53,7 +54,7 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
       },
       stop: (pid) => {
         stopped.push(pid);
-        return Promise.resolve({ ok: true });
+        return Promise.resolve({ ok: !refusedStops.has(pid) });
       },
       pushLog: (id, entry) => logs.push({ id, line: entry.line }),
     },
@@ -78,6 +79,7 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
     states,
     started,
     stopped,
+    refusedStops,
     logs,
     timers,
     broadcast,
@@ -216,6 +218,22 @@ describe('src/main/schedule-runner.ts', () => {
       await h.runner.checkSchedules(AT);
       expect(h.stopped).toEqual(['cmd:g1:api']);
       expect(h.started).toEqual(['cmd:g1:web']);
+    });
+
+    it('does not start next to a command that refused to stop', async () => {
+      const group = makeGroup({
+        mode: 'single',
+        commands: [
+          makeCommand({ id: 'web', schedule: EVERY_DAY }),
+          makeCommand({ id: 'api' }),
+        ],
+      });
+      const h = harness([group]);
+      h.lastRuns.set('cmd:g1:web', BEFORE);
+      h.states.set('cmd:g1:api', makeState({ status: 'running' }));
+      h.refusedStops.add('cmd:g1:api');
+      await h.runner.checkSchedules(AT);
+      expect(h.started).toEqual([]);
     });
 
     it('never starts a command whose confirmation was declined', async () => {

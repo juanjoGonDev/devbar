@@ -172,7 +172,8 @@ export function createPreScriptRunner({
     return current ? `Workflow «${current}»` : 'Workflow';
   };
 
-  const stop = (pid: string): Promise<unknown> => processManager.stop(pid);
+  const stop = (pid: string, signal?: AbortSignal): Promise<unknown> =>
+    signal ? processManager.stop(pid, signal) : processManager.stop(pid);
 
   /** Runs one block's scripts together; settles each as it finishes. */
   async function runBlock(

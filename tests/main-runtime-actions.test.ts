@@ -179,6 +179,19 @@ describe('src/main/runtime-actions.ts', () => {
     });
   });
 
+  describe('switchBranch refused', () => {
+    it('keeps the branch when a command refuses to stop', async () => {
+      const { runtime, calls, states, failing } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      failing.add('cmd:g1:web');
+
+      const result = await runtime.switchBranch('g1', 'dev');
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toEqual(['stop:cmd:g1:web', 'broadcast']);
+    });
+  });
+
   describe('runWorkflow / stopWorkflow', () => {
     it('runs a workflow as a manual run and stops it', async () => {
       const { runtime, calls } = harness([guarded]);

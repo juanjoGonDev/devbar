@@ -208,6 +208,12 @@ function failure(
   return { ok: false, code: null, error, reason, ...extra };
 }
 
+function asking(deps: RunOneDeps): AbortSignal {
+  const controller = new AbortController();
+  deps.onAbort?.(() => controller.abort());
+  return controller.signal;
+}
+
 async function stopNode(
   target: CommandTarget,
   handle: RunHandle,
@@ -217,7 +223,7 @@ async function stopNode(
   if (deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   deps.onStarted?.();
-  const result = await deps.processManager.stop(target.pid);
+  const result = await deps.processManager.stop(target.pid, asking(deps));
   if (!result.ok) {
     const reason = `No se ha podido detener: ${result.error ?? 'error desconocido'}`;
     say(`${target.label}: ${reason}`, 'error');
@@ -236,7 +242,7 @@ async function prepareStart(
     target.ref.op === 'restart' ||
     statusOf(deps, target.pid) === 'stopping'
   ) {
-    const stopped = await processManager.stop(target.pid);
+    const stopped = await processManager.stop(target.pid, asking(deps));
     if (target.ref.op === 'restart' && !stopped.ok)
       return stopped.error ?? 'error desconocido';
   }

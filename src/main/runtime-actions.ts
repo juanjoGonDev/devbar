@@ -239,9 +239,19 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       const runningPids = pids.filter(
         (pid) => processManager.getState(pid).status === 'running',
       );
-      await Promise.all(
+      const stops = await Promise.all(
         pids.filter(running).map((pid) => processManager.stop(pid)),
       );
+      const refused = stops.find((stop) => !stop.ok);
+      if (refused) {
+        for (const pid of runningPids)
+          if (processManager.getState(pid).status === 'stopped')
+            processManager.start(pid);
+        const error = `No se ha cambiado de rama: ${refused.error ?? 'no se pudo detener un comando'}`;
+        deps.groupErrors.set(groupId, error);
+        broadcast();
+        return { ok: false, error };
+      }
 
       const result = await deps.gitManager.switchBranch(group.path, branch);
       if (!result.ok) {

@@ -52,7 +52,9 @@ export class ExternalLifecycle {
   private readonly launchGraceMs: number;
   private readonly launchRetryMs: number;
   private closed = false;
-  confirmStop: ((id: string, line: string) => Promise<boolean>) | null = null;
+  confirmStop:
+    | ((id: string, line: string, signal?: AbortSignal) => Promise<boolean>)
+    | null = null;
 
   constructor(
     private readonly host: ExternalHost,
@@ -186,18 +188,23 @@ export class ExternalLifecycle {
     id: string,
     wasLive: boolean,
     stopping: Promise<StopResult>,
+    signal?: AbortSignal,
   ): Promise<StopResult> {
     const line = this.host.target(id)?.lifecycle.stop ?? null;
     if (!wasLive || line === null) return stopping;
     return stopping.then((result) =>
-      result.ok ? this.stop(id, 'stopped') : result,
+      result.ok ? this.stop(id, 'stopped', signal) : result,
     );
   }
 
-  stop(id: string, onFailure: ProcessStatus = 'running'): Promise<StopResult> {
+  stop(
+    id: string,
+    onFailure: ProcessStatus = 'running',
+    signal?: AbortSignal,
+  ): Promise<StopResult> {
     const inFlight = this.stops.get(id);
     if (inFlight) return inFlight;
-    const stopping = this.runStop(id, onFailure).finally(() =>
+    const stopping = this.runStop(id, onFailure, signal).finally(() =>
       this.stops.delete(id),
     );
     this.stops.set(id, stopping);
@@ -249,6 +256,7 @@ export class ExternalLifecycle {
   private async runStop(
     id: string,
     onFailure: ProcessStatus,
+    signal?: AbortSignal,
   ): Promise<StopResult> {
     this.launches.delete(id);
     const target = this.host.target(id);
@@ -267,7 +275,7 @@ export class ExternalLifecycle {
     }
     const waits = onFailure === 'running' && this.confirmStop !== null;
     if (!waits) this.host.update(id, { status: 'stopping', lastError: null });
-    if (!(await this.confirmed(id, line))) {
+    if (!(await this.confirmed(id, line, signal))) {
       const error = 'Parada cancelada: no se ha ejecutado su comando';
       this.host.log(id, sysLine(`■ ${error}`, 'warn'));
       this.settle(id, onFailure, onFailure === 'running' ? null : error);
@@ -296,11 +304,16 @@ export class ExternalLifecycle {
     return { ok: false, error };
   }
 
-  private async confirmed(id: string, line: string): Promise<boolean> {
-    if (!this.confirmStop) return !this.closed;
+  private async confirmed(
+    id: string,
+    line: string,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (this.closed || signal?.aborted) return false;
+    if (!this.confirmStop) return true;
     this.asking.add(id);
     try {
-      return (await this.confirmStop(id, line)) && !this.closed;
+      return (await this.confirmStop(id, line, signal)) && !this.closed;
     } finally {
       this.asking.delete(id);
     }

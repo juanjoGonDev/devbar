@@ -264,6 +264,26 @@ describe('src/pre-script/run-command.ts', () => {
     expect(await runner.run('w')).toMatchObject({ ok: true });
   });
 
+  it('gives a stop a signal that a cancel aborts', async () => {
+    const stop = command({ on: 'spawn' }, { op: 'stop' });
+    const { pm, runner } = single(stop);
+    pm.states.set(WEB, 'running');
+    let signal: AbortSignal | undefined;
+    pm.stop.mockImplementationOnce((_id: string, given?: AbortSignal) => {
+      signal = given;
+      return new Promise((resolve) =>
+        given?.addEventListener('abort', () => resolve({ ok: false })),
+      );
+    });
+
+    const running = runner.run('w');
+    await flush();
+    runner.stop('w');
+
+    expect(await running).toMatchObject({ cancelled: true });
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('restarts a running command: stop, then start and wait', async () => {
     const { pm, runner } = single(
       command(

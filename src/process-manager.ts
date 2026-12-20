@@ -409,10 +409,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     }
     return { ok: failed.length === 0, failed };
   }
-  stop(id: string): Promise<StopResult> {
-    if (this.external.isTracked(id)) return this.external.stop(id);
+  stop(id: string, signal?: AbortSignal): Promise<StopResult> {
+    if (this.external.isTracked(id))
+      return this.external.stop(id, 'running', signal);
     const wasLive = live(this.getState(id).status);
-    return this.external.after(id, wasLive, this.stopProcess(id));
+    return this.external.after(id, wasLive, this.stopProcess(id), signal);
   }
   private stopProcess(id: string): Promise<StopResult> {
     const state = this.states.get(id);

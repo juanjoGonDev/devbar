@@ -20,7 +20,9 @@ export interface ConfirmWiring {
 export interface StopConfirmHost {
   resolveTarget(id: unknown): ResolvedTarget | null;
   external: {
-    confirmStop: ((id: string, line: string) => Promise<boolean>) | null;
+    confirmStop:
+      | ((id: string, line: string, signal?: AbortSignal) => Promise<boolean>)
+      | null;
   };
 }
 
@@ -43,7 +45,7 @@ export function confirmQueueFor(
     },
   });
   if (services)
-    services.external.confirmStop = (id, line) => {
+    services.external.confirmStop = (id, line, signal) => {
       const resolved = services.resolveTarget(id);
       if (resolved?.kind !== 'command') return Promise.resolve(true);
       return queue.confirmIfNeeded(
@@ -51,6 +53,7 @@ export function confirmQueueFor(
         resolved.group,
         undefined,
         line,
+        signal,
       );
     };
   return queue;

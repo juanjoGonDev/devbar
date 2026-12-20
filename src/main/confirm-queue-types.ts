@@ -88,6 +88,7 @@ export interface ConfirmQueue {
     group: Group | null,
     origin?: RunOrigin,
     stopLine?: string,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   confirmNode: (
     target: Command | Action | null | undefined,

@@ -255,11 +255,12 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
 
   const confirmElement =
     (origin: ConfirmOrigin): ConfirmQueue['confirmIfNeeded'] =>
-    (target, group, runOrigin, stopLine) => {
+    (target, group, runOrigin, stopLine, signal) => {
       if (!target?.confirm) return Promise.resolve(true);
       const at = { id: group?.id ?? null, name: group?.name ?? null };
       const script = elementScript(target, stopLine);
-      return confirmFor(script, at, 'element_confirm', runOrigin, true, origin);
+      const source = 'element_confirm';
+      return confirmFor(script, at, source, runOrigin, true, origin, signal);
     };
 
   function showConfirmModal(

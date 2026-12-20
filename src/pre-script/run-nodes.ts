@@ -13,7 +13,7 @@ export type NodeRuntime = Pick<
   'confirmTarget' | 'portsOf' | 'portOpen' | 'callWorkflow'
 >;
 
-type Stop = (processId: string) => Promise<unknown>;
+type Stop = (processId: string, signal?: AbortSignal) => Promise<unknown>;
 
 function exitingProcessId(ref: PipelineNodeRef): string | null {
   if (isScriptRef(ref)) return makePreScriptId(ref.groupId, ref.scriptId);
@@ -63,5 +63,8 @@ export async function stopCommandsStartedHere(
     run.handle.aggregatorId,
     `── Deteniendo ${pids.length === 1 ? 'el comando arrancado' : `${pids.length} comandos arrancados`} por este workflow ──`,
   );
-  await Promise.all(pids.map((pid) => stop(pid)));
+  const asking = new AbortController();
+  run.aborts.set('stop-at-end', () => asking.abort());
+  await Promise.all(pids.map((pid) => stop(pid, asking.signal)));
+  run.aborts.delete('stop-at-end');
 }
