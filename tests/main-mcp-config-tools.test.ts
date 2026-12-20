@@ -203,12 +203,39 @@ describe('src/main/mcp/tools/config-*-tools.ts', () => {
       await confirmed(h, 'update_command', {
         group: 'Back',
         target: 'Normal',
-        lifecycle: { persistent: true },
+        lifecycle: { persistent: true, stop: null },
       });
 
       expect(
         back(h)?.commands.find((c) => c.name === 'Normal')?.lifecycle,
       ).toBeUndefined();
+    });
+
+    it('keeps the lifecycle fields an update leaves out', async () => {
+      const h = await harness();
+      await confirmed(h, 'update_command', {
+        group: 'Back',
+        target: 'Normal',
+        lifecycle: {
+          persistent: false,
+          check: 'docker compose ps -q',
+          stop: 'docker compose down',
+        },
+      });
+      await confirmed(h, 'update_command', {
+        group: 'Back',
+        target: 'Normal',
+        lifecycle: { checkNeedsOutput: true },
+      });
+
+      expect(
+        back(h)?.commands.find((c) => c.name === 'Normal')?.lifecycle,
+      ).toEqual({
+        persistent: false,
+        check: 'docker compose ps -q',
+        checkNeedsOutput: true,
+        stop: 'docker compose down',
+      });
     });
 
     it('reports a handler that refused the write', async () => {

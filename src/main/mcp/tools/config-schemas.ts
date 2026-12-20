@@ -189,8 +189,9 @@ export const COMMAND_INPUT = {
     .object({
       persistent: z
         .boolean()
+        .optional()
         .describe(
-          'false: the command ends but leaves something running outside DevBar (e.g. `docker compose up -d`).',
+          'false: the command ends but leaves something running outside DevBar (e.g. `docker compose up -d`). On update, omitted lifecycle fields keep their value and null clears check or stop.',
         ),
       check: z
         .string()
