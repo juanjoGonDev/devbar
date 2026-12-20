@@ -53,6 +53,42 @@ describe.skipIf(process.platform === 'win32')(
       expect(Date.now() - started).toBeLessThan(5000);
     });
 
+    it('settles a timed-out line even when an escaped process keeps its output open', async () => {
+      const started = Date.now();
+      const result = await runShellLine(
+        'setsid sleep 30 & sleep 30',
+        options(200),
+      );
+      expect(result.timedOut).toBe(true);
+      expect(Date.now() - started).toBeLessThan(5000);
+    });
+
+    it('ignores what the shell startup files print when only its own output counts', async () => {
+      fs.writeFileSync(path.join(dir, '.bashrc'), 'echo Now using node\n');
+      try {
+        const silent = await runShellLine('true', {
+          ...options(),
+          ownOutputOnly: true,
+        });
+        const loud = await runShellLine('echo up', {
+          ...options(),
+          ownOutputOnly: true,
+        });
+        expect(silent.output).toBe('');
+        expect(loud.output.trim()).toBe('up');
+      } finally {
+        fs.rmSync(path.join(dir, '.bashrc'));
+      }
+    });
+
+    it('keeps a character split across two chunks whole', async () => {
+      const result = await runShellLine(
+        "printf '\\303'; sleep 0.1; printf '\\261\\n'",
+        options(),
+      );
+      expect(result.output.trim()).toBe('ñ');
+    });
+
     it('passes a check only on exit 0, and on output when it must print', () => {
       const base = { output: '', timedOut: false, error: null };
       expect(checkPassed({ ...base, code: 0 }, false)).toBe(true);
