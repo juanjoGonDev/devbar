@@ -36,6 +36,8 @@ function harness(groups: Group[]) {
       },
       stop: (pid) => {
         calls.push(`stop:${pid}`);
+        if (!failing.has(pid))
+          states.set(pid, makeState({ id: pid, status: 'stopped' }));
         return Promise.resolve({ ok: !failing.has(pid) });
       },
       getState: (id) => states.get(id) ?? makeState({ id }),
@@ -179,6 +181,24 @@ describe('src/main/runtime-actions.ts', () => {
     });
   });
 
+  describe('single mode', () => {
+    it('does not start next to a command that refused to stop', async () => {
+      const group = makeGroup({
+        id: 'g1',
+        mode: 'single',
+        commands: [makeCommand({ id: 'web' }), makeCommand({ id: 'api' })],
+      });
+      const { runtime, calls, states, failing } = harness([group]);
+      states.set('cmd:g1:api', makeState({ status: 'running' }));
+      failing.add('cmd:g1:api');
+
+      const result = await runtime.startProcess('cmd:g1:web');
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toEqual(['stop:cmd:g1:api', 'broadcast']);
+    });
+  });
+
   describe('switchBranch refused', () => {
     it('keeps the branch when a command refuses to stop', async () => {
       const { runtime, calls, states, failing } = harness([guarded]);
@@ -189,6 +209,23 @@ describe('src/main/runtime-actions.ts', () => {
 
       expect(result).toMatchObject({ ok: false });
       expect(calls).toEqual(['stop:cmd:g1:web', 'broadcast']);
+    });
+
+    it('brings back what it already stopped when another command refuses', async () => {
+      const { runtime, calls, states, failing } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      states.set('cmd:g1:api', makeState({ status: 'running' }));
+      failing.add('cmd:g1:api');
+
+      const result = await runtime.switchBranch('g1', 'dev');
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toEqual([
+        'stop:cmd:g1:web',
+        'stop:cmd:g1:api',
+        'start:cmd:g1:web',
+        'broadcast',
+      ]);
     });
   });
 

@@ -224,6 +224,8 @@ async function stopNode(
     return failure('Cancelado', 'aborted', { cancelled: true });
   deps.onStarted?.();
   const result = await deps.processManager.stop(target.pid, asking(deps));
+  if (!result.ok && deps.shouldAbort?.() === true)
+    return failure('Cancelado', 'aborted', { cancelled: true });
   if (!result.ok) {
     const reason = `No se ha podido detener: ${result.error ?? 'error desconocido'}`;
     say(`${target.label}: ${reason}`, 'error');
@@ -246,11 +248,16 @@ async function prepareStart(
     if (target.ref.op === 'restart' && !stopped.ok)
       return stopped.error ?? 'error desconocido';
   }
-  await stopSingleModeSiblings(target.group, target.pid, {
-    getState: (pid) => ({ status: statusOf(deps, pid) }),
-    stop: (pid) => processManager.stop(pid),
-  });
-  return null;
+  const alone = await stopSingleModeSiblings(
+    target.group,
+    target.pid,
+    {
+      getState: (pid) => ({ status: statusOf(deps, pid) }),
+      stop: (pid, signal) => processManager.stop(pid, signal),
+    },
+    asking(deps),
+  );
+  return alone ? null : 'otro comando del grupo sigue en marcha';
 }
 
 async function settleReady(
@@ -317,6 +324,8 @@ async function startNode(
     return failure('Cancelado', 'aborted', { cancelled: true });
   deps.onStarted?.();
   const stopError = await prepareStart(target, deps);
+  if (stopError !== null && deps.shouldAbort?.() === true)
+    return failure('Cancelado', 'aborted', { cancelled: true });
   if (stopError !== null) {
     const reason = `No se ha podido reiniciar: ${stopError}`;
     say(`${label}: ${reason}`, 'error');

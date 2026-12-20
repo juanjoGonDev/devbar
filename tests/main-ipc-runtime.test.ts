@@ -45,6 +45,7 @@ function harness(
       },
       stop: (pid) => {
         calls.push(`stop:${pid}`);
+        states.set(pid, makeState({ id: pid, status: 'stopped' }));
         return Promise.resolve({ ok: true });
       },
       getState: (id) => states.get(id) ?? makeState({ id }),

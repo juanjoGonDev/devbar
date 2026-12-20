@@ -302,12 +302,61 @@ describe('src/process/external-lifecycle.ts', () => {
       Promise.resolve({ ok: true }),
       controller.signal,
     );
-    expect(signals).toEqual([controller.signal]);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
 
     t.external.shutdown();
     await t.external.after('cmd:g:c', true, Promise.resolve({ ok: true }));
 
     expect(signals).toHaveLength(1);
+  });
+
+  it('keeps asking while a caller without a signal still waits, and lets each caller leave', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    let asked: AbortSignal | undefined;
+    let answer: (value: boolean) => void = () => undefined;
+    t.external.confirmStop = (_id, _line, signal) => {
+      asked = signal;
+      return new Promise<boolean>((resolve) => (answer = resolve));
+    };
+    const workflow = new AbortController();
+
+    const mine = t.external.stop('cmd:g:c');
+    const theirs = t.external.stop('cmd:g:c', 'running', workflow.signal);
+    workflow.abort();
+
+    expect(await theirs).toMatchObject({ ok: false });
+    expect(asked?.aborted).toBe(false);
+    answer(true);
+    expect(await mine).toEqual({ ok: true });
+  });
+
+  it('closes the question once every caller waiting on it has given up', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    let asked: AbortSignal | undefined;
+    t.external.confirmStop = (_id, _line, signal) => {
+      asked = signal;
+      return new Promise<boolean>((resolve) =>
+        signal?.addEventListener('abort', () => resolve(false)),
+      );
+    };
+    const first = new AbortController();
+    const second = new AbortController();
+
+    const one = t.external.stop('cmd:g:c', 'running', first.signal);
+    const two = t.external.stop('cmd:g:c', 'running', second.signal);
+    first.abort();
+    await Promise.resolve();
+    expect(asked?.aborted).toBe(false);
+    second.abort();
+
+    await Promise.all([one, two]);
+    expect(asked?.aborted).toBe(true);
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    t.external.shutdown();
   });
 
   it('runs the stop command once it is confirmed', async () => {

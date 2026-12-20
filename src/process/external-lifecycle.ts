@@ -41,12 +41,49 @@ export interface ExternalOptions {
   launchRetryMs?: number;
 }
 
+const DECLINED = 'Parada cancelada: no se ha ejecutado su comando';
+
+class Asker {
+  private readonly controller = new AbortController();
+  private waiting = 0;
+  private held = false;
+  readonly signal = this.controller.signal;
+
+  enlist(signal: AbortSignal | undefined): void {
+    if (!signal) {
+      this.held = true;
+      return;
+    }
+    this.waiting += 1;
+    if (signal.aborted) this.leave();
+    else signal.addEventListener('abort', () => this.leave(), { once: true });
+  }
+
+  private leave(): void {
+    this.waiting -= 1;
+    if (this.waiting === 0 && !this.held) this.controller.abort();
+  }
+}
+
+function untilAborted(
+  stopping: Promise<StopResult>,
+  signal: AbortSignal,
+): Promise<StopResult> {
+  const aborted = new Promise<StopResult>((resolve) => {
+    const done = (): void => resolve({ ok: false, error: DECLINED });
+    if (signal.aborted) done();
+    else signal.addEventListener('abort', done, { once: true });
+  });
+  return Promise.race([stopping, aborted]);
+}
+
 export class ExternalLifecycle {
   private readonly up = new Set<string>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly stops = new Map<string, Promise<StopResult>>();
   private readonly launches = new Map<string, symbol>();
   private readonly asking = new Set<string>();
+  private readonly askers = new Map<string, Asker>();
   private readonly run: ShellLineRunner;
   private readonly pollMs: number;
   private readonly launchGraceMs: number;
@@ -203,12 +240,19 @@ export class ExternalLifecycle {
     signal?: AbortSignal,
   ): Promise<StopResult> {
     const inFlight = this.stops.get(id);
-    if (inFlight) return inFlight;
-    const stopping = this.runStop(id, onFailure, signal).finally(() =>
-      this.stops.delete(id),
-    );
+    if (inFlight) {
+      this.askers.get(id)?.enlist(signal);
+      return signal ? untilAborted(inFlight, signal) : inFlight;
+    }
+    const asker = new Asker();
+    asker.enlist(signal);
+    this.askers.set(id, asker);
+    const stopping = this.runStop(id, onFailure, asker.signal).finally(() => {
+      this.stops.delete(id);
+      this.askers.delete(id);
+    });
     this.stops.set(id, stopping);
-    return stopping;
+    return signal ? untilAborted(stopping, signal) : stopping;
   }
 
   private adopt(id: string, note: string): void {
@@ -276,7 +320,7 @@ export class ExternalLifecycle {
     const waits = onFailure === 'running' && this.confirmStop !== null;
     if (!waits) this.host.update(id, { status: 'stopping', lastError: null });
     if (!(await this.confirmed(id, line, signal))) {
-      const error = 'Parada cancelada: no se ha ejecutado su comando';
+      const error = DECLINED;
       this.host.log(id, sysLine(`■ ${error}`, 'warn'));
       this.settle(id, onFailure, onFailure === 'running' ? null : error);
       return { ok: false, error };

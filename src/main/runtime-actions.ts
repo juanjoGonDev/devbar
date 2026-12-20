@@ -174,8 +174,13 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       // indefinitely, and the mode may have been edited while it was up.
       if (parsed.kind === 'command') {
         const group = configStore.getGroup(parsed.groupId);
-        if (group)
-          await stopSingleModeSiblings(group, processId, processManager);
+        if (
+          group &&
+          !(await stopSingleModeSiblings(group, processId, processManager))
+        ) {
+          broadcast();
+          return { ok: false, error: 'Otro comando del grupo sigue en marcha' };
+        }
       }
 
       const res = processManager.start(processId, origin);

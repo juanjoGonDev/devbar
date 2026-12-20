@@ -185,6 +185,7 @@ export function elementScript(target: Action | Command, stopLine?: string) {
     ...script,
     command: stopLine,
     args: [],
+    confirmOnTimeout: 'cancel' as const,
     title: `¿Detener «${target.name}» con su comando de parada?`,
     confirmLabel: 'Detener',
   };

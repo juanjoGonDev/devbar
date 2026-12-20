@@ -266,7 +266,7 @@ describe('src/pre-script/run-command.ts', () => {
 
   it('gives a stop a signal that a cancel aborts', async () => {
     const stop = command({ on: 'spawn' }, { op: 'stop' });
-    const { pm, runner } = single(stop);
+    const { pm, runner, nodes } = single(stop);
     pm.states.set(WEB, 'running');
     let signal: AbortSignal | undefined;
     pm.stop.mockImplementationOnce((_id: string, given?: AbortSignal) => {
@@ -282,6 +282,8 @@ describe('src/pre-script/run-command.ts', () => {
 
     expect(await running).toMatchObject({ cancelled: true });
     expect(signal?.aborted).toBe(true);
+    expect(nodes('w')[0]).toMatchObject({ status: 'cancelled' });
+    expect(JSON.stringify(nodes('w')[0])).not.toMatch(/No se ha podido/);
   });
 
   it('restarts a running command: stop, then start and wait', async () => {

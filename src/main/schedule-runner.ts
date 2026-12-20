@@ -212,8 +212,10 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
                     processManager.getState(p).status,
                   ),
               );
-            for (const p of others)
-              if (!(await processManager.stop(p)).ok) return false;
+            for (const p of others) {
+              await processManager.stop(p);
+              if (processManager.getState(p).status !== 'stopped') return false;
+            }
           }
           try {
             // Refused (DevBar quitting, still stopping…): not started.

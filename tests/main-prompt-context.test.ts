@@ -20,6 +20,18 @@ describe('src/main/prompt-context.ts', () => {
     });
   });
 
+  it('never runs a stop command because nobody answered', () => {
+    const command = makeCommand({ confirm: true, confirmOnTimeout: 'confirm' });
+
+    const context = scriptContext(
+      elementScript(command, 'rm -rf data'),
+      null,
+      '',
+    );
+
+    expect(context.onTimeout).toBe('cancel');
+  });
+
   it('keeps the default question to run an element', () => {
     const context = scriptContext(elementScript(makeCommand()), 'Back', '');
 
