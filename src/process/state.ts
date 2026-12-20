@@ -154,6 +154,16 @@ export function processEntries(
   return entries;
 }
 
+export function runningOf(
+  entries: readonly ProcessEntry[],
+  kind: ProcessEntry['kind'],
+  outside: (id: string) => boolean = () => false,
+): string[] {
+  return entries
+    .filter((e) => e.kind === kind && e.status === 'running' && !outside(e.id))
+    .map((e) => e.id);
+}
+
 export function logLimitOf(
   resolved: ResolvedTarget,
   configStore: Pick<ConfigStoreLike, 'getGlobalSettings'>,

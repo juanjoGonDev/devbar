@@ -31,6 +31,7 @@ function failed(code = 1): ShellLineResult {
 function setup(
   lifecycle: CommandLifecycle | null = DOCKER,
   answers: Record<string, ShellLineResult[]> = {},
+  delays: Record<string, number> = {},
 ) {
   const status = new Map<string, ProcessStatus>();
   const errors = new Map<string, string | null>();
@@ -52,10 +53,18 @@ function setup(
       calls.push(line);
       if (line === DOCKER.stop)
         options.onLine?.('Container db Stopped', 'stderr');
-      return Promise.resolve(answers[line]?.shift() ?? ok());
+      const answer = answers[line]?.shift() ?? ok();
+      const delay = delays[line] ?? 0;
+      if (delay === 0) return Promise.resolve(answer);
+      return new Promise((resolve) => setTimeout(() => resolve(answer), delay));
     },
   );
-  const external = new ExternalLifecycle(host, { run, pollMs: 1000 });
+  const external = new ExternalLifecycle(host, {
+    run,
+    pollMs: 1000,
+    launchGraceMs: 0,
+    launchRetryMs: 10,
+  });
   return {
     external,
     status,
@@ -93,6 +102,42 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.external.isUp('cmd:g:c')).toBe(false);
     expect(t.status.get('cmd:g:c')).toBe('stopped');
     expect(t.errors.get('cmd:g:c')).toMatch(/comprobación/);
+  });
+
+  it('waits for a launcher whose service takes a while to come up', async () => {
+    const t = setup(DOCKER, {
+      [DOCKER.check ?? '']: [failed(), failed(), ok()],
+    });
+    Object.assign(t.external, { launchGraceMs: 5000 });
+    t.status.set('cmd:g:c', 'running');
+
+    await t.external.launched('cmd:g:c');
+
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    expect(t.calls).toHaveLength(3);
+    t.external.shutdown();
+  });
+
+  it('keeps watching a service whose stop command failed', async () => {
+    vi.useFakeTimers();
+    const t = setup(
+      DOCKER,
+      {
+        [DOCKER.check ?? '']: [ok(), failed()],
+        [DOCKER.stop ?? '']: [failed(2)],
+      },
+      { [DOCKER.stop ?? '']: 2500 },
+    );
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    const stopping = t.external.stop('cmd:g:c');
+
+    await vi.advanceTimersByTimeAsync(2500);
+    expect((await stopping).ok).toBe(false);
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
   });
 
   it('counts a check that prints nothing as down when it must print something', async () => {

@@ -35,6 +35,8 @@ export function checkedLauncherIds(entries: readonly ProcessEntry[]): string[] {
   return entries.flatMap((entry) => {
     if (entry.kind !== 'command') return [];
     const command = entry.target as Command;
-    return isLauncher(command) && hasCheck(command) ? [entry.id] : [];
+    return isLauncher(command) && hasCheck(command) && !command.confirm
+      ? [entry.id]
+      : [];
   });
 }

@@ -26,12 +26,13 @@ describe.skipIf(process.platform === 'win32')(
     function manager(
       lifecycle: Record<string, unknown>,
       command = 'touch up.flag',
+      extra: Record<string, unknown> = {},
     ): ProcessManager {
       const group: Group = normalizeGroup({
         id: 'g1',
         name: 'Docker',
         path: dir,
-        commands: [{ id: 'c1', name: 'Up', command, lifecycle }],
+        commands: [{ id: 'c1', name: 'Up', command, lifecycle, ...extra }],
       });
       pm = new ProcessManager({
         getGroup: (id) => (id === group.id ? group : null),
@@ -78,7 +79,7 @@ describe.skipIf(process.platform === 'win32')(
           services.getState(id).child === null && services.external.isUp(id),
       );
       expect(services.getState(id).status).toBe('running');
-      expect(services.runningCommandIds()).toEqual([id]);
+      expect(services.runningCommandIds()).toEqual([]);
 
       const result = await services.stop(id);
 
@@ -89,6 +90,7 @@ describe.skipIf(process.platform === 'win32')(
 
     it('ends stopped when the check finds nothing after the launcher exits', async () => {
       const services = manager({ persistent: false, check: 'test -f nope' });
+      Object.assign(services.external, { launchGraceMs: 0 });
       services.start(id);
       await waitUntil(() => services.getState(id).status === 'stopped');
       expect(services.getState(id).lastError).toMatch(/comprobación/);
@@ -107,6 +109,50 @@ describe.skipIf(process.platform === 'win32')(
 
       await services.stopAll();
       expect(fs.existsSync(path.join(dir, 'up.flag'))).toBe(true);
+    });
+
+    it('keeps tracking an outside service across a config import, and never resumes it', async () => {
+      fs.writeFileSync(path.join(dir, 'up.flag'), '');
+      const services = manager({ persistent: false, check: 'test -f up.flag' });
+      await services.detectExternal();
+
+      const result = await services.stopAll();
+
+      expect(result.ok).toBe(true);
+      expect(services.external.isUp(id)).toBe(true);
+      expect(services.getState(id).status).toBe('running');
+      expect(services.runningCommandIds()).toEqual([]);
+    });
+
+    it('does not run the check at boot of a command that asks before starting', async () => {
+      fs.writeFileSync(path.join(dir, 'up.flag'), '');
+      const services = manager(
+        { persistent: false, check: 'test -f up.flag && touch down.flag' },
+        'touch up.flag',
+        { confirm: true },
+      );
+
+      await services.detectExternal();
+
+      expect(services.getState(id).status).toBe('stopped');
+      expect(fs.existsSync(path.join(dir, 'down.flag'))).toBe(false);
+    });
+
+    it('keeps tracking an outside service when a start arrives while it stops', async () => {
+      fs.writeFileSync(path.join(dir, 'up.flag'), '');
+      const services = manager({
+        persistent: false,
+        check: 'test -f up.flag',
+        stop: 'sleep 0.3; exit 1',
+      });
+      await services.detectExternal();
+      const stopping = services.stop(id);
+
+      expect(services.start(id).ok).toBe(false);
+      expect((await stopping).ok).toBe(false);
+
+      expect(services.external.isUp(id)).toBe(true);
+      expect(services.getState(id).status).toBe('running');
     });
 
     it('runs the stop command of a persistent command after ending its process', async () => {

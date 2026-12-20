@@ -14,6 +14,8 @@ import {
 const EXTERNAL_POLL_MS = 15_000;
 const CHECK_TIMEOUT_MS = 30_000;
 const STOP_TIMEOUT_MS = 120_000;
+const LAUNCH_GRACE_MS = 30_000;
+const LAUNCH_RETRY_MS = 2_000;
 
 interface ExternalTarget {
   lifecycle: CommandLifecycle;
@@ -35,6 +37,8 @@ export interface ExternalHost {
 export interface ExternalOptions {
   run?: ShellLineRunner;
   pollMs?: number;
+  launchGraceMs?: number;
+  launchRetryMs?: number;
 }
 
 export class ExternalLifecycle {
@@ -43,6 +47,8 @@ export class ExternalLifecycle {
   private readonly stops = new Map<string, Promise<StopResult>>();
   private readonly run: ShellLineRunner;
   private readonly pollMs: number;
+  private readonly launchGraceMs: number;
+  private readonly launchRetryMs: number;
   private closed = false;
 
   constructor(
@@ -51,11 +57,11 @@ export class ExternalLifecycle {
   ) {
     this.run = options.run ?? runShellLine;
     this.pollMs = options.pollMs ?? EXTERNAL_POLL_MS;
+    this.launchGraceMs = options.launchGraceMs ?? LAUNCH_GRACE_MS;
+    this.launchRetryMs = options.launchRetryMs ?? LAUNCH_RETRY_MS;
   }
 
-  isUp(id: string): boolean {
-    return this.up.has(id);
-  }
+  readonly isUp = (id: string): boolean => this.up.has(id);
 
   forget(id: string): void {
     this.up.delete(id);
@@ -77,14 +83,24 @@ export class ExternalLifecycle {
       cwd: target.cwd,
       env: target.env,
       timeoutMs: CHECK_TIMEOUT_MS,
+      ownOutputOnly: target.lifecycle.checkNeedsOutput,
     });
     return checkPassed(result, target.lifecycle.checkNeedsOutput);
   }
 
   async launched(id: string): Promise<void> {
-    const passed = await this.check(id);
-    if (this.closed || this.host.hasChild(id)) return;
-    if (this.host.status(id) !== 'running') return;
+    const deadline = Date.now() + this.launchGraceMs;
+    let passed = await this.check(id);
+    while (
+      passed === false &&
+      Date.now() < deadline &&
+      this.awaitingLaunch(id)
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, this.launchRetryMs));
+      if (!this.awaitingLaunch(id)) return;
+      passed = await this.check(id);
+    }
+    if (!this.awaitingLaunch(id)) return;
     if (passed === false) {
       const reason =
         'Ha terminado y la comprobación dice que no está en marcha';
@@ -93,6 +109,15 @@ export class ExternalLifecycle {
       return;
     }
     this.adopt(id, 'Sigue en marcha fuera de DevBar');
+  }
+
+  private awaitingLaunch(id: string): boolean {
+    return (
+      !this.closed &&
+      !this.up.has(id) &&
+      !this.host.hasChild(id) &&
+      this.host.status(id) === 'running'
+    );
   }
 
   async detect(ids: readonly string[]): Promise<void> {
@@ -137,18 +162,23 @@ export class ExternalLifecycle {
   }
 
   private schedule(id: string): void {
-    if (this.closed || !this.up.has(id)) return;
+    if (this.closed || !this.up.has(id) || this.timers.has(id)) return;
     if (this.host.target(id)?.lifecycle.check == null) return;
-    const timer = setTimeout(() => void this.poll(id), this.pollMs);
+    const timer = setTimeout(() => void this.poll(id, timer), this.pollMs);
     timer.unref?.();
     this.timers.set(id, timer);
   }
 
-  private async poll(id: string): Promise<void> {
-    this.timers.delete(id);
-    if (!this.up.has(id) || this.stops.has(id)) return;
+  private async poll(
+    id: string,
+    timer: ReturnType<typeof setTimeout>,
+  ): Promise<void> {
+    if (this.timers.get(id) !== timer) return;
+    if (!this.up.has(id)) return void this.timers.delete(id);
+    if (this.stops.has(id)) return this.reschedule(id, timer);
     const passed = await this.check(id);
-    if (!this.up.has(id) || this.stops.has(id)) return;
+    if (this.timers.get(id) !== timer || !this.up.has(id)) return;
+    if (this.stops.has(id)) return this.reschedule(id, timer);
     if (passed === false) {
       this.forget(id);
       this.host.log(
@@ -158,6 +188,11 @@ export class ExternalLifecycle {
       this.host.update(id, { status: 'stopped' });
       return;
     }
+    this.reschedule(id, timer);
+  }
+
+  private reschedule(id: string, timer: ReturnType<typeof setTimeout>): void {
+    if (this.timers.get(id) === timer) this.timers.delete(id);
     this.schedule(id);
   }
 

@@ -26,6 +26,7 @@ import {
   type ResolvedTarget,
   logLimitOf,
   processEntries,
+  runningOf,
   resolveTarget,
   startLine,
   sysLine,
@@ -184,15 +185,11 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   /** The command services currently running (actions/pre-scripts are one-shots). */
   runningCommandIds(): string[] {
-    return this.allStates()
-      .filter((entry) => entry.kind === 'command' && entry.status === 'running')
-      .map((entry) => entry.id);
+    return runningOf(this.allStates(), 'command', this.external.isUp);
   }
   /** The actions in flight: an update's restart re-runs them. */
   runningActionIds(): string[] {
-    return this.allStates()
-      .filter((entry) => entry.kind === 'action' && entry.status === 'running')
-      .map((entry) => entry.id);
+    return runningOf(this.allStates(), 'action');
   }
   /** Everything still running, pre-scripts and confirm-gated ones included. */
   runningIds(): string[] {
@@ -221,10 +218,10 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     const { group, target, kind } = resolved,
       current = this.getState(processId);
     if (current.status === 'running') return { ok: true };
-    this.external.forget(processId);
     // Its port is not free yet: a second copy would collide with it.
     if (current.status === 'stopping')
       return { ok: false, error: 'Todavía se está deteniendo' };
+    this.external.forget(processId);
     if (!target.command) {
       this.setState(processId, {
         status: 'stopped',
@@ -403,8 +400,8 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Confirmed-stopped entries (including earlier stopped ones) release
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
+      if (this.external.isUp(id)) continue;
       if (!live(state.status) || !state.child) {
-        this.external.forget(id);
         this.removeState(id);
         this.logs.delete(id);
       }
