@@ -140,6 +140,25 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.status.get('cmd:g:c')).toBe('stopped');
   });
 
+  it('lets only the newest launch of a service decide whether it is up', async () => {
+    vi.useFakeTimers();
+    const t = setup(
+      DOCKER,
+      { [DOCKER.check ?? '']: [failed(), ok()] },
+      { [DOCKER.check ?? '']: 100 },
+    );
+    t.status.set('cmd:g:c', 'running');
+    const first = t.external.launched('cmd:g:c');
+    const second = t.external.launched('cmd:g:c');
+
+    await vi.advanceTimersByTimeAsync(100);
+    await Promise.all([first, second]);
+
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    t.external.shutdown();
+  });
+
   it('counts a check that prints nothing as down when it must print something', async () => {
     const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok('  \n')] });
     t.status.set('cmd:g:c', 'running');

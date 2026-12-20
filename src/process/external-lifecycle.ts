@@ -45,6 +45,7 @@ export class ExternalLifecycle {
   private readonly up = new Set<string>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly stops = new Map<string, Promise<StopResult>>();
+  private readonly launches = new Map<string, symbol>();
   private readonly run: ShellLineRunner;
   private readonly pollMs: number;
   private readonly launchGraceMs: number;
@@ -63,8 +64,12 @@ export class ExternalLifecycle {
 
   readonly isUp = (id: string): boolean => this.up.has(id);
 
+  readonly isTracked = (id: string): boolean =>
+    this.up.has(id) || this.launches.has(id);
+
   forget(id: string): void {
     this.up.delete(id);
+    this.launches.delete(id);
     const timer = this.timers.get(id);
     if (timer !== undefined) clearTimeout(timer);
     this.timers.delete(id);
@@ -72,7 +77,8 @@ export class ExternalLifecycle {
 
   shutdown(): void {
     this.closed = true;
-    for (const id of [...this.up]) this.forget(id);
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
   }
 
   async check(id: string): Promise<boolean | null> {
@@ -89,18 +95,28 @@ export class ExternalLifecycle {
   }
 
   async launched(id: string): Promise<void> {
+    const token = Symbol(id);
+    this.launches.set(id, token);
+    try {
+      await this.settleLaunch(id, token);
+    } finally {
+      if (this.launches.get(id) === token) this.launches.delete(id);
+    }
+  }
+
+  private async settleLaunch(id: string, token: symbol): Promise<void> {
     const deadline = Date.now() + this.launchGraceMs;
     let passed = await this.check(id);
     while (
       passed === false &&
       Date.now() < deadline &&
-      this.awaitingLaunch(id)
+      this.awaitingLaunch(id, token)
     ) {
       await new Promise((resolve) => setTimeout(resolve, this.launchRetryMs));
-      if (!this.awaitingLaunch(id)) return;
+      if (!this.awaitingLaunch(id, token)) return;
       passed = await this.check(id);
     }
-    if (!this.awaitingLaunch(id)) return;
+    if (!this.awaitingLaunch(id, token)) return;
     if (passed === false) {
       const reason =
         'Ha terminado y la comprobación dice que no está en marcha';
@@ -111,8 +127,9 @@ export class ExternalLifecycle {
     this.adopt(id, 'Sigue en marcha fuera de DevBar');
   }
 
-  private awaitingLaunch(id: string): boolean {
+  private awaitingLaunch(id: string, token: symbol): boolean {
     return (
+      this.launches.get(id) === token &&
       !this.closed &&
       !this.up.has(id) &&
       !this.host.hasChild(id) &&
@@ -200,6 +217,7 @@ export class ExternalLifecycle {
     id: string,
     onFailure: ProcessStatus,
   ): Promise<StopResult> {
+    this.launches.delete(id);
     const target = this.host.target(id);
     const line = target?.lifecycle.stop ?? null;
     if (!target || line === null) {
@@ -234,6 +252,10 @@ export class ExternalLifecycle {
       : `El comando de parada ha fallado (${result.error ?? `salida ${result.code ?? '?'}`})`;
     this.host.log(id, sysLine(`✕ ${error}`, 'error'));
     this.host.update(id, { status: onFailure, lastError: error });
+    if (onFailure === 'running') {
+      this.up.add(id);
+      this.schedule(id);
+    }
     return { ok: false, error };
   }
 }

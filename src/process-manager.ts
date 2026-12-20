@@ -185,7 +185,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   }
   /** The command services currently running (actions/pre-scripts are one-shots). */
   runningCommandIds(): string[] {
-    return runningOf(this.allStates(), 'command', this.external.isUp);
+    return runningOf(this.allStates(), 'command', this.external.isTracked);
   }
   /** The actions in flight: an update's restart re-runs them. */
   runningActionIds(): string[] {
@@ -392,7 +392,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    * survives for a later stop() to retry/escalate.
    */
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
-    const ids = this.runningIds().filter((id) => !this.external.isUp(id));
+    const ids = this.runningIds().filter((id) => !this.external.isTracked(id));
     const results = await Promise.all(
       ids.map(async (id) => ({ id, result: await this.stopProcess(id) })),
     );
@@ -400,7 +400,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Confirmed-stopped entries (including earlier stopped ones) release
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
-      if (this.external.isUp(id)) continue;
+      if (this.external.isTracked(id)) continue;
       if (!live(state.status) || !state.child) {
         this.removeState(id);
         this.logs.delete(id);
@@ -409,7 +409,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     return { ok: failed.length === 0, failed };
   }
   stop(id: string): Promise<StopResult> {
-    if (this.external.isUp(id)) return this.external.stop(id);
+    if (this.external.isTracked(id)) return this.external.stop(id);
     const wasLive = live(this.getState(id).status);
     return this.external.after(id, wasLive, this.stopProcess(id));
   }

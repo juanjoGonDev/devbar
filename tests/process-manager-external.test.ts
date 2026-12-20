@@ -124,6 +124,37 @@ describe.skipIf(process.platform === 'win32')(
       expect(services.runningCommandIds()).toEqual([]);
     });
 
+    it('treats a launcher still coming up as outside: kept by imports, warned on stop', async () => {
+      const services = manager(
+        { persistent: false, check: 'test -f up.flag' },
+        'true',
+      );
+      Object.assign(services.external, {
+        launchGraceMs: 5000,
+        launchRetryMs: 50,
+      });
+      services.start(id);
+      await waitUntil(() => services.getState(id).child === null);
+
+      await services.stopAll();
+      expect(services.getState(id).status).toBe('running');
+      expect(services.runningCommandIds()).toEqual([]);
+
+      await services.stop(id);
+      expect(services.getState(id).status).toBe('stopped');
+      expect(services.getLogs(id).at(-1)?.line).toMatch(/sigue en marcha/);
+    });
+
+    it('leaves outside services out of the resume list once DevBar starts quitting', async () => {
+      fs.writeFileSync(path.join(dir, 'up.flag'), '');
+      const services = manager({ persistent: false, check: 'test -f up.flag' });
+      await services.detectExternal();
+
+      services.shutdown();
+
+      expect(services.runningCommandIds()).toEqual([]);
+    });
+
     it('does not run the check at boot of a command that asks before starting', async () => {
       fs.writeFileSync(path.join(dir, 'up.flag'), '');
       const services = manager(
