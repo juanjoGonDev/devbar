@@ -166,7 +166,7 @@ describe.skipIf(process.platform === 'win32')(
       await waitUntil(() => services.external.isTracked(id));
 
       const second = services.stop(id);
-      await services.stopAll();
+      const all = services.stopAll();
 
       expect(services.getState(id).status).toBe('stopping');
       expect(services.start(id).ok).toBe(false);
@@ -174,6 +174,22 @@ describe.skipIf(process.platform === 'win32')(
         { ok: true },
         { ok: true },
       ]);
+      expect((await all).ok).toBe(true);
+      expect(fs.existsSync(path.join(dir, 'down.flag'))).toBe(true);
+    });
+
+    it('waits for a stop command already running before quitting', async () => {
+      fs.writeFileSync(path.join(dir, 'up.flag'), '');
+      const services = manager({
+        persistent: false,
+        check: 'test -f up.flag',
+        stop: 'sleep 0.3; touch down.flag',
+      });
+      await services.detectExternal();
+      void services.stop(id);
+
+      await services.stopAll();
+
       expect(fs.existsSync(path.join(dir, 'down.flag'))).toBe(true);
     });
 

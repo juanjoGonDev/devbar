@@ -91,6 +91,7 @@ export class ExternalLifecycle {
       timeoutMs: CHECK_TIMEOUT_MS,
       ownOutputOnly: target.lifecycle.checkNeedsOutput,
     });
+    if (result.timedOut) return null;
     return checkPassed(result, target.lifecycle.checkNeedsOutput);
   }
 
@@ -147,6 +148,18 @@ export class ExternalLifecycle {
         this.adopt(id, 'En marcha fuera de DevBar');
       }),
     );
+  }
+
+  reconcile(): void {
+    for (const id of [...this.up]) {
+      if (this.host.target(id)?.lifecycle.persistent === false) continue;
+      this.forget(id);
+      this.host.update(id, { status: 'stopped', lastError: null });
+    }
+  }
+
+  settling(): Promise<unknown> {
+    return Promise.allSettled([...this.stops.values()]);
   }
 
   after(

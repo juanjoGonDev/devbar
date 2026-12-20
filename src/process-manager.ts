@@ -397,6 +397,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
       ids.map(async (id) => ({ id, result: await this.stopProcess(id) })),
     );
     const failed = results.filter((r) => !r.result.ok).map((r) => r.id);
+    await this.external.settling();
     // Confirmed-stopped entries (including earlier stopped ones) release
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {

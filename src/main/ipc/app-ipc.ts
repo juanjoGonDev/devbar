@@ -15,7 +15,7 @@ import type {
 } from '../../domain-types.js';
 import type { ImportPreview, UpdateStatus } from '../../ipc-contract.js';
 import type { ApplyUpdateResult } from '../assisted-update.js';
-import { applyConfigImport } from '../config-import.js';
+import { applyConfigImport, type ConfigImportDeps } from '../config-import.js';
 import { registerReportIpc, type ReportIpcDeps } from './report-ipc.js';
 
 /**
@@ -44,7 +44,7 @@ export interface AppIpcDeps extends ReportIpcDeps {
     /** The dev panel's test groups are shown instead of the stored ones. */
     groupsOverlayActive: () => boolean;
   };
-  processManager: { stopAll(): Promise<{ ok: boolean; failed: string[] }> };
+  processManager: ConfigImportDeps['processManager'];
   configIo: {
     validateImportedConfig: (
       value: unknown,

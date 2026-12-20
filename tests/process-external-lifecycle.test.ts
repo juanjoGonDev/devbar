@@ -159,6 +159,33 @@ describe('src/process/external-lifecycle.ts', () => {
     t.external.shutdown();
   });
 
+  it('keeps a service up when its check does not answer in time', async () => {
+    vi.useFakeTimers();
+    const slow = { code: null, output: '', timedOut: true, error: null };
+    const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok(), slow] });
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(t.status.get('cmd:g:c')).toBe('running');
+    expect(t.external.isUp('cmd:g:c')).toBe(true);
+    t.external.shutdown();
+  });
+
+  it('lets go of a tracked service whose command no longer ends on its own', async () => {
+    const lifecycle = { ...DOCKER };
+    const t = setup(lifecycle);
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+
+    lifecycle.persistent = true;
+    t.external.reconcile();
+
+    expect(t.external.isUp('cmd:g:c')).toBe(false);
+    expect(t.status.get('cmd:g:c')).toBe('stopped');
+  });
+
   it('counts a check that prints nothing as down when it must print something', async () => {
     const t = setup(DOCKER, { [DOCKER.check ?? '']: [ok('  \n')] });
     t.status.set('cmd:g:c', 'running');
