@@ -65,7 +65,7 @@ export class ExternalLifecycle {
   readonly isUp = (id: string): boolean => this.up.has(id);
 
   readonly isTracked = (id: string): boolean =>
-    this.up.has(id) || this.launches.has(id);
+    this.up.has(id) || this.launches.has(id) || this.stops.has(id);
 
   forget(id: string): void {
     this.up.delete(id);

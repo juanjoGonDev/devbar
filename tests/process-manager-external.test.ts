@@ -155,6 +155,28 @@ describe.skipIf(process.platform === 'win32')(
       expect(services.runningCommandIds()).toEqual([]);
     });
 
+    it('joins a stop command already running instead of marking it stopped', async () => {
+      const services = manager(
+        { persistent: true, stop: 'sleep 0.5; touch down.flag' },
+        'sleep 30',
+      );
+      services.start(id);
+      await waitUntil(() => services.getState(id).child?.pid != null);
+      const first = services.stop(id);
+      await waitUntil(() => services.external.isTracked(id));
+
+      const second = services.stop(id);
+      await services.stopAll();
+
+      expect(services.getState(id).status).toBe('stopping');
+      expect(services.start(id).ok).toBe(false);
+      expect(await Promise.all([first, second])).toEqual([
+        { ok: true },
+        { ok: true },
+      ]);
+      expect(fs.existsSync(path.join(dir, 'down.flag'))).toBe(true);
+    });
+
     it('does not run the check at boot of a command that asks before starting', async () => {
       fs.writeFileSync(path.join(dir, 'up.flag'), '');
       const services = manager(

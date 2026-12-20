@@ -59,7 +59,7 @@ describe.skipIf(process.platform === 'win32')(
         'setsid sleep 30 & sleep 30',
         options(200),
       );
-      expect(result.timedOut).toBe(true);
+      expect(result, JSON.stringify(result)).toMatchObject({ timedOut: true });
       expect(Date.now() - started).toBeLessThan(5000);
     });
 
