@@ -355,7 +355,7 @@ export class ExternalLifecycle {
     line: string,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    if (this.closed || signal?.aborted) return false;
+    if (this.closed) return false;
     if (!this.confirmStop) return true;
     this.asking.add(id);
     try {

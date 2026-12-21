@@ -115,8 +115,9 @@ export function registerConfigIpc(
           if (!stopped.ok)
             return {
               ok: false,
-              error:
-                stopped.error ?? `No se pudo parar «${cmd.name}» para borrarlo`,
+              error: stopped.error
+                ? `«${cmd.name}»: ${stopped.error}`
+                : `No se pudo parar «${cmd.name}» para borrarlo`,
             };
           processManager.removeState(pid);
         }

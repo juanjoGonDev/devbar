@@ -210,7 +210,8 @@ function failure(
 
 function asking(deps: RunOneDeps): AbortSignal {
   const controller = new AbortController();
-  deps.onAbort?.(() => controller.abort());
+  if (deps.shouldAbort?.() === true) controller.abort();
+  else deps.onAbort?.(() => controller.abort());
   return controller.signal;
 }
 
@@ -257,7 +258,7 @@ async function prepareStart(
     },
     asking(deps),
   );
-  return alone ? null : 'otro comando del grupo sigue en marcha';
+  return alone ? null : 'no se ha podido detener otro comando del grupo';
 }
 
 async function settleReady(

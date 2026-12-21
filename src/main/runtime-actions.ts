@@ -179,7 +179,10 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
           !(await stopSingleModeSiblings(group, processId, processManager))
         ) {
           broadcast();
-          return { ok: false, error: 'Otro comando del grupo sigue en marcha' };
+          return {
+            ok: false,
+            error: 'No se ha podido detener otro comando del grupo',
+          };
         }
       }
 

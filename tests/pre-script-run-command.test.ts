@@ -255,6 +255,38 @@ describe('src/pre-script/run-command.ts', () => {
     expect(pm.started).toEqual([WEB]);
   });
 
+  it('hands a sibling stop that comes after a cancel a signal already aborted', async () => {
+    const { pm, runner } = nodeRunner(
+      [
+        nodeWorkflow('w', [
+          nodeBlock('b', [command({ on: 'spawn' }, { op: 'restart' })]),
+        ]),
+      ],
+      { group: nodeGroup({ mode: 'single' }) },
+    );
+    pm.states.set(WEB, 'running');
+    pm.states.set(API, 'running');
+    let finish: (value: { ok: boolean }) => void = () => undefined;
+    pm.stop.mockImplementationOnce((id: string) => {
+      pm.states.set(id, 'stopped');
+      return new Promise((resolve) => (finish = resolve));
+    });
+    const signals: (AbortSignal | undefined)[] = [];
+    pm.stop.mockImplementationOnce((id: string, given?: AbortSignal) => {
+      signals.push(given);
+      pm.states.set(id, 'stopped');
+      return Promise.resolve({ ok: true });
+    });
+
+    const running = runner.run('w');
+    await flush();
+    runner.stop('w');
+    finish({ ok: true });
+
+    expect(await running).toMatchObject({ cancelled: true });
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
   it('stops a command, already stopped or not', async () => {
     const stop = command({ on: 'spawn' }, { op: 'stop' });
     const { pm, runner } = single(stop);

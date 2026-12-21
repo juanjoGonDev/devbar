@@ -274,6 +274,24 @@ describe('src/process/external-lifecycle.ts', () => {
     );
   });
 
+  it('still runs the stop command of a command that never asks when the caller has given up', async () => {
+    const t = setup({ ...DOCKER, persistent: true });
+    t.status.set('cmd:g:c', 'running');
+    t.external.confirmStop = () => Promise.resolve(true);
+    const controller = new AbortController();
+    controller.abort();
+
+    await t.external.after(
+      'cmd:g:c',
+      true,
+      Promise.resolve({ ok: true }),
+      controller.signal,
+    );
+    await t.external.settling();
+
+    expect(t.calls).toContain(DOCKER.stop);
+  });
+
   it('runs no stop command that changed or was removed while it was being confirmed', async () => {
     for (const next of [{ ...DOCKER, stop: 'docker compose down -v' }, null]) {
       const t = setup();

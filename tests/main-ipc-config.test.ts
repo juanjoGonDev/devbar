@@ -187,7 +187,7 @@ describe('src/main/ipc/config-ipc.ts', () => {
       h.stopResults.set('cmd:g1:c1', { ok: false, error: 'wedged' });
       await expect(h.ipc.invoke('groups:delete', 'g1')).resolves.toEqual({
         ok: false,
-        error: 'wedged',
+        error: `«${group.commands[0]?.name ?? ''}»: wedged`,
       });
       expect(h.calls).not.toContain('deleteGroup:g1');
     });
