@@ -226,6 +226,19 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
     expect(result).toMatchObject({ ok: true, status: 'stopped' });
   });
 
+  it('reports a restart whose start was declined as rejected', async () => {
+    const { h } = await harness();
+    h.runtime.stopProcess = () => Promise.resolve({ ok: true });
+    h.runtime.startProcess = () =>
+      Promise.resolve({ ok: false, cancelled: true });
+    const rejected = await call(h, 'restart', {
+      group: 'Back',
+      command: 'Normal',
+    });
+    expect(rejected.isError).toBe(true);
+    expect(JSON.stringify(rejected.content)).toMatch(/Cancelado en el diálogo/);
+  });
+
   it('reports a declined stop command question as a cancellation', async () => {
     const { h } = await harness();
     h.runtime.processState = () => ({

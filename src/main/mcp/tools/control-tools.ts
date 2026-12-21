@@ -168,10 +168,10 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         .then((stopped) =>
           stopped.ok
             ? ctx.runtime.startProcess(t.processId, ctx.origin)
-            : stopped,
+            : { ...stopped, atStop: true },
         );
       const restarted = await awaitOrAsk(ctx, restarting, t.target);
-      const ended = stoppedAnyway(ctx, t, restarted);
+      const ended = 'atStop' in restarted && stoppedAnyway(ctx, t, restarted);
       if (ended) return ended;
       outcomeOf(restarted, t.target, 'reiniciar');
       return {
