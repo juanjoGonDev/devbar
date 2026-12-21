@@ -1,3 +1,4 @@
+import type { ExternalLifecycle } from '../process/external-lifecycle.js';
 import type { PrescriptConfirmContext } from '../ipc-contract.js';
 import type { RunningSet } from '../session-resume.js';
 import { createConfirmQueue, type ConfirmQueue } from './confirm-queue.js';
@@ -20,9 +21,7 @@ export interface ConfirmWiring {
 export interface StopConfirmHost {
   resolveTarget(id: unknown): ResolvedTarget | null;
   external: {
-    confirmStop:
-      | ((id: string, line: string, signal?: AbortSignal) => Promise<boolean>)
-      | null;
+    confirmStop: ExternalLifecycle['confirmStop'];
   };
 }
 
@@ -45,13 +44,13 @@ export function confirmQueueFor(
     },
   });
   if (services)
-    services.external.confirmStop = (id, line, signal) => {
+    services.external.confirmStop = (id, line, signal, origin) => {
       const resolved = services.resolveTarget(id);
       if (resolved?.kind !== 'command') return Promise.resolve(true);
       return queue.confirmIfNeeded(
         resolved.target,
         resolved.group,
-        undefined,
+        origin,
         line,
         signal,
       );

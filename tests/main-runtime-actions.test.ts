@@ -36,8 +36,9 @@ function harness(groups: Group[]) {
         origins.push(`start:${origin?.via ?? 'none'}`);
         return { ok: true };
       },
-      stop: (pid) => {
+      stop: (pid, _signal, origin) => {
         calls.push(`stop:${pid}`);
+        origins.push(`stop:${origin?.via ?? 'none'}`);
         sideEffects.get(pid)?.();
         if (!failing.has(pid))
           states.set(pid, makeState({ id: pid, status: 'stopped' }));
@@ -235,6 +236,32 @@ describe('src/main/runtime-actions.ts', () => {
 
       expect(result).toMatchObject({ ok: false });
       expect(calls).not.toContain('start:cmd:g1:web');
+    });
+  });
+
+  describe('stop origin', () => {
+    it('hands the stop origin on, also to the siblings a single-mode start stops', async () => {
+      const group = makeGroup({
+        id: 'g1',
+        mode: 'single',
+        commands: [makeCommand({ id: 'web' }), makeCommand({ id: 'api' })],
+      });
+      const { runtime, states, origins } = harness([group]);
+      const mcp = {
+        via: 'mcp' as const,
+        clientId: 'c',
+        clientName: 'Claude',
+        callId: 'k',
+      };
+      states.set('cmd:g1:api', makeState({ status: 'running' }));
+
+      await runtime.stopProcess('cmd:g1:web', mcp);
+      await runtime.startProcess('cmd:g1:web', mcp);
+
+      expect(origins.filter((o) => o.startsWith('stop:'))).toEqual([
+        'stop:mcp',
+        'stop:mcp',
+      ]);
     });
   });
 

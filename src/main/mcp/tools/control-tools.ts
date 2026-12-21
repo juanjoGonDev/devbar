@@ -49,6 +49,17 @@ function commandTarget(ctx: ToolContext, groupRef: string, commandRef: string) {
   };
 }
 
+async function stopOrAsk(
+  ctx: ToolContext,
+  t: ReturnType<typeof commandTarget>,
+): Promise<void> {
+  const stopping = ctx.runtime.stopProcess(t.processId, ctx.origin);
+  const result = await awaitOrAsk(ctx, stopping, t.target);
+  if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', t.target);
+  if (!result.ok)
+    throw new ToolError(result.error ?? 'No se pudo parar', 'error', t.target);
+}
+
 const NOUNS = {
   comando: 'un comando',
   acción: 'una acción',
@@ -120,7 +131,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     name: 'stop',
     scope: 'control',
     title: 'Stop a command',
-    description: 'Stop a running command and wait until it has exited.',
+    description:
+      'Stop a running command and wait until it has exited. In autonomous mode a stop command question it raises comes back as needs_answer.',
     input: { group: z.string(), command: z.string(), reason },
     annotations: {
       destructiveHint: true,
@@ -137,13 +149,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      const result = await ctx.runtime.stopProcess(t.processId);
-      if (!result.ok)
-        throw new ToolError(
-          result.error ?? 'No se pudo parar',
-          'error',
-          t.target,
-        );
+      await stopOrAsk(ctx, t);
       return {
         data: { ok: true, status: 'stopped' },
         target: t.target,
@@ -168,13 +174,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      const stopped = await ctx.runtime.stopProcess(t.processId);
-      if (!stopped.ok)
-        throw new ToolError(
-          stopped.error ?? 'No se pudo parar',
-          'error',
-          t.target,
-        );
+      await stopOrAsk(ctx, t);
       const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
       const started = await awaitOrAsk(ctx, starting, t.target);
       if (started.cancelled)

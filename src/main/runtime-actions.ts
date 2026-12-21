@@ -27,7 +27,11 @@ export interface RuntimeActionsDeps {
   };
   processManager: {
     start: (processId: string, origin?: RunOrigin) => Outcome;
-    stop: (id: string) => Promise<Outcome & { cancelled?: boolean }>;
+    stop: (
+      id: string,
+      signal?: AbortSignal,
+      origin?: RunOrigin,
+    ) => Promise<Outcome & { cancelled?: boolean }>;
     getState: (id: string) => Pick<ProcessState, 'status'>;
   };
   workflowRunner: {
@@ -72,7 +76,10 @@ export interface RuntimeActions {
     processId: string,
     origin?: RunOrigin,
   ): Promise<Outcome & { cancelled?: boolean }>;
-  stopProcess(processId: string): Promise<Outcome>;
+  stopProcess(
+    processId: string,
+    origin?: RunOrigin,
+  ): Promise<Outcome & { cancelled?: boolean }>;
   /** Stops every running command service; one broadcast at the end. */
   /** How many of the running services stopped, and how many did not. */
   stopAll(): Promise<{ ok: boolean; stopped: number; failed: number }>;
@@ -179,7 +186,13 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         const group = configStore.getGroup(parsed.groupId);
         if (
           group &&
-          (!(await stopSingleModeSiblings(group, processId, processManager)) ||
+          (!(await stopSingleModeSiblings(
+            group,
+            processId,
+            processManager,
+            undefined,
+            origin,
+          )) ||
             singleModeSiblings(
               group,
               processId,
@@ -199,8 +212,10 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       return res;
     },
 
-    stopProcess: async (processId) => {
-      const res = await processManager.stop(processId);
+    stopProcess: async (processId, origin) => {
+      const res = origin
+        ? await processManager.stop(processId, undefined, origin)
+        : await processManager.stop(processId);
       broadcast();
       return res;
     },

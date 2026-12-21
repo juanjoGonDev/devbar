@@ -224,7 +224,11 @@ async function stopNode(
   if (deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   deps.onStarted?.();
-  const result = await deps.processManager.stop(target.pid, asking(deps));
+  const result = await deps.processManager.stop(
+    target.pid,
+    asking(deps),
+    handle.origin,
+  );
   if (!result.ok && deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   if (!result.ok) {
@@ -238,6 +242,7 @@ async function stopNode(
 
 async function prepareStart(
   target: CommandTarget,
+  handle: RunHandle,
   deps: RunOneDeps,
 ): Promise<string | null> {
   const { processManager } = deps;
@@ -245,7 +250,11 @@ async function prepareStart(
     target.ref.op === 'restart' ||
     statusOf(deps, target.pid) === 'stopping'
   ) {
-    const stopped = await processManager.stop(target.pid, asking(deps));
+    const stopped = await processManager.stop(
+      target.pid,
+      asking(deps),
+      handle.origin,
+    );
     if (target.ref.op === 'restart' && !stopped.ok)
       return stopped.error ?? 'error desconocido';
   }
@@ -254,9 +263,10 @@ async function prepareStart(
     target.pid,
     {
       getState: (pid) => ({ status: statusOf(deps, pid) }),
-      stop: (pid, signal) => processManager.stop(pid, signal),
+      stop: (pid, signal, origin) => processManager.stop(pid, signal, origin),
     },
     asking(deps),
+    handle.origin,
   );
   return alone ? null : 'no se ha podido detener otro comando del grupo';
 }
@@ -324,7 +334,7 @@ async function startNode(
   if (deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   deps.onStarted?.();
-  const stopError = await prepareStart(target, deps);
+  const stopError = await prepareStart(target, handle, deps);
   if (stopError !== null && deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
   if (stopError !== null) {

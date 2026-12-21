@@ -277,6 +277,24 @@ describe('src/process/external-lifecycle.ts', () => {
     );
   });
 
+  it('hands the stop origin to its question', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    const origins: unknown[] = [];
+    t.external.confirmStop = (_id, _line, _signal, origin) => {
+      origins.push(origin);
+      return Promise.resolve(true);
+    };
+
+    await t.external.stop('cmd:g:c', 'running', undefined, {
+      via: 'schedule',
+    });
+
+    expect(origins).toEqual([{ via: 'schedule' }]);
+    t.external.shutdown();
+  });
+
   it('still runs the stop command of a command that never asks while DevBar is quitting', async () => {
     const t = setup({ ...DOCKER, persistent: true });
     t.setAsks(false);

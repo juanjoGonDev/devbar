@@ -3,6 +3,7 @@ import type {
   LogEntry,
   ProcessStatus,
 } from '../domain-types.js';
+import type { RunOrigin } from '../run-origin.js';
 import type { StopResult } from './stop-tree.js';
 import { sysLine } from './state.js';
 import {
@@ -95,7 +96,12 @@ export class ExternalLifecycle {
   private readonly launchRetryMs: number;
   private closed = false;
   confirmStop:
-    | ((id: string, line: string, signal?: AbortSignal) => Promise<boolean>)
+    | ((
+        id: string,
+        line: string,
+        signal?: AbortSignal,
+        origin?: RunOrigin,
+      ) => Promise<boolean>)
     | null = null;
 
   constructor(
@@ -231,11 +237,12 @@ export class ExternalLifecycle {
     wasLive: boolean,
     stopping: Promise<StopResult>,
     signal?: AbortSignal,
+    origin?: RunOrigin,
   ): Promise<StopResult> {
     const line = this.host.target(id)?.lifecycle.stop ?? null;
     if (!wasLive || line === null) return stopping;
     return stopping.then((result) =>
-      result.ok ? this.stop(id, 'stopped', signal) : result,
+      result.ok ? this.stop(id, 'stopped', signal, origin) : result,
     );
   }
 
@@ -243,6 +250,7 @@ export class ExternalLifecycle {
     id: string,
     onFailure: ProcessStatus = 'running',
     signal?: AbortSignal,
+    origin?: RunOrigin,
   ): Promise<StopResult> {
     const inFlight = this.stops.get(id);
     if (inFlight) {
@@ -252,10 +260,12 @@ export class ExternalLifecycle {
     const asker = new Asker();
     asker.enlist(signal);
     this.askers.set(id, asker);
-    const stopping = this.runStop(id, onFailure, asker.signal).finally(() => {
-      this.stops.delete(id);
-      this.askers.delete(id);
-    });
+    const stopping = this.runStop(id, onFailure, asker.signal, origin).finally(
+      () => {
+        this.stops.delete(id);
+        this.askers.delete(id);
+      },
+    );
     this.stops.set(id, stopping);
     return signal ? untilAborted(stopping, signal) : stopping;
   }
@@ -305,7 +315,8 @@ export class ExternalLifecycle {
   private async runStop(
     id: string,
     onFailure: ProcessStatus,
-    signal?: AbortSignal,
+    signal: AbortSignal,
+    origin?: RunOrigin,
   ): Promise<StopResult> {
     this.launches.delete(id);
     const target = this.host.target(id);
@@ -326,7 +337,7 @@ export class ExternalLifecycle {
     const waits = asks && onFailure === 'running';
     if (!waits) this.host.update(id, { status: 'stopping', lastError: null });
     if (asks) {
-      if (!(await this.confirmed(id, line, signal)))
+      if (!(await this.confirmed(id, line, signal, origin)))
         return this.decline(id, onFailure, DECLINED);
       if (this.host.target(id)?.lifecycle.stop !== line)
         return this.decline(id, onFailure, CHANGED);
@@ -357,12 +368,13 @@ export class ExternalLifecycle {
   private async confirmed(
     id: string,
     line: string,
-    signal?: AbortSignal,
+    signal: AbortSignal,
+    origin?: RunOrigin,
   ): Promise<boolean> {
     if (this.closed || !this.confirmStop) return false;
     this.asking.add(id);
     try {
-      return (await this.confirmStop(id, line, signal)) && !this.closed;
+      return (await this.confirmStop(id, line, signal, origin)) && !this.closed;
     } finally {
       this.asking.delete(id);
     }

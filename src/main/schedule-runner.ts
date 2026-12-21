@@ -202,7 +202,15 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
         const ran = await evaluateSchedule(pid, cmd.schedule, at, async () => {
           if (!(await confirmIfNeeded(cmd, group, SCHEDULE_ORIGIN)))
             return false;
-          if (!(await stopSingleModeSiblings(group, pid, processManager)))
+          if (
+            !(await stopSingleModeSiblings(
+              group,
+              pid,
+              processManager,
+              undefined,
+              SCHEDULE_ORIGIN,
+            ))
+          )
             return false;
           try {
             // Refused (DevBar quitting, still stopping…): not started.

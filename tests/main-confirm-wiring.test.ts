@@ -113,6 +113,27 @@ describe('src/main/confirm-wiring.ts', () => {
     });
   });
 
+  it('ties its stop command question to whoever asked for the stop', async () => {
+    const group = makeGroup();
+    const gated = makeCommand({ id: 'c1', confirm: true });
+    const services: StopConfirmHost = {
+      resolveTarget: () => ({ kind: 'command', group, target: gated }),
+      external: { confirmStop: null },
+    };
+    const ctx = setup(services);
+    queue = ctx.queue;
+
+    void services.external.confirmStop?.(
+      'cmd:g1:c1',
+      'docker compose down',
+      undefined,
+      { via: 'schedule' },
+    );
+    await settle();
+
+    expect(ctx.queue.prompts()[0]?.meta.runOrigin).toEqual({ via: 'schedule' });
+  });
+
   it('opens a terminal notice without taking the keyboard from what the user types', async () => {
     const ctx = setup();
     queue = ctx.queue;

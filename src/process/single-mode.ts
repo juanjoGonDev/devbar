@@ -1,11 +1,13 @@
 import { makeCommandId } from '../compound-id.js';
 import type { Group } from '../domain-types.js';
+import type { RunOrigin } from '../run-origin.js';
 
 interface SiblingStopper {
   getState(processId: string): { status: string };
   stop(
     processId: string,
     signal?: AbortSignal,
+    origin?: RunOrigin,
   ): Promise<{ ok: boolean; cancelled?: boolean | undefined }>;
 }
 
@@ -27,6 +29,7 @@ export async function stopSingleModeSiblings(
   processId: string,
   processManager: SiblingStopper,
   signal?: AbortSignal,
+  origin?: RunOrigin,
 ): Promise<boolean> {
   const siblings = singleModeSiblings(
     group,
@@ -34,9 +37,10 @@ export async function stopSingleModeSiblings(
     (pid) => processManager.getState(pid).status,
   );
   for (const pid of siblings) {
-    const result = signal
-      ? await processManager.stop(pid, signal)
-      : await processManager.stop(pid);
+    const result =
+      signal || origin
+        ? await processManager.stop(pid, signal, origin)
+        : await processManager.stop(pid);
     if (
       result.cancelled === true ||
       processManager.getState(pid).status !== 'stopped'
