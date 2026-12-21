@@ -4677,6 +4677,56 @@ dialog form {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* What a node runs: the kind under its name, and a command's badge. */
+.pipeline-node-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.2;
+}
+.pipeline-node-meta {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--pl-text-2);
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.pipeline-node-meta > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pipeline-node-badge {
+  position: absolute;
+  top: -8px;
+  right: 12px;
+  padding: 0 6px;
+  line-height: 15px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--wf-ok-fg, #248a3d);
+  background: color-mix(in srgb, var(--wf-ok, #34c759) 18%, var(--pl-surface));
+  pointer-events: none;
+}
+.group-tile.is-workflow,
+.pipeline-kind-tile.is-workflow {
+  --tile-color: #af52de;
+}
+.pipeline-kind-tile.is-script {
+  --tile-color: #007aff;
+}
+.pipeline-kind-tile.is-action {
+  --tile-color: #ff9f0a;
+}
+.pipeline-kind-tile.is-command {
+  --tile-color: #34c759;
+}
 /* Will not run: dimmed, with a badge saying why. */
 .pipeline-block.is-disconnected > .pipeline-node {
   opacity: 0.5;
@@ -4887,13 +4937,102 @@ dialog form {
   min-height: 0;
   overflow-y: auto;
 }
-.pipeline-palette-group-name {
-  margin: 6px 0 2px 8px;
+.pipeline-palette-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 22px;
+  margin: 0;
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pipeline-palette-toggle:hover {
+  background: var(--bg-row-hover);
+  filter: none;
+}
+.pipeline-palette-toggle:active {
+  transform: none;
+  filter: none;
+  box-shadow: none;
+}
+.pipeline-palette-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.pipeline-palette-chevron {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--muted);
+  transform: rotate(90deg);
+  transition: transform 0.15s ease;
+}
+.is-collapsed > .pipeline-palette-toggle > .pipeline-palette-chevron,
+.is-collapsed
+  > .pipeline-palette-section-title
+  > .pipeline-palette-toggle
+  > .pipeline-palette-chevron {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-palette-chevron {
+    transition: none;
+  }
+}
+.pipeline-palette-group-name,
+.pipeline-palette-section-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pipeline-palette-count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--badge-neutral-bg);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+.pipeline-palette-count[hidden] {
+  display: none;
+}
+.pipeline-palette-group > .pipeline-palette-toggle {
+  margin: 4px 0 2px;
+  padding-left: 8px;
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
+}
+.pipeline-palette-section + .pipeline-palette-section {
+  margin-top: 10px;
+}
+.pipeline-palette-section-title {
+  margin: 4px 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pl-text-2);
+}
+.pipeline-chip.is-blocked {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pipeline-chip.is-blocked:hover {
+  background: none;
 }
 .pipeline-palette-group ul {
   list-style: none;
@@ -4902,6 +5041,10 @@ dialog form {
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+.pipeline-palette-group ul[hidden],
+.pipeline-palette-section-body[hidden] {
+  display: none;
 }
 .pipeline-palette-empty {
   margin: 6px 8px;
@@ -5112,6 +5255,12 @@ dialog form {
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+.pipeline-picker-section-title {
+  padding: 8px 8px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--pl-text-2);
 }
 .pipeline-picker-group-name {
   padding: 6px 8px 2px;
@@ -10086,7 +10235,8 @@ dialog.sub-sheet::backdrop {
    The «Enlace» section of a command: the mode segment, the detected port
    card, the path input behind a muted host:port prefix, and the custom
    URL's inline error. */
-.sheet-link-modes {
+.sheet-link-modes,
+.sheet-lifecycle-modes {
   align-self: flex-start;
 }
 .sheet-link-pane {
@@ -10094,7 +10244,9 @@ dialog.sub-sheet::backdrop {
   flex-direction: column;
   gap: 12px;
 }
-.sheet-link-pane[hidden] {
+.sheet-link-pane[hidden],
+#sf-lifecycle-launcher-hint[hidden],
+#sf-lifecycle-stop-field[hidden] {
   display: none;
 }
 .sheet-link-detected {
@@ -10635,4 +10787,174 @@ dialog.sub-sheet::backdrop {
 }
 .mcp-entry-auto .icon {
   font-size: 11px;
+}
+/* The selected command node's settings, floating at the canvas's right. */
+.pl-inspector {
+  position: absolute;
+  z-index: 3;
+  top: 58px;
+  right: 12px;
+  width: 288px;
+  max-height: calc(100% - 200px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 1px solid var(--pl-border-soft);
+  border-radius: 12px;
+  background: var(--pl-float);
+  box-shadow: var(--pl-shadow);
+  font-size: 12.5px;
+}
+.pl-inspector[hidden] {
+  display: none;
+}
+.pl-inspector-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.pl-inspector-titles {
+  flex: 1;
+  min-width: 0;
+}
+.pl-inspector-title {
+  margin: 0;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-inspector-sub {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.pl-inspector-persistent {
+  color: var(--wf-ok-fg, #248a3d);
+  font-weight: 600;
+}
+.pl-inspector-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.pl-inspector-field {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pl-inspector-field[hidden] {
+  display: none;
+}
+.pl-inspector-legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.pl-inspector-field.is-segmented {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 0;
+}
+.pl-inspector-field.is-segmented .pl-inspector-legend {
+  width: 100%;
+}
+.pl-inspector-field.is-segmented .pl-inspector-choice {
+  flex: 1;
+  justify-content: center;
+  padding: 5px 0;
+  border: 1px solid var(--pl-border);
+  background: var(--pl-surface);
+}
+.pl-inspector-field.is-segmented .pl-inspector-choice:first-of-type {
+  border-radius: 7px 0 0 7px;
+}
+.pl-inspector-field.is-segmented .pl-inspector-choice:last-of-type {
+  border-radius: 0 7px 7px 0;
+}
+.pl-inspector-field.is-segmented .pl-inspector-choice + .pl-inspector-choice {
+  border-left: 0;
+}
+.pl-inspector-field.is-segmented .pl-inspector-choice:has(input:checked) {
+  background: var(--accent-tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+.pl-inspector-field.is-segmented input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.pl-inspector-field.is-segmented .pl-inspector-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.pl-inspector-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.pl-inspector-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pl-inspector-input {
+  width: 72px;
+  box-sizing: border-box;
+  padding: 3px 6px;
+  border: 1px solid var(--pl-border);
+  border-radius: 6px;
+  background: var(--pl-surface);
+  color: inherit;
+  font: inherit;
+}
+.pl-inspector-input.is-pattern {
+  width: 110px;
+  font-family: var(--font-mono);
+}
+.pl-inspector-input:disabled {
+  opacity: 0.5;
+}
+.pl-inspector-input[aria-describedby] {
+  border-color: var(--badge-error-fg);
+}
+.pl-inspector-unit,
+.pl-inspector-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.pl-inspector-hint {
+  margin: 0;
+}
+.pl-inspector-error {
+  margin: 10px 0 0;
+  color: var(--badge-error-fg);
+  font-size: 11.5px;
+}
+.pl-inspector-error:empty {
+  display: none;
+}
+.pl-inspector-warning {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--wf-pop-warn-border, #ffe2b3);
+  border-radius: 8px;
+  background: var(--wf-pop-warn-bg, #fff8eb);
+  color: var(--wf-pop-warn-fg, #c93400);
+  font-size: 11.5px;
+}
+.pl-inspector-warning[hidden] {
+  display: none;
+}
+.wf-log-open-child {
+  font-style: normal;
 }

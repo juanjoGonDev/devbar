@@ -9,6 +9,8 @@ import {
   makePreScript,
 } from './helpers/main-fakes.js';
 import { fakeConfigPort, fakeRuntime } from './helpers/mcp-fakes.js';
+import type { Workflow } from '../src/domain-types.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
 
 function harness() {
   const runtime = fakeRuntime();
@@ -160,6 +162,87 @@ describe('src/main/mcp/config-changes.ts', () => {
       'workflows:save',
       'workflows:delete',
     ]);
+  });
+
+  describe('workflows that run what is restored', () => {
+    const node = (
+      id: string,
+      scripts: Workflow['graph']['blocks'][number]['scripts'],
+    ): Workflow => ({
+      id,
+      name: id,
+      enabled: true,
+      hidden: false,
+      trigger: { kind: 'manual', confirm: false },
+      graph: {
+        blocks: [{ id: 'b1', scripts, x: 0, y: 0, requireAll: true }],
+        edges: [{ from: 'trigger', to: 'b1' }],
+      },
+    });
+
+    function chained() {
+      const h = harness();
+      h.runtime.workflows.push(
+        node('serve', [defaultCommandNode('back', 'normal')]),
+        node('build', [{ kind: 'action', groupId: 'back', actionId: 'build' }]),
+        node('nightly', [{ kind: 'workflow', workflowId: 'build' }]),
+      );
+      return h;
+    }
+
+    const saved = (h: ReturnType<typeof harness>) =>
+      h.port.invocations
+        .filter((i) => i.channel === 'workflows:save')
+        .map((i) => (i.payload as { workflow: Workflow }).workflow.id);
+
+    it('restores a deleted command with only the workflows that drive it', async () => {
+      const h = chained();
+      const token = h.changes.backup({
+        kind: 'command',
+        groupId: 'back',
+        id: 'normal',
+      });
+      const back = groupNamed(h, 'back');
+      if (back) back.commands = [];
+      h.runtime.workflows = h.runtime.workflows.filter((w) => w.id !== 'serve');
+
+      expect(await h.changes.restore(token)).toEqual({ ok: true });
+
+      expect(groupNamed(h, 'back')?.commands[0]?.id).toBe('normal');
+      expect(saved(h)).toEqual(['serve']);
+    });
+
+    it('restores a deleted action with only the workflows that run it', async () => {
+      const h = chained();
+      const token = h.changes.backup({
+        kind: 'action',
+        groupId: 'back',
+        id: 'build',
+      });
+      const back = groupNamed(h, 'back');
+      if (back) back.actions = [];
+
+      expect(await h.changes.restore(token)).toEqual({ ok: true });
+
+      expect(groupNamed(h, 'back')?.actions[0]?.id).toBe('build');
+      expect(saved(h)).toEqual(['build']);
+    });
+
+    it('restores a deleted workflow and then the workflows that called it', async () => {
+      const h = chained();
+      const token = h.changes.backup({ kind: 'workflow', id: 'build' });
+      h.runtime.workflows = h.runtime.workflows.filter(
+        (w) => w.id !== 'build' && w.id !== 'nightly',
+      );
+
+      expect(await h.changes.restore(token)).toEqual({ ok: true });
+
+      expect(saved(h)).toEqual(['build', 'nightly']);
+      expect(
+        h.runtime.workflows.find((w) => w.id === 'nightly')?.graph.blocks[0]
+          ?.scripts,
+      ).toEqual([{ kind: 'workflow', workflowId: 'build' }]);
+    });
   });
 
   it('replaces everything for an import', async () => {

@@ -1565,6 +1565,95 @@
             </div>
           </section>
 
+          <section
+            class="sheet-section"
+            data-section="lifecycle"
+            id="sf-sec-lifecycle"
+          >
+            <div class="sheet-section-header">
+              <button
+                type="button"
+                class="sheet-section-toggle"
+                aria-expanded="false"
+                aria-controls="sf-sec-lifecycle-body"
+              >
+                <span class="icon" data-icon="chevron-right"></span>
+                <span class="sheet-section-title">Ciclo de vida</span>
+                <span class="sheet-badge"></span>
+              </button>
+            </div>
+            <div class="sheet-section-body" id="sf-sec-lifecycle-body">
+              <div
+                class="mode-segmented sheet-lifecycle-modes"
+                role="radiogroup"
+                aria-label="Ciclo de vida"
+              >
+                <label class="mode-segment">
+                  <input
+                    type="radio"
+                    name="sf-lifecycle-mode"
+                    id="sf-lifecycle-persistent"
+                    value="persistent"
+                    checked
+                  />
+                  <span>Se queda en marcha</span>
+                </label>
+                <label class="mode-segment">
+                  <input
+                    type="radio"
+                    name="sf-lifecycle-mode"
+                    id="sf-lifecycle-launcher"
+                    value="launcher"
+                  />
+                  <span>Termina y sigue fuera</span>
+                </label>
+              </div>
+              <small class="sheet-hint" id="sf-lifecycle-launcher-hint" hidden
+                >Para <code>docker compose up -d</code> y similares: al terminar
+                bien, DevBar lo da por en marcha mientras la comprobación
+                pase.</small
+              >
+              <div class="field">
+                <label for="sf-lifecycle-check"
+                  >Comprobación
+                  <span class="sheet-link-optional">(opcional)</span></label
+                >
+                <input
+                  id="sf-lifecycle-check"
+                  class="mono"
+                  placeholder="docker compose ps --status running -q"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-describedby="sf-lifecycle-check-hint"
+                />
+                <small class="sheet-hint" id="sf-lifecycle-check-hint"
+                  >Sale con 0 mientras está en marcha. Un workflow puede esperar
+                  a que pase.</small
+                >
+              </div>
+              <label class="toggle sheet-row">
+                <span>Solo cuenta si muestra algo</span>
+                <input type="checkbox" id="sf-lifecycle-check-output" />
+              </label>
+              <div class="field" id="sf-lifecycle-stop-field">
+                <label for="sf-lifecycle-stop">Comando de parada</label>
+                <input
+                  id="sf-lifecycle-stop"
+                  class="mono"
+                  placeholder="docker compose down"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-describedby="sf-lifecycle-stop-hint"
+                />
+                <small class="sheet-hint" id="sf-lifecycle-stop-hint"
+                  >Se ejecuta al detenerlo, después de parar el proceso si sigue
+                  vivo, y pide confirmación si el comando la pide al arrancar.
+                  Cerrar DevBar no lo ejecuta.</small
+                >
+              </div>
+            </div>
+          </section>
+
           <!-- Commands only: what «abrir» opens. -->
           <section class="sheet-section" data-section="link" id="sf-sec-link">
             <div class="sheet-section-header">

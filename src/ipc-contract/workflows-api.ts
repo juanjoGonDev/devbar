@@ -1,6 +1,6 @@
 import type {
   Group,
-  PreStepScriptRef,
+  PipelineNodeRef,
   Workflow,
   WorkflowRunRecord,
   WorkflowRunResult,
@@ -32,7 +32,7 @@ export interface WorkflowBlockRunState {
   finishedAt: number | null;
 }
 
-export interface WorkflowScriptRunState extends PreStepScriptRef {
+export interface WorkflowNodeRunFields {
   blockId: string;
   status: WorkflowNodeStatus;
   startedAt: number | null;
@@ -41,6 +41,9 @@ export interface WorkflowScriptRunState extends PreStepScriptRef {
   /** Why it was turned away before it started (no path, declined…). */
   reason?: string;
 }
+
+/** One node of a run: its ref (script, action, command or workflow) and state. */
+export type WorkflowScriptRunState = PipelineNodeRef & WorkflowNodeRunFields;
 
 /**
  * One workflow's latest run — in flight or finished — as pushed on
@@ -132,10 +135,13 @@ export interface WorkflowsApi {
   ): Promise<WorkflowRunOutcome>;
   /** The latest run of every workflow that ran this session. */
   getWorkflowRunStates(): Promise<WorkflowRunState[]>;
-  /** The logs window, on the script (or, with no ref, the run's narration). */
+  /**
+   * The logs window, on the node's process (a workflow node: that workflow's
+   * own narration), or, with no ref, the run's narration.
+   */
   openWorkflowLog(
     workflowId: string,
-    ref?: PreStepScriptRef | null,
+    ref?: PipelineNodeRef | null,
   ): Promise<SimpleResult>;
   onWorkflowsUpdate(callback: (entries: WorkflowEntry[]) => void): () => void;
   onWorkflowRunState(callback: (state: WorkflowRunState) => void): () => void;

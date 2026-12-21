@@ -40,11 +40,18 @@ describe('renderer/logs/header.ts', () => {
   let elements: ElementsModule;
   let view: ViewModule;
   let dom: LogsDom;
+  let stopAnswer: { ok: boolean; cancelled?: boolean } = { ok: true };
 
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2024, 0, 1, 0, 0, 0));
-    dom = mountLogsDom();
+    stopAnswer = { ok: true };
+    dom = mountLogsDom({
+      api: {
+        stopProcess: () => Promise.resolve(stopAnswer),
+        startProcess: () => Promise.resolve({ ok: true }),
+      },
+    });
     header = await import('../renderer/logs/header.js');
     elements = await import('../renderer/logs/elements.js');
     view = await import('../renderer/logs/view.js');
@@ -254,6 +261,14 @@ describe('renderer/logs/header.ts', () => {
         'stopProcess',
         'startProcess',
       ]);
+    });
+
+    it('starts nothing when the user declined the stop command', async () => {
+      stopAnswer = { ok: false, cancelled: true };
+      showing({ status: 'running', startedAt: Date.now() });
+      elements.restartBtn.click();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(dom.calls.map((call) => call.name)).toEqual(['stopProcess']);
     });
 
     it('does nothing while a stop is under way', async () => {

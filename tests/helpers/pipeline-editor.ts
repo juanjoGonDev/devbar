@@ -262,6 +262,7 @@ export function editorHarness() {
       /** What the section's list holds (for the popover and the pill). */
       entries?: () => WorkflowEntry[];
       onBack?: () => void;
+      openWorkflow?: (workflowId: string) => void;
       now?: () => number;
     } = {},
   ): Promise<{
@@ -287,6 +288,7 @@ export function editorHarness() {
       ...(options.createScript ? { createScript: options.createScript } : {}),
       ...(options.entries ? { getEntries: options.entries } : {}),
       ...(options.onBack ? { onBack: options.onBack } : {}),
+      ...(options.openWorkflow ? { openWorkflow: options.openWorkflow } : {}),
       ...(options.now ? { now: options.now } : {}),
     });
     return { win, editor, toasts };

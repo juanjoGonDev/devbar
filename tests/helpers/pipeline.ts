@@ -1,4 +1,5 @@
 import type {
+  PipelineNodeRef,
   Pipeline,
   PipelineBlock,
   PreStepScriptRef,
@@ -45,6 +46,11 @@ export function edgeList(pipeline: Pipeline): string[] {
 /** Each block as `id:[scripts]`, for compact assertions. */
 export function blockList(pipeline: Pipeline): string[] {
   return pipeline.blocks.map(
-    (b) => `${b.id}:${b.scripts.map((s) => s.scriptId).join(',')}`,
+    (b) => `${b.id}:${b.scripts.map(scriptIdOf).join(',')}`,
   );
+}
+
+/** A node's script id, or '' when the node runs something else. */
+export function scriptIdOf(node: PipelineNodeRef): string {
+  return node.kind === undefined || node.kind === 'script' ? node.scriptId : '';
 }

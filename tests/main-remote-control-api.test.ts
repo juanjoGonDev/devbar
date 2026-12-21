@@ -30,6 +30,16 @@ const GROUPS: Group[] = [
     commands: [
       makeCommand({ id: 'web', confirm: true }),
       makeCommand({ id: 'api' }),
+      makeCommand({
+        id: 'db',
+        confirm: true,
+        lifecycle: {
+          persistent: true,
+          check: null,
+          checkNeedsOutput: false,
+          stop: 'docker compose down',
+        },
+      }),
     ],
     actions: [
       makeAction({ id: 'seed', confirm: true }),
@@ -268,6 +278,18 @@ describe('src/main/remote/control-api.ts', () => {
       await h.post('/api/process/stop', { processId: 'act:g1:lint' });
 
       expect(h.calls).toEqual(['stop:cmd:g1:web', 'stop:act:g1:lint']);
+    });
+
+    it('answers at once while a stop waits on its stop command confirmation', async () => {
+      const h = harness();
+
+      await expect(
+        h.post('/api/process/stop', { processId: 'cmd:g1:db' }),
+      ).resolves.toEqual({ status: 202, body: { pending: true } });
+      await expect(
+        h.post('/api/process/stop', { processId: 'cmd:g1:web' }),
+      ).resolves.toMatchObject({ status: 200 });
+      expect(h.calls).toEqual(['stop:cmd:g1:db', 'stop:cmd:g1:web']);
     });
 
     it('answers 404 for a process that does not exist', async () => {

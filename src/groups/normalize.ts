@@ -6,6 +6,7 @@
  * existed.
  */
 import { normalizeCommandLink } from '../ports/port-links.js';
+import { lifecycleField } from '../command-lifecycle.js';
 import { v4 as uuidv4 } from 'uuid';
 import { makePreScriptId } from '../compound-id.js';
 import { DEFAULT_GROUP_ICON } from './icon-migration.js';
@@ -235,6 +236,7 @@ export function normalizeCommand(value: unknown): Command {
     maxLogLines: clampMaxLogLinesOrNull(raw.maxLogLines),
     link: normalizeCommandLink(raw.link),
     ...normalizeTerminal(raw.terminal),
+    ...lifecycleField(raw.lifecycle),
     ...normalizeConfirm(raw),
   };
 }

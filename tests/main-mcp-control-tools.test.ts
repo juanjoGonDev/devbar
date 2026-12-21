@@ -1,6 +1,9 @@
+import net from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { McpConfirmPolicy } from '../src/ipc-contract/mcp-api.js';
 import { CONTROL_TOOLS } from '../src/main/mcp/tools/control-tools.js';
+import type { PipelineNodeRef, Workflow } from '../src/domain-types.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
 import { makeAction, makePreScript } from './helpers/main-fakes.js';
 import {
   fakeRuntime,
@@ -324,6 +327,27 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
     );
   });
 
+  it('counts a given port that answers on this machine, though another process opened it', async () => {
+    const h = await harness();
+    const server = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', () => resolve()),
+    );
+    const { port } = server.address() as net.AddressInfo;
+    try {
+      const found = await call(h, 'wait_for_port', {
+        group: 'Front',
+        command: 'Vite',
+        port,
+        timeout: 1,
+      });
+      expect(found.isError).not.toBe(true);
+      expect(resultData(found)).toEqual([{ port }]);
+    } finally {
+      server.close();
+    }
+  });
+
   it('runs a workflow and waits for its result when asked', async () => {
     const h = await harness({ workflows: 'first' });
 
@@ -350,6 +374,145 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
 
     expect(resultData(started)).toEqual({ ok: true, started: true });
     expect(h.runtime.calls).toEqual(['workflow:boot', 'stopWorkflow:boot']);
+  });
+
+  describe('workflows that run other workflows', () => {
+    const calls = (id: string, nodes: PipelineNodeRef[]): Workflow => ({
+      id,
+      name: id,
+      enabled: true,
+      hidden: false,
+      trigger: { kind: 'manual', confirm: false },
+      graph: {
+        blocks: nodes.map((ref, index) => ({
+          id: `b${index}`,
+          scripts: [ref],
+          x: index,
+          y: 0,
+          requireAll: true,
+        })),
+        edges: nodes.map((_ref, index) => ({
+          from: 'trigger',
+          to: `b${index}`,
+        })),
+      },
+    });
+    const wf = (workflowId: string): PipelineNodeRef => ({
+      kind: 'workflow',
+      workflowId,
+    });
+
+    async function chained(): Promise<McpHarness> {
+      const h = await harness();
+      h.runtime.workflows = [
+        calls('vite', [defaultCommandNode('front', 'vite')]),
+        calls('api', [{ kind: 'action', groupId: 'back', actionId: 'build' }]),
+        calls('via-api', [wf('api')]),
+        calls('outer', [wf('via-api')]),
+        calls('left', [wf('vite')]),
+        calls('right', [wf('vite')]),
+        calls('diamond', [wf('left'), wf('right')]),
+      ];
+      h.clients.update(h.clients.list()[0]?.id ?? '', { groups: ['front'] });
+      return h;
+    }
+
+    it.each(['api', 'via-api', 'outer'])(
+      'refuses to run %s, which reaches a group out of scope',
+      async (id) => {
+        const h = await chained();
+
+        const result = await call(h, 'run_workflow', { workflow: id });
+
+        expect(resultData(result)).toBe(
+          `No hay ningún workflow «${id}» al que tengas acceso`,
+        );
+        expect(h.runtime.calls).toEqual([]);
+      },
+    );
+
+    it.each(['vite', 'diamond', 'outer'])(
+      'refuses to run %s, which runs an action or a command, without the control scope',
+      async (id) => {
+        const h = await chained();
+        h.clients.update(h.clients.list()[0]?.id ?? '', {
+          groups: 'all',
+          scopes: {
+            read: true,
+            control: false,
+            workflows: true,
+            config: false,
+            ask: false,
+          },
+        });
+
+        const result = await call(h, 'run_workflow', { workflow: id });
+
+        expect(result).toMatchObject({ isError: true });
+        expect(resultData(result)).toBe(
+          `«${id}» ejecuta acciones o arranca, detiene o reinicia comandos: para lanzarlo, este asistente necesita también el permiso «Control» en DevBar (Ajustes › MCP).`,
+        );
+        expect(h.runtime.calls).toEqual([]);
+      },
+    );
+
+    it('asks under the control policy when it is stricter than the workflows one', async () => {
+      const h = await chained();
+      h.clients.update(h.clients.list()[0]?.id ?? '', {
+        confirm: { control: 'always', workflows: 'never' },
+      });
+
+      const result = await callAnswering(
+        h,
+        'run_workflow',
+        { workflow: 'diamond' },
+        'apply',
+      );
+
+      expect(resultData(result)).toEqual({ ok: true, started: true });
+      expect(h.requests).toHaveLength(1);
+      expect(h.runtime.calls).toEqual(['workflow:diamond']);
+    });
+
+    it('runs a diamond of workflows that all stay in scope', async () => {
+      const h = await chained();
+
+      const result = await call(h, 'run_workflow', { workflow: 'diamond' });
+
+      expect(resultData(result)).toEqual({ ok: true, started: true });
+      expect(h.runtime.calls).toEqual(['workflow:diamond']);
+    });
+  });
+
+  it('asks again once a workflow approved the first time starts running a command', async () => {
+    const h = await harness({ workflows: 'first', control: 'first' });
+    await callAnswering(h, 'run_workflow', { workflow: 'boot' }, 'apply');
+    h.runtime.workflows[0]?.graph.blocks[0]?.scripts.push(
+      defaultCommandNode('front', 'vite'),
+    );
+
+    await callAnswering(h, 'run_workflow', { workflow: 'boot' }, 'apply');
+
+    expect(h.requests).toHaveLength(2);
+    expect(h.runtime.calls).toEqual(['workflow:boot', 'workflow:boot']);
+  });
+
+  it('runs a workflow of pre-scripts only without the control scope, under the workflows policy', async () => {
+    const h = await harness({ control: 'always' });
+    h.clients.update(h.clients.list()[0]?.id ?? '', {
+      scopes: {
+        read: true,
+        control: false,
+        workflows: true,
+        config: false,
+        ask: false,
+      },
+    });
+
+    const result = await call(h, 'run_workflow', { workflow: 'Arranque' });
+
+    expect(resultData(result)).toEqual({ ok: true, started: true });
+    expect(h.requests).toEqual([]);
   });
 
   it('hides a workflow that runs scripts of a group the client cannot see', async () => {

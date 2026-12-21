@@ -1,5 +1,10 @@
+import { USER_ORIGIN } from '../src/run-origin.js';
 import { describe, expect, it, vi } from 'vitest';
-import { workflowFeedback } from '../src/main/workflow-wiring.js';
+import {
+  nodeConfirmations,
+  workflowFeedback,
+} from '../src/main/workflow-wiring.js';
+import { normalizeGroup } from '../src/groups-model.js';
 import type { Workflow } from '../src/domain-types.js';
 import { graph } from './helpers/pipeline.js';
 
@@ -88,6 +93,68 @@ describe('src/main/workflow-wiring.ts', () => {
         confirmOnTimeout: 'cancel',
       },
       { via: 'user' },
+      undefined,
     );
+  });
+
+  it('counts steps, not scripts, for a workflow that runs more than scripts', async () => {
+    const h = harness();
+    const mixed: Workflow = {
+      ...workflow('manual'),
+      graph: {
+        blocks: [
+          {
+            id: 'A',
+            scripts: [
+              { groupId: 'g', scriptId: 's' },
+              { kind: 'action', groupId: 'g', actionId: 'a' },
+            ],
+            x: 0,
+            y: 0,
+            requireAll: true,
+          },
+        ],
+        edges: [{ from: 'trigger', to: 'A' }],
+      },
+    };
+    h.feedback.onError(mixed, 'scripts_failed:1', { failedScripts: 1 });
+    h.feedback.onSuccess(mixed, { runId: 1, scriptCount: 2, warned: false });
+    await h.feedback.confirmWorkflow(mixed, { via: 'user' });
+    expect(h.toast).toHaveBeenCalledWith(
+      'error',
+      'Workflow «Backup»: Falló 1 paso de 8',
+    );
+    expect(h.notify).toHaveBeenCalledWith(
+      'DevBar — workflows',
+      '«Backup» completado (2 pasos)',
+    );
+    expect(h.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ command: 'Workflow · 2 pasos' }),
+      { via: 'user' },
+      undefined,
+    );
+  });
+
+  it('asks a workflow node its confirmation in the workflow queue, which a cancel clears', async () => {
+    const confirmScript = vi.fn(() => Promise.resolve(true));
+    const confirmNode = vi.fn(() => Promise.resolve(false));
+    const cancelConfirm = vi.fn();
+    const wiring = nodeConfirmations(() => ({
+      confirmScript,
+      confirmNode,
+      cancelConfirm,
+    }));
+    const group = normalizeGroup({
+      id: 'g',
+      name: 'G',
+      actions: [{ id: 'a', name: 'Desplegar', command: 'deploy' }],
+    });
+    const [action] = group.actions;
+    if (!action) throw new Error('fixture');
+    expect(await wiring.confirmTarget(action, group, USER_ORIGIN)).toBe(false);
+    wiring.cancelConfirm();
+    expect(confirmNode).toHaveBeenCalledWith(action, group, USER_ORIGIN);
+    expect(confirmScript).not.toHaveBeenCalled();
+    expect(cancelConfirm).toHaveBeenCalledTimes(1);
   });
 });

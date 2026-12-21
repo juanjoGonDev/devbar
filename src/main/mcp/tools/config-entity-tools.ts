@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isRecord } from '../../../groups/raw.js';
 import type { Group } from '../../../domain-types.js';
 import {
   normalizeAction,
@@ -269,6 +270,18 @@ function find(
   return item;
 }
 
+function mergedLifecycle(
+  fields: Record<string, unknown>,
+  before: object | null,
+): { lifecycle?: unknown } {
+  if (!isRecord(fields.lifecycle)) return {};
+  const previous =
+    before !== null && 'lifecycle' in before && isRecord(before.lifecycle)
+      ? before.lifecycle
+      : {};
+  return { lifecycle: { ...previous, ...fields.lifecycle } };
+}
+
 async function upsert(
   kind: Kind,
   ctx: ToolContext,
@@ -283,7 +296,11 @@ async function upsert(
     { ...given(args, OWN_PARAMS), ...icon },
     before as { schedule: { rules: unknown; interval: unknown } } | null,
   );
-  const after = kind.normalize({ ...(before ?? {}), ...fields });
+  const after = kind.normalize({
+    ...(before ?? {}),
+    ...fields,
+    ...mergedLifecycle(fields, before),
+  });
   const verb = before ? 'cambiar' : 'añadir';
   return applyChange(ctx, {
     title: `${ctx.client.name} quiere ${verb} ${kind.article} ${kind.noun}`,

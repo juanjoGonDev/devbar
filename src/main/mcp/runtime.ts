@@ -159,7 +159,7 @@ export function mcpRuntime(app: McpRuntimeWiring): McpRuntime {
     logs: (id) => app.processManager.getLogs(id),
     processState: (id) => app.processManager.getState(id),
     startProcess: (id, origin) => actions.startProcess(id, origin),
-    stopProcess: (id) => actions.stopProcess(id),
+    stopProcess: (id, origin) => actions.stopProcess(id, origin),
     runAction: (groupId, actionId, origin) =>
       actions.runAction(groupId, actionId, origin),
     runWorkflow: (id, origin) => actions.runWorkflow(id, origin),

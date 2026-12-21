@@ -1,6 +1,11 @@
 import { makeActionId, makeCommandId, parseProcessId } from '../compound-id.js';
 import type { Action, Command, Group, ProcessState } from '../domain-types.js';
 import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
+import {
+  SIBLING_LIVE,
+  singleModeSiblings,
+  stopSingleModeSiblings,
+} from '../process/single-mode.js';
 
 /**
  * Starting and stopping things — commands, actions, workflows —
@@ -23,7 +28,11 @@ export interface RuntimeActionsDeps {
   };
   processManager: {
     start: (processId: string, origin?: RunOrigin) => Outcome;
-    stop: (id: string) => Promise<Outcome>;
+    stop: (
+      id: string,
+      signal?: AbortSignal,
+      origin?: RunOrigin,
+    ) => Promise<Outcome & { cancelled?: boolean }>;
     getState: (id: string) => Pick<ProcessState, 'status'>;
   };
   workflowRunner: {
@@ -68,7 +77,10 @@ export interface RuntimeActions {
     processId: string,
     origin?: RunOrigin,
   ): Promise<Outcome & { cancelled?: boolean }>;
-  stopProcess(processId: string): Promise<Outcome>;
+  stopProcess(
+    processId: string,
+    origin?: RunOrigin,
+  ): Promise<Outcome & { cancelled?: boolean }>;
   /** Stops every running command service; one broadcast at the end. */
   /** How many of the running services stopped, and how many did not. */
   stopAll(): Promise<{ ok: boolean; stopped: number; failed: number }>;
@@ -173,11 +185,25 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       // indefinitely, and the mode may have been edited while it was up.
       if (parsed.kind === 'command') {
         const group = configStore.getGroup(parsed.groupId);
-        if (group && group.mode === 'single') {
-          const siblings = (group.commands || [])
-            .map((c) => makeCommandId(group.id, c.id))
-            .filter((pid) => pid !== processId && running(pid));
-          for (const pid of siblings) await processManager.stop(pid);
+        const kept = group
+          ? ((await stopSingleModeSiblings(
+              group,
+              processId,
+              processManager,
+              undefined,
+              origin,
+            )) ??
+            (singleModeSiblings(
+              group,
+              processId,
+              (pid) => processManager.getState(pid).status,
+            ).length > 0
+              ? SIBLING_LIVE
+              : null))
+          : null;
+        if (kept !== null) {
+          broadcast();
+          return { ok: false, error: `No se ha arrancado: ${kept}` };
         }
       }
 
@@ -186,8 +212,10 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       return res;
     },
 
-    stopProcess: async (processId) => {
-      const res = await processManager.stop(processId);
+    stopProcess: async (processId, origin) => {
+      const res = origin
+        ? await processManager.stop(processId, undefined, origin)
+        : await processManager.stop(processId);
       broadcast();
       return res;
     },
@@ -203,7 +231,14 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         ids.map((pid) => processManager.stop(pid)),
       );
       broadcast();
-      const failed = results.filter((r) => !r.ok).length;
+      const failed = results.filter(
+        (r, i) =>
+          !r.ok &&
+          !(
+            r.cancelled === true &&
+            processManager.getState(ids[i] ?? '').status === 'stopped'
+          ),
+      ).length;
       return { ok: failed === 0, stopped: ids.length - failed, failed };
     },
 
@@ -242,9 +277,26 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       const runningPids = pids.filter(
         (pid) => processManager.getState(pid).status === 'running',
       );
-      await Promise.all(
+      const stops = await Promise.all(
         pids.filter(running).map((pid) => processManager.stop(pid)),
       );
+      const refused =
+        stops.find((stop) => stop.cancelled === true) ??
+        (pids.some((pid) => processManager.getState(pid).status !== 'stopped')
+          ? (stops.find((stop) => !stop.ok) ?? {
+              ok: false,
+              error: SIBLING_LIVE,
+            })
+          : undefined);
+      if (refused) {
+        for (const pid of runningPids)
+          if (processManager.getState(pid).status === 'stopped')
+            processManager.start(pid);
+        const error = `No se ha cambiado de rama: ${refused.error ?? 'no se pudo detener un comando'}`;
+        deps.groupErrors.set(groupId, error);
+        broadcast();
+        return { ok: false, error };
+      }
 
       const result = await deps.gitManager.switchBranch(group.path, branch);
       if (!result.ok) {

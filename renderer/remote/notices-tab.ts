@@ -4,7 +4,7 @@ import type {
   RemoteNoticeKind,
   RemoteStateView,
 } from '../../src/ipc-contract/remote-wire.js';
-import { countdownLabels } from './confirm-dialog.js';
+import { confirmTitle, countdownLabels } from './confirm-dialog.js';
 import type { PanelContext } from './context.js';
 import type { PanelElements } from './elements.js';
 import { dayLabel, hourMinute } from './format.js';
@@ -110,7 +110,7 @@ export function createNoticesTab(
     els.card.hidden = !pending;
     if (!pending) return;
     els.cardGroup.textContent = pending.groupName ?? '';
-    els.cardTitle.textContent = `¿Ejecutar «${pending.name}»?`;
+    els.cardTitle.textContent = confirmTitle(pending);
     els.cardCommand.textContent = pending.command;
     els.cardNote.textContent = `También aparece en ${ctx.hostName()}. Vale la primera respuesta.`;
     const current = pending;

@@ -1,6 +1,13 @@
 import { formatClock, formatDuration } from '../workflows/list-model.js';
-import { PIPELINE_TRIGGER, pipelineRefKey } from '../../src/pipeline-graph.js';
-import type { Pipeline } from '../../src/domain-types.js';
+import { waitsForReady } from './command-node.js';
+import {
+  PIPELINE_TRIGGER,
+  isActionRef,
+  isCommandRef,
+  isWorkflowRef,
+  pipelineRefKey,
+} from '../../src/pipeline-graph.js';
+import type { Pipeline, PipelineNodeRef } from '../../src/domain-types.js';
 import type {
   WorkflowNodeStatus,
   WorkflowRunState,
@@ -43,6 +50,10 @@ export function nodeCaption(
   now: number,
 ): string | null {
   if (!script || script.startedAt === null) return null;
+  const readiness = isCommandRef(script) && waitsForReady(script);
+  if (readiness && script.status === 'running')
+    return `esperando a que esté listo · ${formatClock(now - script.startedAt)}`;
+  if (readiness && script.status === 'success') return 'listo';
   if (script.status === 'running')
     return `ejecutando · ${formatClock(now - script.startedAt)}`;
   if (
@@ -82,4 +93,17 @@ export function runScripts(
     return at < 0 ? order.length : at;
   };
   return [...state.scripts].sort((a, b) => rank(a) - rank(b));
+}
+
+export function nodeRefOf(state: WorkflowScriptRunState): PipelineNodeRef {
+  if (isActionRef(state))
+    return { kind: 'action', groupId: state.groupId, actionId: state.actionId };
+  if (isCommandRef(state)) {
+    const { kind, groupId, commandId, op, ready, readyTimeoutSecs, afterRun } =
+      state;
+    return { kind, groupId, commandId, op, ready, readyTimeoutSecs, afterRun };
+  }
+  if (isWorkflowRef(state))
+    return { kind: 'workflow', workflowId: state.workflowId };
+  return { groupId: state.groupId, scriptId: state.scriptId };
 }

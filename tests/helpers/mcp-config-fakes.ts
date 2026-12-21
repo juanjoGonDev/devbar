@@ -48,7 +48,7 @@ export function fakeConfigPort(runtime: FakeRuntime): FakeConfigPort {
           : { groupId: payload as unknown, ifUnused: false };
       const used = runtime.workflows.some((w) =>
         w.graph.blocks.some((b) =>
-          b.scripts.some((r) => r.groupId === groupId),
+          b.scripts.some((r) => r.kind !== 'workflow' && r.groupId === groupId),
         ),
       );
       if (ifUnused === true && used)

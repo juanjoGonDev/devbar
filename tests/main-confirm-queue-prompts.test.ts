@@ -379,6 +379,54 @@ describe('src/main/confirm-queue.ts prompts', () => {
     expect(queue.prompts()).toHaveLength(1);
   });
 
+  it('files a workflow node confirmation as an element confirmation', async () => {
+    const { queue } = harness();
+    void queue.confirmNode(
+      makeCommand({ confirm: true, confirmSecs: 10, name: 'Web' }),
+      makeGroup({ id: 'g1', name: 'Back' }),
+      mcpOrigin,
+    );
+    await tick();
+    expect(queue.prompts()[0]?.meta).toMatchObject({
+      source: 'element_confirm',
+      runOrigin: mcpOrigin,
+      groupId: 'g1',
+    });
+  });
+
+  it('cancels shown and queued workflow node confirmations on a pipeline cancel', async () => {
+    const { queue, windows } = harness();
+    const manual = queue.confirmIfNeeded(
+      makeCommand({ confirm: true, confirmSecs: null }),
+      makeGroup(),
+    );
+    const shown = queue.confirmNode(
+      makeCommand({ confirm: true, confirmSecs: null, name: 'A' }),
+      makeGroup(),
+    );
+    const queued = queue.confirmNode(
+      makeCommand({ confirm: true, confirmSecs: null, name: 'B' }),
+      makeGroup(),
+    );
+    await tick();
+    queue.resolveConfirm('t1', 'confirm');
+    await expect(manual).resolves.toBe(true);
+    await tick();
+    expect(windows).toHaveLength(2);
+    queue.cancelConfirm();
+    await expect(shown).resolves.toBe(false);
+    await expect(queued).resolves.toBe(false);
+    expect(queue.prompts()).toEqual([]);
+  });
+
+  it('skips a workflow node confirmation the element does not ask for', async () => {
+    const { queue, windows } = harness();
+    await expect(
+      queue.confirmNode(makeCommand({ confirm: false }), makeGroup()),
+    ).resolves.toBe(true);
+    expect(windows).toHaveLength(0);
+  });
+
   it('tells prompt subscribers when a prompt is queued and answered', async () => {
     const { queue } = harness();
     const seen: number[] = [];

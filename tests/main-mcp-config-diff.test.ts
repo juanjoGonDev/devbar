@@ -1,3 +1,4 @@
+import { scriptIdOf } from './helpers/pipeline.js';
 import { describe, expect, it } from 'vitest';
 import type { McpDiffLine } from '../src/ipc-contract/mcp-api.js';
 import {
@@ -79,6 +80,33 @@ describe('src/main/mcp/config-diff.ts', () => {
     ).toBe('cosmetic');
   });
 
+  it('calls a new check or stop command executing, since DevBar runs them on its own', () => {
+    const before = makeCommand();
+    const after = {
+      ...before,
+      lifecycle: {
+        persistent: false,
+        check: 'docker compose ps -q',
+        checkNeedsOutput: true,
+        stop: 'docker compose down',
+      },
+    };
+
+    const result = diffEntity(COMMAND_FIELDS, before, after);
+
+    expect(result.risk).toBe('executes');
+    expect(result.changed).toEqual([
+      'persistente',
+      'comprobación',
+      'comando de parada',
+    ]);
+    expect(result.diff).toContainEqual({
+      kind: 'add',
+      field: 'comprobación',
+      text: 'docker compose ps -q (y que muestre algo)',
+    });
+  });
+
   it('calls a new folder executing', () => {
     const before = makeGroup();
 
@@ -156,8 +184,10 @@ describe('src/main/mcp/config-diff.ts', () => {
   });
 
   it('describes a workflow by its trigger, blocks and edges', () => {
-    const fields = workflowFields(
-      (groupId, scriptId) => `${groupId}/${scriptId}`,
+    const fields = workflowFields((node) =>
+      node.kind === 'workflow'
+        ? node.workflowId
+        : `${node.groupId}/${scriptIdOf(node)}`,
     );
     const workflow = {
       id: 'w',

@@ -61,6 +61,7 @@ export function createWorkflowsSection(
     ...(deps.now ? { now: deps.now } : {}),
     getEntries: () => entries,
     onBack: () => showList(),
+    openWorkflow: (id) => void open(id),
   });
   const list = createWorkflowList({
     host: deps.listHost,

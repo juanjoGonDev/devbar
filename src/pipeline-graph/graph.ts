@@ -13,7 +13,10 @@
  *
  * Dependency-free on purpose: the renderer imports it as well as main.
  */
-import type { Pipeline, PreStepScriptRef } from '../domain-types.js';
+import type { Pipeline, PipelineNodeRef } from '../domain-types.js';
+import { isScriptRef, pipelineRefKey } from './node-ref.js';
+
+export { pipelineRefKey };
 
 /** The literal an edge's `from` uses for the pipeline's start. */
 export const PIPELINE_TRIGGER = 'trigger';
@@ -37,11 +40,6 @@ export type BlockRunStatus =
 export type ConnectRejection =
   'self' | 'into_trigger' | 'unknown_block' | 'duplicate' | 'cycle';
 
-/** One key per script, for sets: UUIDs never contain `::`. */
-export function pipelineRefKey(ref: PreStepScriptRef): string {
-  return `${ref.groupId}::${ref.scriptId}`;
-}
-
 export function emptyPipeline(): Pipeline {
   return { blocks: [], edges: [] };
 }
@@ -49,7 +47,7 @@ export function emptyPipeline(): Pipeline {
 /** The block holding `ref`, or null when the script is not placed. */
 export function blockOf(
   pipeline: Pipeline,
-  ref: PreStepScriptRef,
+  ref: PipelineNodeRef,
 ): Pipeline['blocks'][number] | null {
   const key = pipelineRefKey(ref);
   return (
@@ -145,6 +143,10 @@ export function runnableScriptCount(pipeline: Pipeline): number {
   return pipeline.blocks
     .filter((block) => runnable.has(block.id))
     .reduce((sum, block) => sum + block.scripts.length, 0);
+}
+
+export function runsOnlyScripts(pipeline: Pipeline): boolean {
+  return pipeline.blocks.every((block) => block.scripts.every(isScriptRef));
 }
 
 /**

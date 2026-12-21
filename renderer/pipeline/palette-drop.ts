@@ -20,6 +20,7 @@ export interface PaletteDropDeps {
   /** A client point in world coordinates. */
   toWorld(clientX: number, clientY: number): Point;
   onDragStart(): void;
+  onBlocked(reason: string): void;
   onDrop(refKey: string, drop: PaletteDrop): void;
 }
 
@@ -66,6 +67,11 @@ export function attachPaletteDrop(deps: PaletteDropDeps): void {
     // A placed pre-script can be placed only once.
     if (!chip || !key || chip.classList.contains('is-placed')) {
       event.preventDefault();
+      return;
+    }
+    if (chip.dataset.blocked) {
+      event.preventDefault();
+      deps.onBlocked(chip.dataset.blocked);
       return;
     }
     dragging = key;

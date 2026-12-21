@@ -6,6 +6,7 @@ import {
   acceptsValue,
   askContext,
   CANCEL,
+  elementScript,
   requester,
   secsUntil,
   timeoutAnswer,
@@ -17,6 +18,7 @@ import {
   type PromptSource,
 } from './prompt-model.js';
 import { createTicketBook, type Ticket } from './prompt-tickets.js';
+import { remoteConfirm, scriptContext } from './prompt-context.js';
 import type {
   AnswerExtras,
   ConfirmableScript,
@@ -116,6 +118,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
    * confirmation too.
    */
   let pipelineConfirmGeneration = 0;
+  const pipelineTickets = new WeakSet<Ticket>();
   /**
    * Bumped whenever something a waiting prompt yields to arrives (see
    * `yieldsTo`): one still waiting for its turn then steps aside unshown.
@@ -204,21 +207,6 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     });
   }
 
-  function scriptContext(
-    script: ConfirmableScript,
-    groupName: string | null,
-  ): PrescriptConfirmContext {
-    return {
-      name: script.name,
-      command: [script.command, ...(script.args || [])].join(' ').trim(),
-      secs: script.confirmSecs,
-      onTimeout: script.confirmOnTimeout,
-      logo: deps.logo(),
-      groupName,
-      ...(script.confirmReason ? { confirmReason: script.confirmReason } : {}),
-    };
-  }
-
   function prompted(
     context: PrescriptConfirmContext,
     origin: ConfirmOrigin,
@@ -227,6 +215,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     queued: boolean,
   ): { id: string; outcome: Promise<ConfirmAnswer> } {
     const { ticket, outcome } = book.open(context, meta, deadline);
+    if (origin === 'pipeline') pipelineTickets.add(ticket);
     const show = (): Promise<ConfirmAnswer> =>
       ticket.done ? outcome : openModal(context, origin, ticket);
     const shown = queued ? enqueue(show, origin, CANCEL) : show();
@@ -240,8 +229,12 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     source: PromptSource,
     runOrigin: RunOrigin | undefined,
     queued: boolean,
+    origin: ConfirmOrigin = source === 'prescript_confirm'
+      ? 'pipeline'
+      : 'interactive',
+    signal?: AbortSignal,
   ): Promise<boolean> {
-    const context = scriptContext(script, group.name);
+    const context = scriptContext(script, group.name, deps.logo());
     const asker = requester(runOrigin ?? null);
     if (asker) context.requestedBy = asker;
     context.launchedBy = launcherLabel(runOrigin ?? null);
@@ -253,20 +246,32 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       escalated: null,
       askedAt: now(),
     };
-    const origin = source === 'prescript_confirm' ? 'pipeline' : 'interactive';
-    return prompted(context, origin, meta, null, queued).outcome.then(
-      (answer) => answer.decision === 'confirm',
-    );
+    const { id, outcome } = prompted(context, origin, meta, null, queued);
+    if (signal?.aborted) book.cancel(id);
+    else
+      signal?.addEventListener('abort', () => book.cancel(id), { once: true });
+    return outcome.then((answer) => answer.decision === 'confirm');
   }
+
+  const confirmElement =
+    (origin: ConfirmOrigin): ConfirmQueue['confirmIfNeeded'] =>
+    (target, group, runOrigin, stopLine, signal) => {
+      if (!target?.confirm) return Promise.resolve(true);
+      const at = { id: group?.id ?? null, name: group?.name ?? null };
+      const script = elementScript(target, stopLine);
+      const source = 'element_confirm';
+      return confirmFor(script, at, source, runOrigin, true, origin, signal);
+    };
 
   function showConfirmModal(
     script: ConfirmableScript,
     origin: ConfirmOrigin,
     groupName: string | null,
   ): Promise<boolean> {
-    return openModal(scriptContext(script, groupName), origin).then(
-      (answer) => answer.decision === 'confirm',
-    );
+    return openModal(
+      scriptContext(script, groupName, deps.logo()),
+      origin,
+    ).then((answer) => answer.decision === 'confirm');
   }
 
   /**
@@ -390,15 +395,9 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
             (context.kind ?? 'confirm') === 'confirm' &&
             !ASKED_SOURCES.has(ticket?.meta.source ?? 'element_confirm'),
         )
-        .map(([token, { context, deadline }]) => ({
-          token,
-          name: context.name,
-          command: context.command,
-          groupName: context.groupName,
-          secs: context.secs,
-          onTimeout: context.onTimeout,
-          deadline,
-        })),
+        .map(([token, { context, deadline }]) =>
+          remoteConfirm(token, context, deadline),
+        ),
     onChange: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -436,7 +435,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
       // pending map yet, so without this it would open its modal after the user
       // already cancelled and leave the runner's Promise.all pending.
       pipelineConfirmGeneration += 1;
-      book.dropQueued((ticket) => ticket.meta.source === 'prescript_confirm');
+      book.dropQueued((ticket) => pipelineTickets.has(ticket));
       for (const [token, entry] of pendingConfirms) {
         if (entry.origin === 'pipeline') resolveConfirm(token, 'cancel');
       }
@@ -454,10 +453,18 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
     // At once, outside the serial queue, as before: a workflow prompt with no
     // countdown must not hold a scheduled confirmation (and its timeout)
     // back. A waiting install prompt still steps aside for it.
-    confirmInteractive: (script, groupName, runOrigin) => {
+    confirmInteractive: (script, groupName, runOrigin, signal) => {
       stepAsideFor('interactive');
       const at = { id: null, name: groupName };
-      return confirmFor(script, at, 'workflow_confirm', runOrigin, false);
+      return confirmFor(
+        script,
+        at,
+        'workflow_confirm',
+        runOrigin,
+        false,
+        'interactive',
+        signal,
+      );
     },
 
     /**
@@ -466,22 +473,7 @@ export function createConfirmQueue(deps: ConfirmQueueDeps): ConfirmQueue {
      * declined. For scheduled runs with nobody watching, confirmOnTimeout
      * decides after the countdown.
      */
-    confirmIfNeeded(target, group, runOrigin) {
-      if (!target || !target.confirm) return Promise.resolve(true);
-      // origin 'interactive': a manual/scheduled confirmation must never be
-      // cancelled or pre-empted by an unrelated pipeline cancel.
-      const script = {
-        name: target.name,
-        command: target.command,
-        args: target.args,
-        confirmSecs: target.confirmSecs,
-        confirmOnTimeout: target.confirmOnTimeout,
-        ...(target.confirmReason
-          ? { confirmReason: target.confirmReason }
-          : {}),
-      };
-      const at = { id: group?.id ?? null, name: group?.name ?? null };
-      return confirmFor(script, at, 'element_confirm', runOrigin, true);
-    },
+    confirmIfNeeded: confirmElement('interactive'),
+    confirmNode: confirmElement('pipeline'),
   };
 }

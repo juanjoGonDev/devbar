@@ -1,5 +1,5 @@
-import type { Group, Pipeline } from './domain-types.js';
-import { runnableBlocks } from './pipeline-graph.js';
+import type { Group, Pipeline, PipelineNodeRef } from './domain-types.js';
+import { isWorkflowRef, refGroupId, runnableBlocks } from './pipeline-graph.js';
 
 /**
  * Pure release planner for staged login auto-start (D2). Kept free of
@@ -22,7 +22,8 @@ export interface AutoStartPlan {
  * one of its scripts has completed — in a DAG there is no "last step", and
  * the group's own blocks may sit on different branches. A ref in a block
  * that never runs (disconnected) does not count, so a group placed only
- * there starts immediately, like a group with no ref at all.
+ * there starts immediately, like a group with no ref at all. A block that
+ * calls another workflow holds the groups that workflow reaches.
  *
  * `waitingGroupIds` (per-group `Group.waitForPipeline`, default `true`)
  * overrides that natural point for a group WITH at least one runnable ref:
@@ -38,10 +39,32 @@ export interface AutoStartPlan {
  * Both outputs follow `eligibleGroupIds` order, never the pipeline's, so
  * assertions on the result stay deterministic however it was authored.
  */
+function refGroupIds(
+  ref: PipelineNodeRef,
+  workflows: readonly { id: string; graph: Pipeline }[],
+  seen: Set<string>,
+): string[] {
+  if (!isWorkflowRef(ref)) {
+    const groupId = refGroupId(ref);
+    return groupId === null ? [] : [groupId];
+  }
+  if (seen.has(ref.workflowId)) return [];
+  seen.add(ref.workflowId);
+  const callee = workflows.find((w) => w.id === ref.workflowId);
+  if (!callee) return [];
+  const runnable = new Set(runnableBlocks(callee.graph));
+  return callee.graph.blocks
+    .filter((block) => runnable.has(block.id))
+    .flatMap((block) =>
+      block.scripts.flatMap((inner) => refGroupIds(inner, workflows, seen)),
+    );
+}
+
 export function planAutoStartRelease(input: {
   pipeline: Pipeline;
   eligibleGroupIds: readonly string[];
   waitingGroupIds?: readonly string[];
+  workflows?: readonly { id: string; graph: Pipeline }[];
 }): AutoStartPlan {
   const { pipeline, eligibleGroupIds } = input;
   const waiting = new Set(input.waitingGroupIds ?? []);
@@ -50,11 +73,13 @@ export function planAutoStartRelease(input: {
   const ownBlocks = new Map<string, string[]>();
   for (const block of pipeline.blocks) {
     if (!runnableSet.has(block.id)) continue;
-    for (const ref of block.scripts) {
-      const list = ownBlocks.get(ref.groupId) ?? [];
-      if (!list.includes(block.id)) list.push(block.id);
-      ownBlocks.set(ref.groupId, list);
-    }
+    const seen = new Set<string>();
+    for (const ref of block.scripts)
+      for (const groupId of refGroupIds(ref, input.workflows ?? [], seen)) {
+        const list = ownBlocks.get(groupId) ?? [];
+        if (!list.includes(block.id)) list.push(block.id);
+        ownBlocks.set(groupId, list);
+      }
   }
   const immediate: string[] = [];
   const awaiting = new Map<string, string[]>();

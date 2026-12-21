@@ -8,6 +8,7 @@ import {
   GROUP_FIELDS,
   PRESCRIPT_FIELDS,
   visible,
+  nodeNamer,
   workflowFields,
   type EntityDiff,
   type Field,
@@ -86,13 +87,13 @@ export function importDiff(
     if (!incoming.groups.some((g) => g.id === old.id))
       diff.push({ kind: 'del', field: 'grupo', text: visible(old.name) });
   const groups = [...incoming.groups, ...current];
-  const scriptName = (groupId: string, scriptId: string): string => {
-    const group = groups.find((g) => g.id === groupId);
-    const script = group?.preScripts.find((s) => s.id === scriptId);
-    return `${group?.name ?? groupId} › ${script?.name ?? scriptId}`;
-  };
+  const workflows = [...incoming.workflows, ...currentWorkflows];
   diff.push(
-    ...byId(workflowFields(scriptName), currentWorkflows, incoming.workflows),
+    ...byId(
+      workflowFields(nodeNamer(groups, workflows)),
+      currentWorkflows,
+      incoming.workflows,
+    ),
   );
   return { diff, changed: ['configuración completa'], risk: 'destructive' };
 }

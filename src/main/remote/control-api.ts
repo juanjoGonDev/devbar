@@ -104,6 +104,18 @@ export function createControlApi(deps: ControlApiDeps): ControlApi {
     null;
 
   /** Fire and forget, but never silently: a rejection is reported. */
+  const asksBeforeStopping = (processId: string): boolean => {
+    const found = findRunnable(
+      (id) => deps.configStore.getGroup(id),
+      processId,
+    );
+    return (
+      found?.kind === 'command' &&
+      found.target.confirm === true &&
+      Boolean(found.target.lifecycle?.stop)
+    );
+  };
+
   const inBackground = (work: Promise<unknown>): ApiResponse => {
     work.catch((error: unknown) => deps.reportError(error));
     return pending();
@@ -132,7 +144,9 @@ export function createControlApi(deps: ControlApiDeps): ControlApi {
   const stop: Handler = async ({ body }) => {
     const read = processFrom(body, ['command', 'action']);
     if (!('processId' in read)) return read;
-    return outcome(await runtime.stopProcess(read.processId));
+    const run = runtime.stopProcess(read.processId);
+    if (asksBeforeStopping(read.processId)) return inBackground(run);
+    return outcome(await run);
   };
 
   const runAction: Handler = async ({ body }) => {

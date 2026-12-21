@@ -1,6 +1,7 @@
 import type { IpcMainInvokeEvent } from 'electron';
 import type * as configStoreModule from '../../config-store.js';
 import { makeActionId, makeCommandId } from '../../compound-id.js';
+import { refGroupId } from '../../pipeline-graph.js';
 import {
   ipcBooleanField,
   ipcGlobalSettingsPatch,
@@ -54,6 +55,7 @@ export interface ConfigIpcDeps {
     stop: (id: string) => Promise<{ ok: boolean; error?: string | undefined }>;
     removeState: (id: string) => void;
     recount: (id: string) => void;
+    external?: { reconcile(): void };
   };
   snapshots: { snapshotGroupStates(): GroupState[] };
   syncRepoWatchers: () => void;
@@ -91,6 +93,7 @@ export function registerConfigIpc(
 
   ipc.handle('groups:save', (_e: IpcMainInvokeEvent, groupData: unknown) => {
     const saved = configStore.saveGroup(groupData);
+    processManager.external?.reconcile();
     deps.syncRepoWatchers();
     broadcast();
     return saved;
@@ -112,8 +115,9 @@ export function registerConfigIpc(
           if (!stopped.ok)
             return {
               ok: false,
-              error:
-                stopped.error ?? `No se pudo parar «${cmd.name}» para borrarlo`,
+              error: stopped.error
+                ? `«${cmd.name}»: ${stopped.error}`
+                : `No se pudo parar «${cmd.name}» para borrarlo`,
             };
           processManager.removeState(pid);
         }
@@ -137,7 +141,7 @@ export function registerConfigIpc(
           .listWorkflows()
           .some((workflow) =>
             workflow.graph.blocks.some((block) =>
-              block.scripts.some((ref) => ref.groupId === groupId),
+              block.scripts.some((ref) => refGroupId(ref) === groupId),
             ),
           )
       )
@@ -169,6 +173,7 @@ export function registerConfigIpc(
       ipcString(raw.groupId, 'groupId'),
       raw.commandData,
     );
+    processManager.external?.reconcile();
     broadcast();
     return saved;
   });

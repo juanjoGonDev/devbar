@@ -1,26 +1,35 @@
-import type { Group, PipelineBlock, PreScript } from './domain-types.js';
+import type { PipelineBlock } from './domain-types.js';
 import type { WorkflowRunState } from './ipc-contract.js';
-import { makePreScriptId } from './compound-id.js';
 import { formatUptime } from './format-uptime.js';
 import { USER_ORIGIN, type RunOrigin } from './run-origin.js';
-import { formatScriptCount } from './pipeline-labels.js';
+import { formatStepCount } from './pipeline-labels.js';
 import {
   blocksToSkip,
+  isScriptRef,
   pipelineRefKey,
   readyBlocks,
   runnableScriptCount,
+  runsOnlyScripts,
 } from './pipeline-graph.js';
 import {
   runOne,
   type ConfigStoreLike,
   type PreScriptProcessManager,
   type RunHandle,
+  type RunOneDeps,
 } from './pre-script/run-one.js';
+import {
+  abandonNode,
+  nodeHooks,
+  stopCommandsStartedHere,
+  type NodeRuntime,
+} from './pre-script/run-nodes.js';
 import {
   failedScriptCount,
   freshRun,
   planRetry,
   resultOf,
+  runStartLine,
   scriptStatusOf,
   setBlock,
   setScript,
@@ -40,7 +49,7 @@ export interface BlockCompleteEvent {
   runId: number;
 }
 
-interface RunnerDeps {
+interface RunnerDeps extends NodeRuntime {
   processManager: PreScriptProcessManager;
   configStore: ConfigStoreLike;
   broadcastUpdate: () => void;
@@ -63,18 +72,15 @@ interface RunnerDeps {
   }) => void;
   /** Every finished run (or retry), whatever its result. */
   onFinish?: (state: WorkflowRunState) => void;
-  confirmScript?:
-    | ((
-        script: PreScript,
-        group: Group | null,
-        groupId: string,
-        origin: RunOrigin,
-      ) => Promise<boolean>)
-    | undefined;
+  confirmScript?: RunOneDeps['confirmScript'];
   cancelConfirm?: (() => void) | undefined;
 }
+interface RunOptions {
+  origin?: RunOrigin;
+  chain?: readonly string[];
+}
 export type RunResult =
-  | { ok: true; runId: number }
+  | { ok: true; runId: number; warned?: boolean }
   | {
       ok: false;
       error: string;
@@ -83,7 +89,7 @@ export type RunResult =
       aggregatorId?: string;
     };
 export interface PreScriptRunner {
-  run(origin?: RunOrigin): Promise<RunResult>;
+  run(options?: RunOptions): Promise<RunResult>;
   /**
    * Re-runs `blockId` and every descendant that did not succeed in the last
    * run, keeping the blocks that did. A new run id, so a fresh narration log.
@@ -98,6 +104,7 @@ export interface PreScriptRunner {
    * result, instead of treating another caller's run as a failure of its
    * own. */
   current(): Promise<RunResult> | null;
+  commandsToStop(): string[];
 }
 
 /** How one block ended, for the scheduler. */
@@ -132,6 +139,7 @@ export function createPreScriptRunner({
   onFinish,
   confirmScript,
   cancelConfirm,
+  ...runtime
 }: RunnerDeps): PreScriptRunner {
   /** The latest run, kept after it ends (statuses, retry). */
   let live: LiveRun | null = null;
@@ -164,6 +172,9 @@ export function createPreScriptRunner({
     return current ? `Workflow «${current}»` : 'Workflow';
   };
 
+  const stop = (pid: string, ...how: [AbortSignal?, RunOrigin?]) =>
+    how.length ? processManager.stop(pid, ...how) : processManager.stop(pid);
+
   /** Runs one block's scripts together; settles each as it finishes. */
   async function runBlock(
     run: LiveRun,
@@ -172,7 +183,7 @@ export function createPreScriptRunner({
     const { handle } = run;
     pushAggregatorLog(
       handle.aggregatorId,
-      `── ${run.labelOf(block.id)} iniciando (${formatScriptCount(block.scripts.length)}) ──`,
+      `── ${run.labelOf(block.id)} iniciando (${formatStepCount(block.scripts.length, block.scripts.every(isScriptRef))}) ──`,
     );
     // «Todos OK»: the first failure stops the siblings still running, and
     // makes the ones still waiting on a confirmation give up.
@@ -187,12 +198,14 @@ export function createPreScriptRunner({
           pushAggregatorLog,
           pushScriptLog,
           confirmScript,
+          ...nodeHooks(run, key, runtime),
           shouldAbort: () => handle.cancelled || abandoned,
           onStarted: () => {
             setScript(run, ref, { status: 'running', startedAt: Date.now() });
             broadcastUpdate();
           },
         }).then((result) => {
+          run.aborts.delete(key);
           handle.doneScripts += 1;
           const status = scriptStatusOf(
             result,
@@ -211,9 +224,7 @@ export function createPreScriptRunner({
               const siblingKey = pipelineRefKey(sibling);
               if (run.scripts.get(siblingKey)?.status !== 'running') continue;
               stopped.add(siblingKey);
-              void processManager.stop(
-                makePreScriptId(sibling.groupId, sibling.scriptId),
-              );
+              abandonNode(run, sibling, stop);
             }
           }
           broadcastUpdate();
@@ -336,13 +347,10 @@ export function createPreScriptRunner({
     live = run;
     running = handle;
     broadcastUpdate();
-    pushAggregatorLog(
-      aggregatorId,
-      isRetry
-        ? `── ${title()}: reintento (${formatScriptCount(handle.totalScripts - handle.doneScripts)}) ──`
-        : `── ${title()} iniciado (${formatScriptCount(handle.totalScripts)}) ──`,
-    );
+    pushAggregatorLog(aggregatorId, runStartLine(run, title(), isRetry));
     await schedule(run);
+    if (run.stopAtEnd.size > 0)
+      await stopCommandsStartedHere(run, stop, pushAggregatorLog);
     running = null;
     // Nothing is left running: whatever still waits never got its turn.
     for (const block of run.blocks.values())
@@ -378,7 +386,7 @@ export function createPreScriptRunner({
       const reason = `scripts_failed:${failedScripts}`;
       pushAggregatorLog(
         aggregatorId,
-        `── ${title()} fallido: ${formatScriptCount(failedScripts)} con error (${duration}) ──`,
+        `── ${title()} fallido: ${formatStepCount(failedScripts, runsOnlyScripts(run.pipeline))} con error (${duration}) ──`,
         'error',
       );
       handle.status = 'error';
@@ -397,7 +405,7 @@ export function createPreScriptRunner({
     );
     finish();
     onSuccess?.({ runId, scriptCount: handle.totalScripts, warned });
-    return { ok: true, runId };
+    return warned ? { ok: true, runId, warned } : { ok: true, runId };
   }
 
   /**
@@ -409,29 +417,37 @@ export function createPreScriptRunner({
    * call resolves to.
    */
   async function track(start: () => Promise<RunResult>): Promise<RunResult> {
-    const runPromise = start();
-    currentRunPromise = runPromise;
+    currentRunPromise = start();
     try {
-      return await runPromise;
+      return await currentRunPromise;
     } finally {
       currentRunPromise = null;
     }
   }
 
-  function run(origin: RunOrigin = USER_ORIGIN): Promise<RunResult> {
+  function run(options: RunOptions = {}): Promise<RunResult> {
     if (running)
       return Promise.resolve({ ok: false, error: 'already_running' });
     const pipeline = configStore.getPipeline();
     if (runnableScriptCount(pipeline) === 0)
       return Promise.resolve({ ok: true, runId: Date.now() });
-    return track(() => execute(freshRun(pipeline, nextRunId(), origin), false));
+    const { chain = [workflowId], origin = USER_ORIGIN } = options;
+    return track(() =>
+      execute(freshRun(pipeline, nextRunId(), origin, chain), false),
+    );
   }
 
   function retryFrom(blockId: string): Promise<RunResult> {
     if (running)
       return Promise.resolve({ ok: false, error: 'already_running' });
     if (!live) return Promise.resolve({ ok: false, error: 'no_run' });
-    const next = planRetry(live, configStore.getPipeline(), blockId, nextRunId);
+    const next = planRetry(
+      live,
+      configStore.getPipeline(),
+      blockId,
+      nextRunId,
+      [workflowId],
+    );
     if (typeof next === 'string')
       return Promise.resolve({ ok: false, error: next });
     return track(() => execute(next, true));
@@ -441,6 +457,7 @@ export function createPreScriptRunner({
     if (!running) return { ok: false, error: 'not_running' };
     running.cancelled = true;
     for (const pid of running.childPids) void processManager.stop(pid);
+    for (const abort of [...(live?.aborts.values() ?? [])]) abort();
     cancelConfirm?.();
     return { ok: true };
   }
@@ -452,5 +469,6 @@ export function createPreScriptRunner({
     isRunning: () => running !== null,
     getSnapshot: () => (live ? snapshotOf(live, workflowId) : null),
     current: () => currentRunPromise,
+    commandsToStop: () => [...(live?.stopAtEnd ?? [])],
   };
 }

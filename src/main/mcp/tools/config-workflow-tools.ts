@@ -1,10 +1,22 @@
 import { z } from 'zod';
-import type { Group, Workflow } from '../../../domain-types.js';
-import { PIPELINE_TRIGGER } from '../../../pipeline-graph.js';
+import type {
+  Group,
+  PipelineNodeRef,
+  Workflow,
+} from '../../../domain-types.js';
+import { calledWorkflowIds } from '../../../pipeline-graph.js';
+import { groupRefResolver } from '../../../groups/pipeline-ops.js';
 import { validateWorkflow } from '../../../workflows.js';
 import { validateImportedConfig } from '../../../config-io.js';
-import { diffEntity, workflowFields } from '../config-diff.js';
+import {
+  diffEntity,
+  nodeNamer,
+  visible,
+  workflowFields,
+  type EntityDiff,
+} from '../config-diff.js';
 import { importDiff } from '../import-diff.js';
+import { graphFrom, triggerFrom } from './workflow-input.js';
 import {
   applyChange,
   given,
@@ -20,8 +32,6 @@ import {
 } from './config-schemas.js';
 import {
   defineTool,
-  findGroup,
-  findPreScript,
   findWorkflow,
   ToolError,
   workflowAllowed,
@@ -38,66 +48,19 @@ import {
 const DESTRUCTIVE = { destructiveHint: true, openWorldHint: false } as const;
 const WRITES = { destructiveHint: false, openWorldHint: false } as const;
 
-/** Canvas spacing for blocks placed without coordinates. */
-const COLUMN = 240;
-const ROW = 120;
-
-function scriptNamer(
-  ctx: ToolContext,
-): (groupId: string, scriptId: string) => string {
-  const groups = ctx.runtime.listGroups();
-  return (groupId, scriptId) => {
-    const group = groups.find((g) => g.id === groupId);
-    const script = group?.preScripts.find((s) => s.id === scriptId);
-    return `${group?.name ?? groupId} › ${script?.name ?? scriptId}`;
-  };
-}
-
-/** Names → ids, and a position for every block that has none. */
-function graphFrom(ctx: ToolContext, graph: GraphInput): Workflow['graph'] {
-  return {
-    blocks: graph.blocks.map((block, index) => ({
-      id: block.id,
-      scripts: block.scripts.map((ref) => {
-        const group = findGroup(ctx, ref.group);
-        return {
-          groupId: group.id,
-          scriptId: findPreScript(group, ref.script).id,
-        };
-      }),
-      requireAll: block.requireAll ?? true,
-      x: block.x ?? COLUMN * (index + 1),
-      y: block.y ?? ROW,
-    })),
-    edges: graph.edges.map((edge) => ({
-      from: edge.from === 'trigger' ? PIPELINE_TRIGGER : edge.from,
-      to: edge.to,
-    })),
-  };
-}
-
-function triggerFrom(trigger: TriggerInput): Workflow['trigger'] {
-  if (trigger.kind === 'startup') return { kind: 'startup' };
-  if (trigger.kind === 'manual')
-    return { kind: 'manual', confirm: trigger.confirm ?? false };
-  return {
-    kind: 'schedule',
-    schedule: {
-      rules: trigger.schedule.rules ?? [],
-      interval: trigger.schedule.interval
-        ? {
-            ...trigger.schedule.interval,
-            window: trigger.schedule.interval.window ?? null,
-            days: trigger.schedule.interval.days ?? [],
-          }
-        : null,
-    },
-  };
+function scriptNamer(ctx: ToolContext): (ref: PipelineNodeRef) => string {
+  return nodeNamer(
+    ctx.runtime.listGroups(),
+    ctx.runtime.workflowEntries().map((entry) => entry.workflow),
+  );
 }
 
 function validated(ctx: ToolContext, raw: unknown): Workflow {
+  const others = ctx.runtime.workflowEntries().map((entry) => entry.workflow);
   const result = validateWorkflow(raw, {
-    others: ctx.runtime.workflowEntries().map((entry) => entry.workflow),
+    others,
+    resolves: groupRefResolver(ctx.runtime.listGroups()),
+    workflowExists: (id) => others.some((workflow) => workflow.id === id),
   });
   if (!result.ok) throw new ToolError(result.error);
   return result.workflow;
@@ -128,6 +91,30 @@ function workflowRaw(
   };
 }
 
+function withCallers(
+  ctx: ToolContext,
+  workflow: Workflow,
+  change: EntityDiff,
+): EntityDiff {
+  const callers = ctx.runtime
+    .workflowEntries()
+    .map((entry) => entry.workflow)
+    .filter((caller) => calledWorkflowIds(caller.graph).includes(workflow.id));
+  if (callers.length === 0) return change;
+  return {
+    ...change,
+    changed: [...change.changed, 'workflows que lo llaman'],
+    diff: [
+      ...change.diff,
+      ...callers.map((caller) => ({
+        kind: 'del' as const,
+        field: 'llamado desde',
+        text: `${visible(caller.name)} (se quita ese paso de su grafo)`,
+      })),
+    ],
+  };
+}
+
 function saveWorkflow(ctx: ToolContext, workflow: Workflow) {
   return async (): Promise<string | null> => {
     try {
@@ -149,7 +136,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     scope: 'config',
     title: 'Create a workflow',
     description:
-      'Create a workflow: a graph of pre-scripts (blocks; a block with several runs them in parallel) with a trigger — manual (default), startup, or schedule.',
+      'Create a workflow: a graph of blocks with a trigger — manual (default), startup, or schedule. A block holds pre-scripts, actions, commands to start, stop or restart (a start waits until the command is ready: it spawned, listens on a port, printed a matching line or a delay went by) and other workflows to run; several in one block run in parallel. A workflow that would end up running itself, directly or through others, is refused.',
     input: {
       ...WORKFLOW_INPUT,
       name: z.string().min(1).max(200),
@@ -177,7 +164,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     scope: 'config',
     title: 'Update a workflow',
     description:
-      'Change a workflow: only the fields given change; `graph` replaces the whole graph.',
+      'Change a workflow: only the fields given change; `graph` replaces the whole graph (same node kinds as create_workflow). A change that would make it run itself, directly or through other workflows, is refused.',
     input: { workflow: z.string(), ...WORKFLOW_INPUT, reason },
     annotations: WRITES,
     run: (args, ctx) => {
@@ -199,7 +186,7 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
     scope: 'config',
     title: 'Delete a workflow',
     description:
-      'Delete a workflow (stopping it first if running). Can be undone.',
+      'Delete a workflow (stopping it first if running). The workflows that call it lose that step. Can be undone, which brings those steps back too.',
     input: { workflow: z.string(), reason },
     annotations: DESTRUCTIVE,
     run: (args, ctx) => {
@@ -208,7 +195,11 @@ export const WORKFLOW_CONFIG_TOOLS: readonly ToolDef[] = [
         title: `${ctx.client.name} quiere borrar un workflow`,
         subtitle: `Workflow ${before.name}`,
         target: before.name,
-        change: diffEntity(workflowFields(scriptNamer(ctx)), before, null),
+        change: withCallers(
+          ctx,
+          before,
+          diffEntity(workflowFields(scriptNamer(ctx)), before, null),
+        ),
         reason: args.reason,
         slice: { kind: 'workflow', id: before.id },
         write: async () =>

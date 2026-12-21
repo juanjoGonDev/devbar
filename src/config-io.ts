@@ -2,7 +2,7 @@ import type {
   CustomIcon,
   GlobalSettings,
   Group,
-  PreStepScriptRef,
+  PipelineNodeRef,
   Workflow,
 } from './domain-types.js';
 import { normalizeGroup, validateGroupShape } from './groups-model.js';
@@ -14,6 +14,7 @@ import { migrateIcons } from './groups/icon-migration.js';
 import { validateCustomIcons } from './custom-icons.js';
 import { normalizeIconColor } from './icon-color.js';
 import { validatePipeline } from './pipeline-graph.js';
+import { groupRefResolver } from './groups/pipeline-ops.js';
 import { validateWorkflow, workflowsFromPipeline } from './workflows.js';
 
 export const EXPORT_SCHEMA_VERSION = 4;
@@ -120,11 +121,23 @@ export function serializeConfig(
  */
 function validateWorkflows(
   rawWorkflows: readonly unknown[],
-  resolves: (ref: PreStepScriptRef) => boolean,
+  resolves: (ref: PipelineNodeRef) => boolean,
 ): { ok: true; workflows: Workflow[] } | { ok: false; error: string } {
   const workflows: Workflow[] = [];
+  const ids = new Set(
+    rawWorkflows.flatMap((candidate) =>
+      isRecord(candidate) && typeof candidate.id === 'string'
+        ? [candidate.id.trim()]
+        : [],
+    ),
+  );
+  const workflowExists = (id: string): boolean => ids.has(id);
   for (const [index, candidate] of rawWorkflows.entries()) {
-    const result = validateWorkflow(candidate, { others: workflows, resolves });
+    const result = validateWorkflow(candidate, {
+      others: workflows,
+      resolves,
+      workflowExists,
+    });
     if (!result.ok)
       return { ok: false, error: `Workflow #${index}: ${result.error}` };
     if (workflows.some((w) => w.id === result.workflow.id))
@@ -269,10 +282,9 @@ export function validateImportedConfig(value: unknown): ImportValidation {
   }
 
   // Only this importer sees the whole payload at once, so this is the one
-  // place a workflow ref's cross-reference (does {groupId,scriptId} resolve
-  // to a real script in this SAME payload?) can be validated.
-  const resolves = (ref: PreStepScriptRef): boolean =>
-    Boolean(scriptIdsByGroup.get(ref.groupId)?.has(ref.scriptId));
+  // place a workflow node's cross-reference (does it resolve to a real
+  // script, action or command in this SAME payload?) can be validated.
+  const resolves = groupRefResolver(cleanGroups);
   const settings = record(value.globalSettings);
   let workflows: Workflow[];
   if (isUnknownArray(value.workflows)) {

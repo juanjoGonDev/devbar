@@ -180,6 +180,10 @@ const confirm = (raw: Raw): RemoteConfirmView => ({
   secs: numOrNull(raw.secs),
   onTimeout: oneOf(raw.onTimeout, ['confirm', 'cancel'], 'cancel'),
   deadline: numOrNull(raw.deadline),
+  ...(typeof raw.title === 'string' ? { title: raw.title } : {}),
+  ...(typeof raw.confirmLabel === 'string'
+    ? { confirmLabel: raw.confirmLabel }
+    : {}),
 });
 
 export function stateView(value: unknown): RemoteStateView {

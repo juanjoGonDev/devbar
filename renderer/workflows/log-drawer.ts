@@ -1,10 +1,10 @@
 import { iconButton } from '../icon.js';
 import { createLogView } from '../log-view/log-view.js';
 import { formatClock, formatPreciseDuration } from './list-model.js';
-import { runScripts } from '../pipeline/run-view.js';
-import { pipelineRefKey } from '../../src/pipeline-graph.js';
-import { makePreScriptId } from '../../src/compound-id.js';
-import type { Pipeline, PreStepScriptRef } from '../../src/domain-types.js';
+import { nodeRefOf, runScripts } from '../pipeline/run-view.js';
+import { isWorkflowRef, pipelineRefKey } from '../../src/pipeline-graph.js';
+import { nodeProcessId } from '../../src/compound-id.js';
+import type { Pipeline, PipelineNodeRef } from '../../src/domain-types.js';
 import type {
   WorkflowRunState,
   WorkflowScriptRunState,
@@ -30,8 +30,9 @@ export interface LogDrawerDeps {
   workflowId: () => string | null;
   run: () => WorkflowRunState | null;
   pipeline: () => Pipeline;
-  nameOf: (ref: PreStepScriptRef) => string;
+  nameOf: (ref: PipelineNodeRef) => string;
   now: () => number;
+  openWorkflow?: (workflowId: string) => void;
   /** The drawer opened or closed (the legend makes room for it). */
   onToggle?: (open: boolean) => void;
 }
@@ -101,6 +102,8 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
   const lines = el('div', 'wf-log-lines');
   const empty = el('div', 'wf-log-empty');
   empty.hidden = true;
+  const openChild = el('button', 'wf-log-open-child', 'Abrir workflow');
+  openChild.type = 'button';
   body.append(lines, empty);
   element.append(head, body);
   deps.host.append(element);
@@ -118,6 +121,8 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
     startedAt: number | null;
     failed?: true;
   } | null = null;
+  let emptyText: string | null = null;
+  let emptyButton = false;
 
   const scripts = (): WorkflowScriptRunState[] =>
     runScripts(deps.run(), deps.pipeline());
@@ -125,10 +130,16 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
     scripts().find((s) => pipelineRefKey(s) === selected) ?? null;
 
   /** Nothing to show: the view lets go of what it was showing. */
-  function showNothing(text: string | null): void {
+  function showNothing(text: string | null, child = false): void {
     shown = null;
     view.clear();
-    empty.textContent = text ?? '';
+    const withButton = child && deps.openWorkflow !== undefined;
+    if (text !== emptyText || withButton !== emptyButton) {
+      emptyText = text;
+      emptyButton = withButton;
+      empty.replaceChildren(text ?? '');
+      if (withButton) empty.append(' ', openChild);
+    }
     empty.hidden = text === null;
   }
 
@@ -140,8 +151,14 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
   function follow(): void {
     const script = selectedScript();
     if (!script) return showNothing(null);
+    if (isWorkflowRef(script))
+      return showNothing(
+        'Este paso ejecuta otro workflow: su log está en su propia ejecución',
+        true,
+      );
     if (!reachedThisRun(script)) return showNothing(pendingText(script));
-    const processId = makePreScriptId(script.groupId, script.scriptId);
+    const processId = nodeProcessId(script);
+    if (processId === null) return showNothing(null);
     const sameRun =
       shown?.processId === processId && shown.startedAt === script.startedAt;
     if (sameRun && !shown?.failed) return;
@@ -220,10 +237,11 @@ export function createLogDrawer(deps: LogDrawerDeps): LogDrawer {
     const id = deps.workflowId();
     const script = selectedScript();
     if (id)
-      void window.api.openWorkflowLog(
-        id,
-        script ? { groupId: script.groupId, scriptId: script.scriptId } : null,
-      );
+      void window.api.openWorkflowLog(id, script ? nodeRefOf(script) : null);
+  });
+  openChild.addEventListener('click', () => {
+    const script = selectedScript();
+    if (script && isWorkflowRef(script)) deps.openWorkflow?.(script.workflowId);
   });
 
   function close(): void {

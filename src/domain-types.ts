@@ -67,6 +67,13 @@ export interface CommandLink {
   url?: string;
 }
 
+export interface CommandLifecycle {
+  persistent: boolean;
+  check: string | null;
+  checkNeedsOutput: boolean;
+  stop: string | null;
+}
+
 export interface Command extends ConfirmConfig {
   id: string;
   name: string;
@@ -88,6 +95,7 @@ export interface Command extends ConfirmConfig {
   /** Absent in old stores and backups; the normaliser fills `{ mode: 'auto' }`. */
   link?: CommandLink;
   terminal?: TerminalChoice;
+  lifecycle?: CommandLifecycle;
 }
 
 export interface Action extends ConfirmConfig {
@@ -116,9 +124,45 @@ export interface PreScript extends ConfirmConfig {
 
 /** A pipeline's reference to a script defined in its OWN group's `preScripts`. */
 export interface PreStepScriptRef {
+  kind?: 'script';
   groupId: string;
   scriptId: string;
 }
+
+export interface ActionNodeRef {
+  kind: 'action';
+  groupId: string;
+  actionId: string;
+}
+
+export type CommandNodeOp = 'start' | 'stop' | 'restart';
+
+export type CommandReadyCondition =
+  | { on: 'spawn' }
+  | { on: 'port'; port: number | null }
+  | { on: 'log'; pattern: string }
+  | { on: 'delay'; secs: number }
+  | { on: 'check' };
+
+export type CommandAfterRun = 'keep' | 'stopIfStartedHere';
+
+export interface CommandNodeRef {
+  kind: 'command';
+  groupId: string;
+  commandId: string;
+  op: CommandNodeOp;
+  ready: CommandReadyCondition;
+  readyTimeoutSecs: number | null;
+  afterRun: CommandAfterRun;
+}
+
+export interface WorkflowNodeRef {
+  kind: 'workflow';
+  workflowId: string;
+}
+
+export type PipelineNodeRef =
+  PreStepScriptRef | ActionNodeRef | CommandNodeRef | WorkflowNodeRef;
 
 /**
  * LEGACY: the pipeline before it became a graph — an ordered list of steps.
@@ -138,7 +182,7 @@ export interface PreStep {
  */
 export interface PipelineBlock {
   id: string;
-  scripts: PreStepScriptRef[];
+  scripts: PipelineNodeRef[];
   x: number;
   y: number;
   /**

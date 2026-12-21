@@ -17,6 +17,10 @@ import { createSheetSections } from './sheet-sections.js';
 import { paintSummaries } from './sheet-summaries.js';
 import { createSheetLink, type SheetLinkElements } from './sheet-link.js';
 import {
+  createSheetLifecycle,
+  type SheetLifecycleElements,
+} from './sheet-lifecycle.js';
+import {
   persistItem,
   type EditableItem,
   type SubFormData,
@@ -76,6 +80,7 @@ export interface SubDialogElements {
   deleteBtn: HTMLButtonElement;
   /** The «Enlace» section, commands only. */
   link: SheetLinkElements;
+  lifecycle: SheetLifecycleElements;
 }
 
 export interface SubDialogDeps {
@@ -144,6 +149,7 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
   } = { kind: 'command', isNew: true, group: () => null };
   const sections = createSheetSections(els.dialog);
   const link = createSheetLink(els.link);
+  const lifecycle = createSheetLifecycle(els.lifecycle);
   /** A command with an invalid custom URL cannot be saved. */
   const canSave = (): boolean => current.kind !== 'command' || link.isValid();
   // The item «Eliminar» would delete, and what the fields held on opening.
@@ -351,6 +357,7 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
     fillCommonFields(item, kind);
     fillGateFields(item, kind);
     const command = kind === 'command' && item && 'cwd' in item ? item : null;
+    lifecycle.fill(command?.lifecycle);
     link.fill(
       command?.link,
       command ? deps.commandPorts(groupId, command.id) : [],
@@ -434,6 +441,7 @@ export function createSubDialog(deps: SubDialogDeps): SubDialog {
       ...readConfirmFields(els),
       schedule: deps.schedule.readSchedule(),
       link: link.read(),
+      lifecycle: lifecycle.read(),
     };
   }
 

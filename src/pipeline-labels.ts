@@ -46,19 +46,27 @@ export function formatScriptCount(scripts: number): string {
   return `${scripts} script${scripts === 1 ? '' : 's'}`;
 }
 
+export function formatStepCount(steps: number, onlyScripts: boolean): string {
+  if (onlyScripts) return formatScriptCount(steps);
+  return `${steps} paso${steps === 1 ? '' : 's'}`;
+}
+
 /**
  * The runner's failure reason (`scripts_failed:<n>`) as a sentence —
- * `Falló 1 script de 8` — or null for any other reason, which the caller
- * shows as it is.
+ * `Falló 1 script de 8`, or `Falló 1 paso de 8` once a workflow runs more
+ * than scripts — or null for any other reason, which the caller shows as it
+ * is.
  */
 export function formatPipelineFailure(
   reason: string | null,
   totalScripts: number,
+  onlyScripts: boolean,
 ): string | null {
   const match = /^scripts_failed:(\d+)$/.exec(reason ?? '');
   if (!match?.[1]) return null;
   const failed = Number(match[1]);
+  const noun = onlyScripts ? 'script' : 'paso';
   return failed === 1
-    ? `Falló 1 script de ${totalScripts}`
-    : `Fallaron ${failed} scripts de ${totalScripts}`;
+    ? `Falló 1 ${noun} de ${totalScripts}`
+    : `Fallaron ${failed} ${noun}s de ${totalScripts}`;
 }

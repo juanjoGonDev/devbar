@@ -3,7 +3,7 @@ import type { PipelineSync } from './sync.js';
 import { createEditorChrome } from '../workflows/editor-chrome.js';
 import { createLogDrawer } from '../workflows/log-drawer.js';
 import { createTriggerPopover } from '../workflows/trigger-popover.js';
-import type { PreStepScriptRef } from '../../src/domain-types.js';
+import type { PipelineNodeRef } from '../../src/domain-types.js';
 import type {
   WorkflowEntry,
   WorkflowRunState,
@@ -21,7 +21,8 @@ export interface OverlaysDeps {
   sync: PipelineSync;
   entries: () => readonly WorkflowEntry[];
   run: () => WorkflowRunState | null;
-  nameOf: (ref: PreStepScriptRef) => string;
+  nameOf: (ref: PipelineNodeRef) => string;
+  openWorkflow: (workflowId: string) => void;
   now: () => number;
   showToast: (message: string, kind?: string) => void;
   onBack: () => void;
@@ -48,6 +49,7 @@ export function createEditorOverlays(deps: OverlaysDeps) {
     run: deps.run,
     pipeline: () => sync.get(),
     nameOf: deps.nameOf,
+    openWorkflow: deps.openWorkflow,
     now: deps.now,
     onToggle: (open) => deps.root.classList.toggle('has-log', open),
   });

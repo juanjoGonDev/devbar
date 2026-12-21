@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { portAnswers } from '../../../ports/tcp-open.js';
 import { makeActionId, makeCommandId } from '../../../compound-id.js';
 import type { Group } from '../../../domain-types.js';
 import {
@@ -9,11 +10,13 @@ import {
   findWorkflow,
   label,
   ToolError,
+  workflowControlScope,
   type ToolContext,
   type ToolDef,
 } from './tool-kit.js';
-import { lineView } from './views.js';
+import { lineView, runResult } from './views.js';
 import { awaitOrAsk } from './autonomy-tools.js';
+import { CANCELLED, outcomeOf, stoppedAnyway } from './control-outcomes.js';
 
 /**
  * The `control` and `workflows` scopes: start, stop and restart commands, run
@@ -33,8 +36,6 @@ const reason = z
   .max(500)
   .optional()
   .describe('Why, in a few words: shown to the user if DevBar asks first.');
-
-const CANCELLED = 'Cancelado en el diálogo de confirmación de DevBar.';
 
 function commandTarget(ctx: ToolContext, groupRef: string, commandRef: string) {
   const group = findGroup(ctx, groupRef);
@@ -61,10 +62,11 @@ function ask(
   on: { group: Group | null; name: string },
   key: string,
   why: string | undefined,
+  also: readonly 'control'[] = [],
 ): Promise<void> {
   return ctx.confirmRun({
-    scope: noun === 'workflow' ? 'workflows' : 'control',
-    key: `${verb}:${key}`,
+    scopes: [noun === 'workflow' ? 'workflows' : 'control', ...also],
+    key: [verb, key, ...also].join(':'),
     title: `${ctx.client.name} quiere ${verb} ${NOUNS[noun]}`,
     subtitle: on.group
       ? `Grupo ${on.group.name} · ${noun} ${on.name}`
@@ -97,15 +99,11 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         args.reason,
       );
       const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
-      const result = await awaitOrAsk(ctx, starting, t.target);
-      if (result.cancelled)
-        throw new ToolError(CANCELLED, 'rejected', t.target);
-      if (!result.ok)
-        throw new ToolError(
-          result.error ?? 'No se pudo arrancar',
-          'error',
-          t.target,
-        );
+      outcomeOf(
+        await awaitOrAsk(ctx, starting, t.target),
+        t.target,
+        'arrancar',
+      );
       return {
         data: { ok: true, status: 'running' },
         target: t.target,
@@ -117,7 +115,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     name: 'stop',
     scope: 'control',
     title: 'Stop a command',
-    description: 'Stop a running command and wait until it has exited.',
+    description:
+      'Stop a running command and wait until it has exited. In autonomous mode a stop command question it raises comes back as needs_answer.',
     input: { group: z.string(), command: z.string(), reason },
     annotations: {
       destructiveHint: true,
@@ -134,13 +133,11 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      const result = await ctx.runtime.stopProcess(t.processId);
-      if (!result.ok)
-        throw new ToolError(
-          result.error ?? 'No se pudo parar',
-          'error',
-          t.target,
-        );
+      const stopping = ctx.runtime.stopProcess(t.processId, ctx.origin);
+      const result = await awaitOrAsk(ctx, stopping, t.target);
+      const ended = stoppedAnyway(ctx, t, result);
+      if (ended) return ended;
+      outcomeOf(result, t.target, 'parar');
       return {
         data: { ok: true, status: 'stopped' },
         target: t.target,
@@ -152,7 +149,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     name: 'restart',
     scope: 'control',
     title: 'Restart a command',
-    description: 'Stop a command (if running) and start it again.',
+    description:
+      'Stop a command (if running) and start it again. In autonomous mode its questions come back as needs_answer.',
     input: { group: z.string(), command: z.string(), reason },
     annotations: { destructiveHint: true, openWorldHint: false },
     run: async (args, ctx) => {
@@ -165,23 +163,17 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      const stopped = await ctx.runtime.stopProcess(t.processId);
-      if (!stopped.ok)
-        throw new ToolError(
-          stopped.error ?? 'No se pudo parar',
-          'error',
-          t.target,
+      const restarting = ctx.runtime
+        .stopProcess(t.processId, ctx.origin)
+        .then((stopped) =>
+          stopped.ok
+            ? ctx.runtime.startProcess(t.processId, ctx.origin)
+            : { ...stopped, atStop: true },
         );
-      const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
-      const started = await awaitOrAsk(ctx, starting, t.target);
-      if (started.cancelled)
-        throw new ToolError(CANCELLED, 'rejected', t.target);
-      if (!started.ok)
-        throw new ToolError(
-          started.error ?? 'No se pudo arrancar',
-          'error',
-          t.target,
-        );
+      const restarted = await awaitOrAsk(ctx, restarting, t.target);
+      const ended = 'atStop' in restarted && stoppedAnyway(ctx, t, restarted);
+      if (ended) return ended;
+      outcomeOf(restarted, t.target, 'reiniciar');
       return {
         data: { ok: true, status: 'running' },
         target: t.target,
@@ -282,7 +274,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     scope: 'control',
     title: 'Wait for a port',
     description:
-      'Wait until a running command listens on a TCP port (any, or the one given), up to `timeout` seconds; answers with its ports.',
+      'Wait until a running command listens on a TCP port (any, or the one given), up to `timeout` seconds; answers with its ports. A given port also counts once it answers on this machine, whoever opened it (e.g. Docker for `docker compose up -d`).',
     input: {
       group: z.string(),
       command: z.string(),
@@ -305,15 +297,16 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
           .find((state) => state.groupId === t.group.id)
           ?.commands.find((command) => command.commandId === t.command.id)
           ?.ports ?? [];
-      const ready = () => {
-        const ports = portsNow();
-        return args.port === undefined
-          ? ports.length > 0
-          : ports.some((p) => p.port === args.port);
-      };
-      while (!ready() && ctx.now() < deadline) await ctx.sleep(POLL_MS);
-      const ports = portsNow();
-      if (!ready())
+      const ready = () => portAnswers(portsNow(), args.port);
+      let open = await ready();
+      while (!open && ctx.now() < deadline) {
+        await ctx.sleep(POLL_MS);
+        open = await ready();
+      }
+      const owned = portsNow();
+      const ports =
+        owned.length || args.port === undefined ? owned : [{ port: args.port }];
+      if (!open)
         throw new ToolError(
           `«${t.target}» no escucha en ${args.port === undefined ? 'ningún puerto' : `el puerto ${args.port}`} tras ${args.timeout ?? 30} s`,
           'error',
@@ -331,7 +324,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     scope: 'workflows',
     title: 'Run a workflow',
     description:
-      'Run a workflow (its pre-scripts, in graph order). With `wait`, answer only when the run has finished, with its result.',
+      'Run a workflow (its pre-scripts, actions, commands and called workflows, in graph order). A workflow that runs actions or commands, itself or through a workflow it calls, also needs the `control` scope. With `wait`, answer only when the run has finished, with its result.',
     input: { workflow: z.string(), wait: z.boolean().optional(), reason },
     annotations: { destructiveHint: false, openWorldHint: false },
     run: async (args, ctx) => {
@@ -343,6 +336,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         { group: null, name: workflow.name },
         `wf:${workflow.id}`,
         args.reason,
+        workflowControlScope(ctx, workflow),
       );
       const running = ctx.runtime.runWorkflow(workflow.id, ctx.origin);
       await awaitOrAsk(ctx, args.wait && running, workflow.name);
@@ -372,12 +366,7 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         },
         target: workflow.name,
         summary: status,
-        result:
-          status === 'success'
-            ? 'ok'
-            : status === 'warning'
-              ? 'warning'
-              : 'error',
+        result: runResult(status),
       };
     },
   }),

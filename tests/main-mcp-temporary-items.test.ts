@@ -15,8 +15,10 @@ import {
   mcpHarness,
   resultData,
   settle,
+  type FakeRuntime,
   type McpHarness,
 } from './helpers/mcp-fakes.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
 import { drained, temporaryStore as store } from './helpers/temporary-fakes.js';
 
 const open: McpHarness[] = [];
@@ -65,6 +67,21 @@ function workflowRunning(groupId: string, scriptId: string): Workflow {
           requireAll: true,
         },
       ],
+      edges: [{ from: 'trigger', to: 'b1' }],
+    },
+  };
+}
+
+function calling(
+  id: string,
+  scripts: Workflow['graph']['blocks'][number]['scripts'],
+): Workflow {
+  return {
+    ...workflowRunning('g', 'unused'),
+    id,
+    name: id,
+    graph: {
+      blocks: [{ id: 'b1', scripts, x: 0, y: 0, requireAll: true }],
       edges: [{ from: 'trigger', to: 'b1' }],
     },
   };
@@ -417,6 +434,100 @@ describe('src/main/mcp/temporary-items.ts', () => {
 
     expect(runtime.workflows).toEqual([]);
     expect(runtime.groups[0]?.preScripts).toEqual([]);
+  });
+
+  describe('an action, a command or a workflow that workflows run', () => {
+    function chain(): FakeRuntime {
+      const runtime = fakeRuntime([
+        makeGroup({
+          id: 'g',
+          name: 'G',
+          commands: [makeCommand({ id: 'c1' })],
+          actions: [makeAction({ id: 'a1' })],
+        }),
+      ]);
+      runtime.workflows = [
+        calling('wf-serve', [defaultCommandNode('g', 'c1')]),
+        calling('wf-build', [{ kind: 'action', groupId: 'g', actionId: 'a1' }]),
+        calling('wf-night', [{ kind: 'workflow', workflowId: 'wf-build' }]),
+      ];
+      return runtime;
+    }
+
+    const ids = (runtime: FakeRuntime) => runtime.workflows.map((w) => w.id);
+
+    it.each<[string, TemporarySlice]>([
+      ['a command', { kind: 'command', groupId: 'g', id: 'c1' }],
+      ['an action', { kind: 'action', groupId: 'g', id: 'a1' }],
+      ['a workflow', { kind: 'workflow', id: 'wf-build' }],
+    ])(
+      'keeps %s a non-temporary workflow runs, and stops tracking it',
+      async (_what, slice) => {
+        const runtime = chain();
+        const { temporary, port, file } = store(runtime, [{ slice }]);
+
+        await temporary.launch();
+
+        expect(runtime.groups[0]?.commands).toHaveLength(1);
+        expect(runtime.groups[0]?.actions).toHaveLength(1);
+        expect(ids(runtime)).toEqual(['wf-serve', 'wf-build', 'wf-night']);
+        expect(port.invocations).toEqual([]);
+        expect(JSON.parse(file.content)).toEqual([]);
+      },
+    );
+
+    it('removes a command whose only workflow is temporary too', async () => {
+      const runtime = chain();
+      const { temporary } = store(runtime, [
+        { slice: { kind: 'command', groupId: 'g', id: 'c1' } },
+        { slice: { kind: 'workflow', id: 'wf-serve' } },
+      ]);
+
+      await temporary.launch();
+
+      expect(ids(runtime)).toEqual(['wf-build', 'wf-night']);
+      expect(runtime.groups[0]?.commands).toEqual([]);
+    });
+
+    it('removes a called workflow after its temporary caller, in one sweep', async () => {
+      const runtime = chain();
+      const { temporary, port } = store(runtime, [
+        { slice: { kind: 'workflow', id: 'wf-build' } },
+        { slice: { kind: 'workflow', id: 'wf-night' } },
+      ]);
+
+      await temporary.launch();
+
+      expect(ids(runtime)).toEqual(['wf-serve']);
+      expect(
+        port.invocations.map(
+          (i) => (i.payload as { workflowId: string }).workflowId,
+        ),
+      ).toEqual(['wf-night', 'wf-build']);
+      expect(temporary.list()).toEqual([]);
+    });
+
+    it('lets a called workflow wait for its temporary caller', async () => {
+      const runtime = chain();
+      const h = store(runtime);
+      h.temporary.add(
+        temp({ kind: 'workflow', id: 'wf-build' }, 'session_ends'),
+      );
+      h.temporary.add(
+        temp({ kind: 'workflow', id: 'wf-night' }, 'devbar_closes'),
+      );
+
+      await h.temporary.sessionClosed('s1');
+      expect(ids(runtime)).toEqual(['wf-serve', 'wf-build', 'wf-night']);
+      expect(h.temporary.list().map((m) => m.deferred)).toEqual([
+        true,
+        undefined,
+      ]);
+
+      await h.temporary.quit();
+      expect(ids(runtime)).toEqual(['wf-serve']);
+      expect(h.temporary.list()).toEqual([]);
+    });
   });
 
   describe('a workflow saved while the sweep removes something else', () => {

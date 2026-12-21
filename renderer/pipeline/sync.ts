@@ -13,6 +13,7 @@ export interface PipelineSync {
   loaded(): boolean;
   /** The workflow whose graph this is, once read (null: none yet). */
   workflow(): Workflow | null;
+  workflows(): readonly Workflow[];
   /**
    * Which workflow to edit from now on (null: the startup one). Takes effect
    * on the next `refresh`.
@@ -60,6 +61,7 @@ interface WriteJob {
 export function createPipelineSync(deps: PipelineSyncDeps): PipelineSync {
   let pipeline: Pipeline = emptyPipeline();
   let workflow: Workflow | null = null;
+  let workflows: readonly Workflow[] = [];
   let targetId: string | null = null;
   let loaded = false;
   /** Bumped by every local change, so an older write's echo never lands. */
@@ -80,6 +82,7 @@ export function createPipelineSync(deps: PipelineSyncDeps): PipelineSync {
     const current = reads.claim();
     const entries = await window.api.listWorkflows();
     if (!current()) return; // a newer read already answered
+    workflows = entries.map((entry) => entry.workflow);
     workflow =
       entries.find((entry) =>
         targetId === null
@@ -182,6 +185,7 @@ export function createPipelineSync(deps: PipelineSyncDeps): PipelineSync {
     get: () => pipeline,
     loaded: () => loaded,
     workflow: () => workflow,
+    workflows: () => workflows,
     target: (id) => {
       if (id === targetId) return;
       if (timer !== null) void flush(); // a pending drag belongs to the old one

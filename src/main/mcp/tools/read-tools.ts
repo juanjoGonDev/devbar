@@ -12,13 +12,16 @@ import {
   label,
   ToolError,
   workflowAllowed,
+  workflowNeedsControl,
   type ToolDef,
 } from './tool-kit.js';
 import {
+  graphView,
   groupView,
   level,
   levelMatches,
   lineView,
+  nodeView,
   processOf,
   since,
   sinceMs,
@@ -267,24 +270,28 @@ export const READ_TOOLS: readonly ToolDef[] = [
     scope: 'read',
     title: 'List workflows',
     description:
-      'Every workflow (a graph of pre-scripts with a trigger: manual, startup or schedule) this client can see, with its last run, next scheduled run and whether it is running.',
+      'Every workflow this client can see, with its last run, next scheduled run and whether it is running. A workflow is a graph of blocks with a trigger (manual, startup or schedule); each node of a block has a `kind`: `script` (a pre-script), `action`, `command` (with `op` start/stop/restart, the `ready` condition a start waits for, its timeout and `afterRun`) or `workflow` (another workflow it runs), with the names of what it points at. `scripts` counts the nodes the run reaches. `needsControl` is true when it runs actions or commands, itself or through a workflow it calls: running it then also needs the `control` scope.',
     input: {},
     annotations: READ_ONLY,
     run: (_args, ctx) => {
-      const entries = ctx.runtime
-        .workflowEntries()
-        .filter((entry) => workflowAllowed(ctx, entry.workflow));
+      const all = ctx.runtime.workflowEntries();
+      const workflows = all.map((entry) => entry.workflow);
+      const groups = ctx.runtime.listGroups();
+      const entries = all.filter((entry) =>
+        workflowAllowed(ctx, entry.workflow),
+      );
       return Promise.resolve({
         data: entries.map((entry) => ({
           id: entry.workflow.id,
           name: entry.workflow.name,
           enabled: entry.workflow.enabled,
           trigger: entry.workflow.trigger,
-          graph: entry.workflow.graph,
+          graph: graphView(groups, workflows, entry.workflow.graph),
           scripts: entry.scriptCount,
           lastRun: entry.lastRun,
           nextRunAt: entry.nextRunAt,
           running: entry.running,
+          needsControl: workflowNeedsControl(ctx, entry.workflow),
         })),
         target: 'Todos los workflows',
         summary: `${entries.length} workflows`,
@@ -296,14 +303,26 @@ export const READ_TOOLS: readonly ToolDef[] = [
     scope: 'read',
     title: 'Workflow status',
     description:
-      'The latest run of one workflow this session: status of each block and script, exit codes and timings.',
+      'The latest run of one workflow this session: status of each block and node (pre-script, action, command or called workflow, described as in list_workflows), exit codes and timings.',
     input: { workflow: z.string().describe('Workflow id or name.') },
     annotations: READ_ONLY,
     run: ({ workflow: ref }, ctx) => {
       const workflow = findWorkflow(ctx, ref);
       const state = ctx.runtime.workflowRunState(workflow.id);
+      const groups = ctx.runtime.listGroups();
+      const workflows = ctx.runtime
+        .workflowEntries()
+        .map((entry) => entry.workflow);
       return Promise.resolve({
-        data: state ?? { workflowId: workflow.id, status: 'never-run' },
+        data: state
+          ? {
+              ...state,
+              scripts: state.scripts.map((node) => ({
+                ...node,
+                ...nodeView(groups, workflows, node),
+              })),
+            }
+          : { workflowId: workflow.id, status: 'never-run' },
         target: workflow.name,
         summary: state ? state.status : 'sin ejecuciones',
       });

@@ -25,9 +25,13 @@ export function countdownLabels(
   const left =
     confirm.deadline === null ? '' : ` (${countdown(confirm.deadline - now)}s)`;
   return {
-    run: `Ejecutar${confirm.onTimeout === 'confirm' ? left : ''}`,
+    run: `${confirm.confirmLabel ?? 'Ejecutar'}${confirm.onTimeout === 'confirm' ? left : ''}`,
     cancel: `Cancelar${confirm.onTimeout === 'cancel' ? left : ''}`,
   };
+}
+
+export function confirmTitle(confirm: RemoteConfirmView): string {
+  return confirm.title ?? `¿Ejecutar «${confirm.name}»?`;
 }
 
 export interface ConfirmDialog {
@@ -74,7 +78,7 @@ export function createConfirmDialog(
     answered = null;
     els.group.textContent = confirm.groupName ?? '';
     els.group.hidden = !confirm.groupName;
-    els.title.textContent = `¿Ejecutar «${confirm.name}»?`;
+    els.title.textContent = confirmTitle(confirm);
     els.command.textContent = confirm.command;
     els.footer.textContent = `También en ${ctx.hostName()} · vale la primera respuesta`;
     els.closed.hidden = true;

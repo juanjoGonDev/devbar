@@ -3,6 +3,51 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.20.0] - 2026-12-19
+
+### Añadido
+
+- **Los workflows ya no solo lanzan pre-scripts.** Un bloque puede ejecutar
+  una acción, ejecutar otro workflow y esperar a su resultado, o arrancar,
+  detener o reiniciar un comando.
+- **Esperar a que un comando esté listo.** Al arrancar un comando (por
+  ejemplo, un servidor de Node), el workflow espera a que esté listo antes de
+  seguir: cuando escucha en un puerto, cuando escribe una línea concreta en el
+  log o cuando pasa un tiempo, con un tiempo máximo opcional. Tú eliges si el
+  comando sigue en marcha al terminar el workflow o si se detiene, solo cuando
+  lo arrancó ese workflow.
+- **Sin bucles.** DevBar no deja guardar ni importar un workflow que acabaría
+  ejecutándose a sí mismo, directamente o a través de otros, y te dice qué
+  cadena formaría el bucle.
+- **Tu IA también puede hacerlo.** Por MCP, un asistente puede crear y
+  modificar workflows con acciones, comandos y otros workflows, ve qué hace
+  cada paso y, si borra un workflow, la confirmación te dice qué otros
+  workflows lo llamaban. Un asistente limitado a algunos grupos no ve ni
+  ejecuta un workflow que, aunque sea a través de otro, toque un grupo fuera
+  de su alcance. Deshacer el borrado de una acción, un comando o un workflow
+  devuelve también los pasos que lo usaban, y lo temporal que un workflow
+  permanente sigue usando ya no se borra.
+- **Panel «Añadir al workflow» más ordenado.** Cada sección y cada grupo se
+  pliega y despliega con un clic; plegado, indica cuántos elementos guarda.
+  DevBar recuerda lo que plegaste y, al buscar, abre los grupos que coinciden.
+- **Comandos que terminan pero dejan algo en marcha.** En «Ciclo de vida»
+  puedes indicar que un comando, como `docker compose up -d`, termina pero
+  sigue en marcha fuera de DevBar. Le das una comprobación (por ejemplo,
+  `docker compose ps --status running -q` con «Solo cuenta si muestra algo»)
+  y un comando de parada (`docker compose down`). DevBar lo muestra en marcha
+  mientras la comprobación pase, lo detecta al abrirse si ya estaba en marcha,
+  «Detener» ejecuta su comando de parada y cerrar DevBar no lo detiene.
+  Cualquier comando, también uno que se queda en marcha como
+  `docker compose up`, puede tener comando de parada: «Detener» lo ejecuta
+  después de parar el proceso. Si el comando pide confirmación antes de
+  arrancar, también la pide antes de ejecutar su comando de parada. El
+  diálogo dice quién pide la parada y, en modo autónomo, la IA puede
+  responder la que ella misma provoca.
+- **Más formas de saber que un comando está listo.** Un workflow puede esperar
+  a que pase la comprobación del comando, y la espera por puerto ya funciona
+  aunque el puerto lo abra otro proceso, como Docker (también `wait_for_port`
+  por MCP).
+
 ## [0.19.0] - 2026-12-10
 
 ### Añadido

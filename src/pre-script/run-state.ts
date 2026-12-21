@@ -8,7 +8,7 @@ import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
  */
 import type {
   Pipeline,
-  PreStepScriptRef,
+  PipelineNodeRef,
   WorkflowRunResult,
 } from '../domain-types.js';
 import type {
@@ -17,15 +17,19 @@ import type {
   WorkflowRunState,
   WorkflowScriptRunState,
 } from '../ipc-contract.js';
+import type { WorkflowNodeRunFields } from '../ipc-contract/workflows-api.js';
 import { makeAggregatorId } from '../compound-id.js';
 import {
   PIPELINE_TRIGGER,
   descendants,
+  isCommandRef,
   pipelineRefKey,
   runnableBlocks,
   runnableScriptCount,
+  runsOnlyScripts,
   type BlockRunStatus,
 } from '../pipeline-graph.js';
+import { formatStepCount } from '../pipeline-labels.js';
 import type { OneResult, RunHandle } from './run-one.js';
 
 /** One run's whole mutable state: scheduling and what it reports. */
@@ -41,6 +45,9 @@ export interface LiveRun {
   finishedAt: number | null;
   /** `Bloque 2/5` — how the aggregator log names a block. */
   labelOf: (blockId: string) => string;
+  chain: readonly string[];
+  aborts: Map<string, () => void>;
+  stopAtEnd: Set<string>;
 }
 
 const SETTLED_OK: readonly WorkflowNodeStatus[] = ['success', 'warning'];
@@ -62,8 +69,8 @@ export function snapshotOf(run: LiveRun, workflowId: string): WorkflowRunState {
 
 export function setScript(
   run: LiveRun,
-  ref: PreStepScriptRef,
-  patch: Partial<WorkflowScriptRunState>,
+  ref: PipelineNodeRef,
+  patch: Partial<WorkflowNodeRunFields>,
 ): void {
   const key = pipelineRefKey(ref);
   const current = run.scripts.get(key);
@@ -94,6 +101,7 @@ export function freshRun(
   pipeline: Pipeline,
   runId: number,
   origin: RunOrigin = USER_ORIGIN,
+  chain: readonly string[] = [],
 ): LiveRun {
   const order = runnableBlocks(pipeline);
   const runnable = new Set(order);
@@ -144,6 +152,9 @@ export function freshRun(
     // (that goes to the script's own buffer), so blocks go by their place
     // in the run's topological order.
     labelOf: (id) => `Bloque ${order.indexOf(id) + 1}/${order.length}`,
+    chain,
+    aborts: new Map(),
+    stopAtEnd: new Set(),
   };
 }
 
@@ -161,6 +172,18 @@ export function resultOf(run: LiveRun): WorkflowRunResult {
   return warned ? 'warning' : 'success';
 }
 
+export function runStartLine(
+  run: LiveRun,
+  title: string,
+  isRetry: boolean,
+): string {
+  const { totalScripts, doneScripts } = run.handle;
+  const onlyScripts = runsOnlyScripts(run.pipeline);
+  return isRetry
+    ? `── ${title}: reintento (${formatStepCount(totalScripts - doneScripts, onlyScripts)}) ──`
+    : `── ${title} iniciado (${formatStepCount(totalScripts, onlyScripts)}) ──`;
+}
+
 /** Scripts that failed inside a block that failed because of them. */
 export function failedScriptCount(run: LiveRun): number {
   const failedBlocks = new Set(
@@ -173,10 +196,40 @@ export function failedScriptCount(run: LiveRun): number {
   ).length;
 }
 
+function startsCommandStoppedAtEnd(ref: PipelineNodeRef): boolean {
+  return (
+    isCommandRef(ref) &&
+    ref.op !== 'stop' &&
+    ref.afterRun === 'stopIfStartedHere'
+  );
+}
+
+function ancestorsToRestart(
+  pipeline: Pipeline,
+  blockId: string,
+  settledOk: (id: string) => boolean,
+): string[] {
+  const ancestors = pipeline.blocks.filter(
+    (block) =>
+      settledOk(block.id) && descendants(pipeline, block.id).includes(blockId),
+  );
+  const starters = ancestors
+    .filter((block) => block.scripts.some(startsCommandStoppedAtEnd))
+    .map((block) => block.id);
+  const downstream = new Set(
+    starters.flatMap((id) => descendants(pipeline, id)),
+  );
+  return ancestors
+    .map((block) => block.id)
+    .filter((id) => starters.includes(id) || downstream.has(id));
+}
+
 /**
  * The next run of a retry from `blockId`: that block and every descendant
- * that did not succeed last time run again; every other block keeps its last
- * status and is never started. Its scripts' output stays in their shared
+ * that did not succeed last time run again, and so does every successful
+ * ancestor that starts a command stopped at the end of the run (plus the
+ * blocks between it and `blockId`), since that run already stopped it; every
+ * other block keeps its last status and is never started. Its scripts' output stays in their shared
  * `pre:<g>:<s>` buffers in main, which hold the latest execution of each
  * script and can be replaced by another workflow's run of it. A reason string
  * when it cannot be retried: an unknown block, or one whose sources did not
@@ -187,6 +240,7 @@ export function planRetry(
   pipeline: Pipeline,
   blockId: string,
   nextRunId: () => number,
+  chain: readonly string[] = [],
 ): LiveRun | 'unknown_block' | 'not_ready' {
   if (!pipeline.blocks.some((b) => b.id === blockId)) return 'unknown_block';
   const settledOk = (id: string): boolean =>
@@ -198,8 +252,9 @@ export function planRetry(
   const rerun = new Set([
     blockId,
     ...descendants(pipeline, blockId).filter((id) => !settledOk(id)),
+    ...ancestorsToRestart(pipeline, blockId, settledOk),
   ]);
-  const next = freshRun(pipeline, nextRunId());
+  const next = freshRun(pipeline, nextRunId(), USER_ORIGIN, chain);
   const runnable = new Set(runnableBlocks(pipeline));
   for (const block of pipeline.blocks) {
     if (rerun.has(block.id) || !runnable.has(block.id)) continue;

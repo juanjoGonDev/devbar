@@ -15,10 +15,29 @@ const open: McpHarness[] = [];
 
 async function harness(
   autonomy: Record<string, unknown> | null = { enabled: true },
-): Promise<{ h: McpHarness; started: string[] }> {
+): Promise<{ h: McpHarness; started: string[]; stopped: string[] }> {
   const runtime = fakeRuntime();
   const holder: { h: McpHarness | null } = { h: null };
   const started: string[] = [];
+  const stopped: string[] = [];
+  runtime.stopProcess = async (id, origin?: RunOrigin) => {
+    const queue = holder.h?.prompts;
+    const group = runtime.groups.find((g) => id.startsWith(`cmd:${g.id}:`));
+    const command = group?.commands.find(
+      (c) => makeCommandId(group.id, c.id) === id,
+    );
+    const ok = queue
+      ? await queue.confirmIfNeeded(
+          command ? { ...command, confirm: true, confirmSecs: null } : null,
+          group ?? null,
+          origin,
+          'docker compose down',
+        )
+      : true;
+    if (!ok) return { ok: false, cancelled: true };
+    stopped.push(id);
+    return { ok: true };
+  };
   runtime.startProcess = async (id, origin?: RunOrigin) => {
     const queue = holder.h?.prompts;
     const group = runtime.groups.find((g) => id.startsWith(`cmd:${g.id}:`));
@@ -46,7 +65,7 @@ async function harness(
   h.clients.update(id, { confirm: { control: 'never', workflows: 'never' } });
   if (autonomy) h.clients.update(id, { autonomy });
   await settle();
-  return { h, started };
+  return { h, started, stopped };
 }
 
 const call = (h: McpHarness, name: string, args: Record<string, unknown>) =>
@@ -132,6 +151,114 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
       answeredBy: 'client',
       reason: 'the user asked me to start the backend',
     });
+  });
+
+  it('returns needs_answer for the stop command question its own stop raised', async () => {
+    const { h, stopped } = await harness();
+    const result = resultData(
+      await call(h, 'stop', { group: 'Back', command: 'Normal' }),
+    ) as { status: string; pending: { id: string } };
+    expect(result.status).toBe('needs_answer');
+    expect(stopped).toEqual([]);
+
+    await call(h, 'answer_pending', {
+      id: result.pending.id,
+      decision: 'accept',
+      reason: 'the user asked me to stop the backend',
+    });
+    await settle();
+    expect(stopped).toEqual(['cmd:back:normal']);
+  });
+
+  it('starts the command again once its restart stop question is answered', async () => {
+    const { h, started, stopped } = await harness();
+    const result = resultData(
+      await call(h, 'restart', { group: 'Back', command: 'Normal' }),
+    ) as { status: string; pending: { id: string } };
+    expect(result.status).toBe('needs_answer');
+
+    await call(h, 'answer_pending', {
+      id: result.pending.id,
+      decision: 'accept',
+      reason: 'the user asked me to restart the backend',
+    });
+    await settle();
+    expect(stopped).toEqual(['cmd:back:normal']);
+    const next = h.prompts.prompts()[0];
+    await call(h, 'answer_pending', {
+      id: next?.id ?? '',
+      decision: 'accept',
+      reason: 'the user asked me to restart the backend',
+    });
+    await settle();
+    expect(started).toEqual(['cmd:back:normal']);
+  });
+
+  it('reports a stop as done when only its stop command was declined', async () => {
+    const { h } = await harness();
+    h.runtime.stopProcess = () =>
+      Promise.resolve({
+        ok: false,
+        error: 'Detenido; no se ha ejecutado su comando de parada',
+        cancelled: true,
+      });
+    const result = resultData(
+      await call(h, 'stop', { group: 'Back', command: 'Normal' }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      status: 'stopped',
+      note: 'Detenido; no se ha ejecutado su comando de parada',
+    });
+  });
+
+  it('reports a restart that only got as far as stopping as stopped', async () => {
+    const { h } = await harness();
+    h.runtime.stopProcess = () =>
+      Promise.resolve({
+        ok: false,
+        error: 'Detenido; no se ha ejecutado su comando de parada',
+        cancelled: true,
+      });
+    const result = resultData(
+      await call(h, 'restart', { group: 'Back', command: 'Normal' }),
+    );
+    expect(result).toMatchObject({ ok: true, status: 'stopped' });
+  });
+
+  it('reports a restart whose start was declined as rejected', async () => {
+    const { h } = await harness();
+    h.runtime.stopProcess = () => Promise.resolve({ ok: true });
+    h.runtime.startProcess = () =>
+      Promise.resolve({ ok: false, cancelled: true });
+    const rejected = await call(h, 'restart', {
+      group: 'Back',
+      command: 'Normal',
+    });
+    expect(rejected.isError).toBe(true);
+    expect(JSON.stringify(rejected.content)).toMatch(/Cancelado en el diálogo/);
+  });
+
+  it('reports a declined stop command question as a cancellation', async () => {
+    const { h } = await harness();
+    h.runtime.processState = () => ({
+      status: 'running',
+      lastExitCode: null,
+      lastFinishedAt: null,
+      startedAt: null,
+    });
+    h.runtime.stopProcess = () =>
+      Promise.resolve({
+        ok: false,
+        error: 'Parada cancelada',
+        cancelled: true,
+      });
+    const rejected = await call(h, 'stop', {
+      group: 'Back',
+      command: 'Normal',
+    });
+    expect(rejected.isError).toBe(true);
+    expect(JSON.stringify(rejected.content)).toMatch(/Parada cancelada/);
   });
 
   it('blocks as today when autonomous mode is off', async () => {

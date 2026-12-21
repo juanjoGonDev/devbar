@@ -3,14 +3,40 @@
  * CRUD list. No normalization, no persistence: each function takes
  * the current arrays and returns the next ones.
  */
-import type { Group, Pipeline } from '../domain-types.js';
-import { pruneRefs } from '../pipeline-graph.js';
+import type { Group, Pipeline, PipelineNodeRef } from '../domain-types.js';
+import {
+  isActionRef,
+  isCommandRef,
+  isWorkflowRef,
+  pruneRefs,
+} from '../pipeline-graph.js';
 
 /**
- * Referential-integrity pass for the global pipeline: drops any ref whose
- * group or script no longer exists. Mirrors `regenerateLegacyServices` —
- * called by the persist helper on every write, not bolted onto individual
- * delete call sites, so every future write path gets it for free (D5).
+ * Whether a node's command, action or script still exists in its group. A
+ * workflow node belongs to no group: the workflow list answers for it
+ * (`pruneWorkflowRefs` in src/workflows.ts).
+ */
+export function groupRefResolver(
+  groups: readonly Group[],
+): (ref: PipelineNodeRef) => boolean {
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  return (ref) => {
+    if (isWorkflowRef(ref)) return true;
+    const group = byId.get(ref.groupId);
+    if (!group) return false;
+    if (isActionRef(ref))
+      return group.actions.some((action) => action.id === ref.actionId);
+    if (isCommandRef(ref))
+      return group.commands.some((command) => command.id === ref.commandId);
+    return group.preScripts.some((script) => script.id === ref.scriptId);
+  };
+}
+
+/**
+ * Referential-integrity pass for a workflow graph: drops any node whose
+ * group, script, action or command no longer exists. Called by the persist
+ * helper on every write, not bolted onto individual delete call sites, so
+ * every future write path gets it for free (D5).
  *
  * A block that becomes empty is removed and its sources are wired straight
  * to its targets (`pruneRefs`), so deleting a script never silently stops
@@ -20,16 +46,7 @@ export function prunePipelineRefs(
   pipeline: Pipeline,
   groups: readonly Group[],
 ): Pipeline {
-  const scriptIdsByGroup = new Map<string, Set<string>>();
-  for (const group of groups) {
-    scriptIdsByGroup.set(
-      group.id,
-      new Set(group.preScripts.map((script) => script.id)),
-    );
-  }
-  return pruneRefs(pipeline, (ref) =>
-    Boolean(scriptIdsByGroup.get(ref.groupId)?.has(ref.scriptId)),
-  );
+  return pruneRefs(pipeline, groupRefResolver(groups));
 }
 
 /**

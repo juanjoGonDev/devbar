@@ -1,3 +1,4 @@
+import { stopSingleModeSiblings } from '../process/single-mode.js';
 import { SCHEDULE_ORIGIN, type RunOrigin } from '../run-origin.js';
 import { isDue, isWorkflowScheduleDue } from '../scheduler.js';
 import { makeActionId, makeCommandId } from '../compound-id.js';
@@ -201,19 +202,16 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
         const ran = await evaluateSchedule(pid, cmd.schedule, at, async () => {
           if (!(await confirmIfNeeded(cmd, group, SCHEDULE_ORIGIN)))
             return false;
-          // Single-mode groups: stop other running commands first (radio).
-          if (group.mode === 'single') {
-            const others = (group.commands || [])
-              .map((c) => makeCommandId(group.id, c.id))
-              .filter(
-                (p) =>
-                  p !== pid &&
-                  ['running', 'stopping'].includes(
-                    processManager.getState(p).status,
-                  ),
-              );
-            for (const p of others) await processManager.stop(p);
-          }
+          if (
+            (await stopSingleModeSiblings(
+              group,
+              pid,
+              processManager,
+              undefined,
+              SCHEDULE_ORIGIN,
+            )) !== null
+          )
+            return false;
           try {
             // Refused (DevBar quitting, still stopping…): not started.
             return processManager.start(pid, SCHEDULE_ORIGIN).ok;

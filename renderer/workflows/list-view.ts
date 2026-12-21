@@ -1,6 +1,7 @@
 import { icon, iconButton } from '../icon.js';
 import { createDeviceMenu } from '../config/remote-device-menu.js';
 import {
+  deleteConfirmText,
   filterCounts,
   listWorkflows,
   paginate,
@@ -214,7 +215,7 @@ export function createWorkflowList(deps: WorkflowListDeps): WorkflowListView {
   }
 
   async function remove(entry: WorkflowEntry): Promise<void> {
-    if (!confirm(`¿Eliminar el workflow «${entry.workflow.name}»?`)) return;
+    if (!confirm(deleteConfirmText(entry.workflow, entries))) return;
     const result = await window.api.deleteWorkflow(entry.workflow.id);
     if (!result.ok)
       deps.showToast(result.error || 'No se pudo eliminar', 'error');

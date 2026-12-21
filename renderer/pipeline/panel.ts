@@ -45,13 +45,13 @@ export function createPipelinePanel(options: {
 }): PipelinePanel {
   const panel = document.createElement('aside');
   panel.className = 'pipeline-panel';
-  panel.setAttribute('aria-label', 'Pre-scripts');
+  panel.setAttribute('aria-label', 'Añadir al workflow');
 
   const head = document.createElement('div');
   head.className = 'pipeline-panel-head';
   const title = document.createElement('h3');
   title.className = 'pipeline-panel-title';
-  title.textContent = 'Pre-scripts';
+  title.textContent = 'Añadir al workflow';
   const collapse = iconButton(
     'panel-left-close',
     'Plegar panel',
@@ -73,7 +73,10 @@ export function createPipelinePanel(options: {
   search.type = 'search';
   search.className = 'pipeline-palette-search';
   search.placeholder = 'Buscar…';
-  search.setAttribute('aria-label', 'Buscar pre-script');
+  search.setAttribute(
+    'aria-label',
+    'Buscar scripts, acciones, comandos o workflows',
+  );
 
   const list = document.createElement('div');
   list.className = 'pipeline-palette-list';

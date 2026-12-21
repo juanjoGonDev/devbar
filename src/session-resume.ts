@@ -474,8 +474,8 @@ export function resumeGate({ resolveTarget, workflow }: ResumeLookups) {
 /**
  * What runs right now and a relaunch would bring back, as a session hands
  * it over: the services, the actions in flight and the workflow runs, each
- * through `resumeGate`. Workflows run pre-scripts, never actions, so an
- * action here was started on its own and re-runs on its own.
+ * through `resumeGate`. A process a running workflow holds as one of its
+ * nodes is left to that workflow, which runs it again when it is resumed.
  */
 export function runningSet(
   processManager: {
@@ -486,23 +486,25 @@ export function runningSet(
   workflowRunner: {
     runStates: () => ReadonlyArray<{ workflowId: string; status: string }>;
     workflow: ResumeLookups['workflow'];
+    heldProcessIds: (workflowIds: ReadonlySet<string>) => readonly string[];
   },
 ): RunningSet {
   const gate = resumeGate({
     resolveTarget: (id) => processManager.resolveTarget(id),
     workflow: (id) => workflowRunner.workflow(id),
   });
-  const services = processManager
-    .runningCommandIds()
-    .filter((id) => gate(id, 'service'));
-  const actions = processManager
-    .runningActionIds()
-    .filter((id) => gate(id, 'action'));
   const workflows = workflowRunner
     .runStates()
     .filter((run) => run.status === 'running')
     .map((run) => run.workflowId)
     .filter((id) => gate(id, 'workflow'));
+  const held = new Set(workflowRunner.heldProcessIds(new Set(workflows)));
+  const services = processManager
+    .runningCommandIds()
+    .filter((id) => !held.has(id) && gate(id, 'service'));
+  const actions = processManager
+    .runningActionIds()
+    .filter((id) => !held.has(id) && gate(id, 'action'));
   const labels = [
     ...actions.map((id) => processManager.resolveTarget(id)?.target.name),
     ...workflows.map((id) => workflowRunner.workflow(id)?.name),

@@ -23,7 +23,10 @@ export interface ConfigImportDeps {
     getGlobalSettings: () => GlobalSettings;
     groupsOverlayActive: () => boolean;
   };
-  processManager: { stopAll(): Promise<{ ok: boolean; failed: string[] }> };
+  processManager: {
+    stopAll(): Promise<{ ok: boolean; failed: string[] }>;
+    external?: { reconcile(): void };
+  };
   workflowRunner: { cancelAll(): void };
   syncRepoWatchers: () => void;
   applyAutostart: (enabled: boolean) => void;
@@ -58,6 +61,7 @@ export async function applyConfigImport(
     }
     deps.workflowRunner.cancelAll();
     deps.configStore.replaceConfig(payload);
+    deps.processManager.external?.reconcile();
     deps.syncRepoWatchers();
     deps.applyAutostart(deps.configStore.getGlobalSettings().autostart);
     deps.broadcast();

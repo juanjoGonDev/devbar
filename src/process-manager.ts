@@ -19,12 +19,14 @@ import { ServiceJobs } from './process/service-jobs.js';
 import {
   DEFAULT_LOG_BUFFER_LIMIT,
   defaultState,
-  publicState,
   type ConfigStoreLike,
   type InternalState,
   type ProcessEntry,
   type ProcessManagerEvents,
   type ResolvedTarget,
+  logLimitOf,
+  processEntries,
+  runningOf,
   resolveTarget,
   startLine,
   sysLine,
@@ -42,6 +44,9 @@ import { loadPty } from './process/pty-loader.js';
 import type { PtyModule } from './process/pty-child.js';
 import { TerminalFeed } from './process/terminal-feed.js';
 import { live, STOP_FAILED, STOP_STUCK } from './process/stop-messages.js';
+import { ExternalLifecycle } from './process/external-lifecycle.js';
+import { checkedLauncherIds, externalHost } from './process/external-host.js';
+import { isLauncher } from './command-lifecycle.js';
 
 export { buildSpawnArgs, serviceSpawnOptions } from './process/spawn.js';
 
@@ -67,6 +72,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   readonly probeNoise = createProbeNoise();
   /** The quit's cleanup began: nothing new may start behind its stopAll. */
   private closing = false;
+  readonly external = new ExternalLifecycle(externalHost(this));
   readonly spawnOrigins = new SpawnOrigins();
   readonly terminal = new TerminalFeed({
     data: (chunk) => this.emit('terminal', chunk),
@@ -76,6 +82,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
   loadPty: () => PtyModule | null = () => loadPty();
   shutdown(): void {
     this.closing = true;
+    this.external.shutdown();
   }
   constructor(private readonly configStore: ConfigStoreLike) {
     super();
@@ -114,7 +121,9 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     const state = this.states.get(id);
     if (state) return state.logLimit;
     const resolved = this.resolveTarget(id);
-    return resolved ? this.resolveLogLimit(resolved) : DEFAULT_LOG_BUFFER_LIMIT;
+    return resolved
+      ? logLimitOf(resolved, this.configStore)
+      : DEFAULT_LOG_BUFFER_LIMIT;
   }
   pushLog(id: string, entry: LogEntry): void {
     let buffer = this.logs.get(id);
@@ -172,38 +181,15 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     return next;
   }
   allStates(): ProcessEntry[] {
-    const entries: ProcessEntry[] = [];
-    for (const group of this.configStore.listGroups()) {
-      for (const command of group.commands) {
-        entries.push({
-          ...publicState(this.getState(`cmd:${group.id}:${command.id}`)),
-          group,
-          target: command,
-          kind: 'command',
-        });
-      }
-      for (const action of group.actions) {
-        entries.push({
-          ...publicState(this.getState(`act:${group.id}:${action.id}`)),
-          group,
-          target: action,
-          kind: 'action',
-        });
-      }
-    }
-    return entries;
+    return processEntries(this.configStore, (id) => this.getState(id));
   }
   /** The command services currently running (actions/pre-scripts are one-shots). */
   runningCommandIds(): string[] {
-    return this.allStates()
-      .filter((entry) => entry.kind === 'command' && entry.status === 'running')
-      .map((entry) => entry.id);
+    return runningOf(this.allStates(), 'command', this.external.isTracked);
   }
   /** The actions in flight: an update's restart re-runs them. */
   runningActionIds(): string[] {
-    return this.allStates()
-      .filter((entry) => entry.kind === 'action' && entry.status === 'running')
-      .map((entry) => entry.id);
+    return runningOf(this.allStates(), 'action');
   }
   /** Everything still running, pre-scripts and confirm-gated ones included. */
   runningIds(): string[] {
@@ -225,14 +211,6 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     });
   }
   private readonly logSeqs = new Map<string, number>();
-  private resolveLogLimit(resolved: ResolvedTarget): number {
-    if (resolved.kind === 'command' && resolved.target.maxLogLines != null)
-      return resolved.target.maxLogLines;
-    return (
-      this.configStore.getGlobalSettings().maxLogLines ||
-      DEFAULT_LOG_BUFFER_LIMIT
-    );
-  }
   start(processId: string, origin: RunOrigin = USER_ORIGIN) {
     if (this.closing) return { ok: false, error: 'DevBar se está cerrando' };
     const resolved = this.resolveTarget(processId);
@@ -243,6 +221,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Its port is not free yet: a second copy would collide with it.
     if (current.status === 'stopping')
       return { ok: false, error: 'Todavía se está deteniendo' };
+    this.external.forget(processId);
     if (!target.command) {
       this.setState(processId, {
         status: 'stopped',
@@ -293,7 +272,7 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     // Until the process prints a real line, on either stream, a blank one is
     // an rc file starting up — however long that takes.
     let printed = false;
-    const logLimit = this.resolveLogLimit(resolved);
+    const logLimit = logLimitOf(resolved, this.configStore);
     this.logs.set(processId, []);
     this.states.set(processId, {
       ...defaultState(processId),
@@ -364,6 +343,15 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
           // Its job is let go of, never ended: what the root left running on
           // its own (a turbo or Gradle daemon) is the user's to keep.
           this.jobs.close(child);
+          if (
+            kind === 'command' &&
+            code === 0 &&
+            !killed &&
+            isLauncher(target)
+          ) {
+            this.setState(processId, { ...ended, status: 'running' });
+            return void this.external.launched(processId);
+          }
           if (kind === 'command')
             return void this.setState(processId, {
               ...ended,
@@ -404,14 +392,16 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
    * survives for a later stop() to retry/escalate.
    */
   async stopAll(): Promise<{ ok: boolean; failed: string[] }> {
-    const ids = this.runningIds();
+    const ids = this.runningIds().filter((id) => !this.external.isTracked(id));
     const results = await Promise.all(
-      ids.map(async (id) => ({ id, result: await this.stop(id) })),
+      ids.map(async (id) => ({ id, result: await this.stopProcess(id) })),
     );
     const failed = results.filter((r) => !r.result.ok).map((r) => r.id);
+    await this.external.settling();
     // Confirmed-stopped entries (including earlier stopped ones) release
     // their state and log buffers; failed running ones are kept on purpose.
     for (const [id, state] of [...this.states]) {
+      if (this.external.isTracked(id)) continue;
       if (!live(state.status) || !state.child) {
         this.removeState(id);
         this.logs.delete(id);
@@ -419,7 +409,13 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     }
     return { ok: failed.length === 0, failed };
   }
-  stop(id: string): Promise<StopResult> {
+  stop(id: string, ...how: [AbortSignal?, RunOrigin?]): Promise<StopResult> {
+    if (this.external.isTracked(id))
+      return this.external.stop(id, 'running', ...how);
+    const wasLive = live(this.getState(id).status);
+    return this.external.after(id, wasLive, this.stopProcess(id), ...how);
+  }
+  private stopProcess(id: string): Promise<StopResult> {
     const state = this.states.get(id);
     // A second click, or stopAll during a stop: no second helper or timer.
     const inFlight = state?.child && this.stops.get(state.child);
@@ -441,6 +437,9 @@ export class ProcessManager extends EventEmitter<ProcessManagerEvents> {
     this.stops.set(child, stopping);
     void stopping.finally(() => this.stops.delete(child));
     return stopping;
+  }
+  detectExternal(): Promise<void> {
+    return this.external.detect(checkedLauncherIds(this.allStates()));
   }
   /** Whether `id`'s current run is still `child`'s. */
   private owns(id: string, child: object): boolean {

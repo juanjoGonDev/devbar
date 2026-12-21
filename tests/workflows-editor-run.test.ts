@@ -1,3 +1,4 @@
+import { scriptIdOf } from './helpers/pipeline.js';
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { iconText } from './helpers/icon-text.js';
@@ -284,7 +285,9 @@ describe('renderer/pipeline-editor.ts (runs)', () => {
       );
       const saved = await written(win);
       expect(saved.blocks.map((b) => b.scripts.length)).toEqual([1, 1, 1]);
-      const split = saved.blocks.find((b) => b.scripts[0]?.scriptId === 'deps');
+      const split = saved.blocks.find(
+        (b) => scriptIdOf(b.scripts[0]) === 'deps',
+      );
       expect(saved.edges).toContainEqual({ from: 'trigger', to: split?.id });
       expect(saved.edges).toContainEqual({ from: split?.id, to: 's' });
     });

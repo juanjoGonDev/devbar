@@ -4,6 +4,7 @@ import {
 } from '../../src/log-level-defaults.js';
 import { shortSchedule } from '../../src/schedule-plan.js';
 import { linkSummary } from './sheet-link.js';
+import { lifecycleSummary } from '../../src/command-lifecycle.js';
 import type { SheetKind, SheetSections } from './sheet-sections.js';
 import type { SubFormData } from './sub-dialog-save.js';
 
@@ -66,6 +67,7 @@ export function paintSummaries(
   sections.setBadge('env', envSummary(data.env.length));
   sections.setBadge('args', argsSummary(data.args.length));
   sections.setBadge('link', linkSummary(data.link.mode));
+  sections.setBadge('lifecycle', lifecycleSummary(data.lifecycle));
   sections.setBadge(
     'exec',
     execSummary({

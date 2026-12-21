@@ -86,7 +86,7 @@ export function defaultState(id: string): InternalState {
 }
 
 /** Everything outside the manager may see — never `child` or `logLimit`. */
-export function publicState(state: InternalState): ProcessState {
+function publicState(state: InternalState): ProcessState {
   const {
     id,
     status,
@@ -128,4 +128,49 @@ export function resolveTarget(
   }
   const target = group.preScripts.find((s) => s.id === parsed.scriptId);
   return target ? { group, target, kind: 'prescript' } : null;
+}
+
+export function processEntries(
+  configStore: Pick<ConfigStoreLike, 'listGroups'>,
+  stateOf: (id: string) => InternalState,
+): ProcessEntry[] {
+  const entries: ProcessEntry[] = [];
+  for (const group of configStore.listGroups()) {
+    for (const command of group.commands)
+      entries.push({
+        ...publicState(stateOf(`cmd:${group.id}:${command.id}`)),
+        group,
+        target: command,
+        kind: 'command',
+      });
+    for (const action of group.actions)
+      entries.push({
+        ...publicState(stateOf(`act:${group.id}:${action.id}`)),
+        group,
+        target: action,
+        kind: 'action',
+      });
+  }
+  return entries;
+}
+
+export function runningOf(
+  entries: readonly ProcessEntry[],
+  kind: ProcessEntry['kind'],
+  outside: (id: string) => boolean = () => false,
+): string[] {
+  return entries
+    .filter((e) => e.kind === kind && e.status === 'running' && !outside(e.id))
+    .map((e) => e.id);
+}
+
+export function logLimitOf(
+  resolved: ResolvedTarget,
+  configStore: Pick<ConfigStoreLike, 'getGlobalSettings'>,
+): number {
+  if (resolved.kind === 'command' && resolved.target.maxLogLines != null)
+    return resolved.target.maxLogLines;
+  return (
+    configStore.getGlobalSettings().maxLogLines || DEFAULT_LOG_BUFFER_LIMIT
+  );
 }

@@ -1,3 +1,4 @@
+import { scriptIdOf } from './helpers/pipeline.js';
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -112,7 +113,7 @@ function setup(pipeline: Pipeline, scriptIds: readonly string[]) {
   const blockStatus = (id: string) =>
     runner.getSnapshot()?.blocks.find((b) => b.blockId === id)?.status;
   const scriptStatus = (id: string) =>
-    runner.getSnapshot()?.scripts.find((s) => s.scriptId === id)?.status;
+    runner.getSnapshot()?.scripts.find((s) => scriptIdOf(s) === id)?.status;
   return {
     pm,
     runner,

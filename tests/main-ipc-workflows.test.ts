@@ -174,6 +174,59 @@ describe('src/main/ipc/workflows-ipc.ts', () => {
     expect(h.deps.openLogs).toHaveBeenNthCalledWith(2, 'pre-pipeline:5');
   });
 
+  it('opens the log of an action or command node, and a called workflow’s narration', () => {
+    const h = harness();
+    h.deps.workflowRunner.runState = (id: string) =>
+      id === 'child'
+        ? {
+            workflowId: 'child',
+            runId: 7,
+            aggregatorId: 'pre-pipeline:7',
+            status: 'success',
+            blocks: [],
+            scripts: [],
+            doneScripts: 0,
+            totalScripts: 0,
+            startedAt: 0,
+            finishedAt: 1,
+          }
+        : null;
+    h.ipc.invoke('workflows:openLog', {
+      workflowId: 'w1',
+      ref: { kind: 'action', groupId: 'g', actionId: 'a' },
+    });
+    h.ipc.invoke('workflows:openLog', {
+      workflowId: 'w1',
+      ref: { kind: 'command', groupId: 'g', commandId: 'c', op: 'start' },
+    });
+    expect(
+      h.ipc.invoke('workflows:openLog', {
+        workflowId: 'w1',
+        ref: { kind: 'workflow', workflowId: 'child' },
+      }),
+    ).toEqual({ ok: true });
+    expect(h.deps.openLogs).toHaveBeenNthCalledWith(1, 'act:g:a');
+    expect(h.deps.openLogs).toHaveBeenNthCalledWith(2, 'cmd:g:c');
+    expect(h.deps.openLogs).toHaveBeenNthCalledWith(3, 'pre-pipeline:7');
+  });
+
+  it('refuses a log ref of an unknown kind or with missing ids', () => {
+    const h = harness();
+    expect(() =>
+      h.ipc.invoke('workflows:openLog', {
+        workflowId: 'w1',
+        ref: { kind: 'shell', groupId: 'g' },
+      }),
+    ).toThrow('ref.kind');
+    expect(() =>
+      h.ipc.invoke('workflows:openLog', {
+        workflowId: 'w1',
+        ref: { kind: 'action', groupId: 'g' },
+      }),
+    ).toThrow('actionId');
+    expect(h.deps.openLogs).not.toHaveBeenCalled();
+  });
+
   it('cannot open the narration of a workflow that never ran', () => {
     const h = harness();
     expect(

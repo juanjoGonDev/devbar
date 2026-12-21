@@ -49,7 +49,7 @@ export type ConfirmableScript = Pick<
   | 'confirmSecs'
   | 'confirmOnTimeout'
   | 'confirmReason'
->;
+> & { title?: string; confirmLabel?: string };
 
 export interface ConfirmQueueDeps {
   /** Opens the modal for `token`; called AFTER the entry is registered so the
@@ -87,6 +87,13 @@ export interface ConfirmQueue {
     target: Command | Action | null | undefined,
     group: Group | null,
     origin?: RunOrigin,
+    stopLine?: string,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
+  confirmNode: (
+    target: Command | Action | null | undefined,
+    group: Group | null,
+    origin?: RunOrigin,
   ) => Promise<boolean>;
   /**
    * «Reiniciar e instalar» for a downloaded update; waits for an answer.
@@ -102,6 +109,7 @@ export interface ConfirmQueue {
     script: ConfirmableScript,
     groupName: string | null,
     origin?: RunOrigin,
+    signal?: AbortSignal,
   ) => Promise<boolean>;
   ask: (input: AskInput) => { id: string; outcome: Promise<ConfirmAnswer> };
   prompts: () => PendingPrompt[];

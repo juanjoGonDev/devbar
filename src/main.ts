@@ -57,7 +57,7 @@ import { createTrayController, linuxRebuildPieces } from './main/tray.js';
 import { buildTrayContextMenu } from './main/tray-view.js';
 import { createTrayHost } from './main/tray-host.js';
 import { createUpdater } from './main/updater.js';
-import { workflowFeedback } from './main/workflow-wiring.js';
+import { nodeConfirmations, workflowFeedback } from './main/workflow-wiring.js';
 import { registerAllIpc } from './main/ipc/register-all.js';
 import { createPortRegistry } from './ports/port-registry.js';
 import { attachPortDetection } from './main/port-wiring.js';
@@ -123,12 +123,12 @@ const workflowRunner = createWorkflowRunner({
   ...workflowFeedback({
     toast: (kind, message) => toast(kind, message),
     notify: (...args) => notifications.showCompletionNotification(...args),
-    confirm: (s, origin) => confirms.confirmInteractive(s, null, origin),
+    confirm: (s, o, signal) => confirms.confirmInteractive(s, null, o, signal),
     bootReportsStartupFailure: () => !startup.shouldShowGenericFailureToast(),
     totalScripts: (id) => workflowRunner.runState(id)?.totalScripts ?? 0,
   }),
-  confirmScript: (s, g, _id, origin) => confirms.confirmScript(s, g, origin),
-  cancelConfirm: () => confirms.cancelConfirm(),
+  ...nodeConfirmations(() => confirms),
+  portsOf: (processId) => ports.portsOf(processId),
 });
 
 // Detected ports per running command; detection feeds it, broadcasts read it.
@@ -183,7 +183,7 @@ const tray = createTrayController({
   ),
 });
 
-const confirms = confirmQueueFor(registry, {
+const confirms = confirmQueueFor(registry, processManager, {
   windows: () => appWindows,
   logo: host.confirmLogo,
   running: () => sessionState.runningSet(processManager, workflowRunner),

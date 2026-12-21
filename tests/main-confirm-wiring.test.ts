@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { confirmQueueFor } from '../src/main/confirm-wiring.js';
+import {
+  confirmQueueFor,
+  type StopConfirmHost,
+} from '../src/main/confirm-wiring.js';
 import { createWindowRegistry } from '../src/main/renderer-bus.js';
 import type { ConfirmQueue } from '../src/main/confirm-queue.js';
 import { makeCommand, makeGroup } from './helpers/main-fakes.js';
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
-function setup() {
+function setup(services: StopConfirmHost | null = null) {
   const registry = createWindowRegistry(() => null);
   const opened: { token: string; tall: boolean; quiet?: boolean }[] = [];
   const sent: [string, unknown][] = [];
-  const queue = confirmQueueFor(registry, {
+  const queue = confirmQueueFor(registry, services, {
     windows: () => ({
       ensurePrescriptConfirmWindow: (token, tall, quiet) => {
         opened.push({ token, tall, ...(quiet ? { quiet } : {}) });
@@ -76,6 +79,59 @@ describe('src/main/confirm-wiring.ts', () => {
     expect(ctx.opened).toEqual([
       { token: expect.any(String) as string, tall: true },
     ]);
+  });
+
+  it('asks before a command that asks first runs its stop command, and no one else', async () => {
+    const group = makeGroup();
+    const gated = makeCommand({ id: 'c1', confirm: true });
+    const open = makeCommand({ id: 'c2', confirm: false });
+    const services: StopConfirmHost = {
+      resolveTarget: (id) => ({
+        kind: 'command',
+        group,
+        target: id === 'cmd:g1:c1' ? gated : open,
+      }),
+      external: { confirmStop: null },
+    };
+    const ctx = setup(services);
+    queue = ctx.queue;
+
+    await expect(
+      services.external.confirmStop?.('cmd:g1:c2', 'docker compose down'),
+    ).resolves.toBe(true);
+    void services.external.confirmStop?.('cmd:g1:c1', 'docker compose down');
+    await settle();
+
+    expect(ctx.opened).toHaveLength(1);
+    expect(ctx.queue.prompts()[0]).toMatchObject({
+      title: '¿Detener «' + gated.name + '» con su comando de parada?',
+      command: 'docker compose down',
+    });
+    expect(ctx.queue.pending()[0]).toMatchObject({
+      title: '¿Detener «' + gated.name + '» con su comando de parada?',
+      confirmLabel: 'Detener',
+    });
+  });
+
+  it('ties its stop command question to whoever asked for the stop', async () => {
+    const group = makeGroup();
+    const gated = makeCommand({ id: 'c1', confirm: true });
+    const services: StopConfirmHost = {
+      resolveTarget: () => ({ kind: 'command', group, target: gated }),
+      external: { confirmStop: null },
+    };
+    const ctx = setup(services);
+    queue = ctx.queue;
+
+    void services.external.confirmStop?.(
+      'cmd:g1:c1',
+      'docker compose down',
+      undefined,
+      { via: 'schedule' },
+    );
+    await settle();
+
+    expect(ctx.queue.prompts()[0]?.meta.runOrigin).toEqual({ via: 'schedule' });
   });
 
   it('opens a terminal notice without taking the keyboard from what the user types', async () => {

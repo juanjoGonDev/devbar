@@ -1,4 +1,6 @@
 import type {
+  Action,
+  Command,
   Group,
   PreScript,
   Workflow,
@@ -11,7 +13,14 @@ import {
   type PreScriptRunner,
   type RunResult,
 } from './pre-script-runner.js';
-import { emptyPipeline } from './pipeline-graph.js';
+import type { WorkflowCall } from './pre-script/run-one.js';
+import { makeActionId } from './compound-id.js';
+import {
+  emptyPipeline,
+  isActionRef,
+  workflowCallRefusal,
+  workflowWaitRefusal,
+} from './pipeline-graph.js';
 import {
   SCHEDULE_ORIGIN,
   STARTUP_ORIGIN,
@@ -28,8 +37,18 @@ import {
  * the run-state pushes stamped with the workflow they belong to.
  */
 
-/** What started a run: only a manual one asks for confirmation. */
-type WorkflowRunCause = 'manual' | 'startup' | 'schedule';
+/** What started a run: a manual or chained one asks for confirmation. */
+type WorkflowRunCause = 'manual' | 'startup' | 'schedule' | 'chained';
+
+interface WorkflowRunOptions {
+  chain?: readonly string[];
+}
+
+interface ChainedRun {
+  result: Promise<RunResult>;
+  waiters: number;
+  cancel: () => boolean;
+}
 
 interface WorkflowBlockCompleteEvent {
   workflowId: string;
@@ -59,7 +78,11 @@ export interface WorkflowRunnerDeps {
     context: { runId: number; scriptCount: number; warned: boolean },
   ) => void;
   /** Asks the user before a manual run of a workflow with `confirm`. */
-  confirmWorkflow?: (workflow: Workflow, origin: RunOrigin) => Promise<boolean>;
+  confirmWorkflow?: (
+    workflow: Workflow,
+    origin: RunOrigin,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   confirmScript?: (
     script: PreScript,
     group: Group | null,
@@ -67,6 +90,13 @@ export interface WorkflowRunnerDeps {
     origin: RunOrigin,
   ) => Promise<boolean>;
   cancelConfirm?: () => void;
+  confirmTarget?: (
+    target: Action | Command,
+    group: Group,
+    origin: RunOrigin,
+  ) => Promise<boolean>;
+  portsOf?: (processId: string) => readonly { port: number }[];
+  portOpen?: (port: number) => Promise<boolean>;
 }
 
 export interface WorkflowRunner {
@@ -74,6 +104,7 @@ export interface WorkflowRunner {
     workflowId: string,
     cause?: WorkflowRunCause,
     origin?: RunOrigin,
+    options?: WorkflowRunOptions,
   ): Promise<RunResult>;
   stop(workflowId: string): { ok: boolean; error?: string | undefined };
   retryFrom(workflowId: string, blockId: string): Promise<RunResult>;
@@ -89,12 +120,14 @@ export interface WorkflowRunner {
   shutdown(): void;
   /** The in-flight run of `workflowId`, to adopt instead of competing. */
   current(workflowId: string): Promise<RunResult> | null;
+  heldProcessIds(workflowIds?: ReadonlySet<string>): string[];
 }
 
 const CAUSE_ORIGINS: Record<WorkflowRunCause, RunOrigin> = {
   manual: USER_ORIGIN,
   startup: STARTUP_ORIGIN,
   schedule: SCHEDULE_ORIGIN,
+  chained: USER_ORIGIN,
 };
 
 export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
@@ -108,6 +141,9 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
   };
   let closing = false;
   const CLOSING = { ok: false, error: 'closing' } as const;
+  const CANCELLED = { ok: false, error: 'cancelled', cancelled: true } as const;
+  const chained = new Map<string, ChainedRun>();
+  const waitingOn = new Map<string, string[]>();
   const find = (id: string): Workflow | null =>
     deps.configStore.listWorkflows().find((w) => w.id === id) ?? null;
 
@@ -150,15 +186,120 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       },
       confirmScript: deps.confirmScript,
       cancelConfirm: deps.cancelConfirm,
+      confirmTarget: deps.confirmTarget,
+      portsOf: deps.portsOf,
+      portOpen: deps.portOpen,
+      callWorkflow: (calleeId, chain, origin) =>
+        callWorkflow(calleeId, chain, origin),
     });
     runners.set(id, runner);
     return runner;
+  }
+
+  function callWorkflow(
+    calleeId: string,
+    chain: readonly string[],
+    origin: RunOrigin,
+  ): WorkflowCall {
+    const workflows = deps.configStore.listWorkflows();
+    const refusal = workflowCallRefusal(chain, calleeId, workflows);
+    if (refusal) return { ok: false, reason: refusal };
+    const callee = find(calleeId);
+    if (!callee) return { ok: false, reason: 'not_found', missing: true };
+    if (closing) return { ok: false, reason: 'DevBar se está cerrando' };
+    const runner = runnerFor(calleeId);
+    const shared = chained.get(calleeId) ?? null;
+    const inFlight = shared?.result ?? runner.current();
+    if (inFlight) {
+      const loop = workflowWaitRefusal(chain, calleeId, waitingOn, workflows);
+      if (loop) return { ok: false, reason: loop };
+      return waitFor(chain, calleeId, callee.name, true, inFlight, shared);
+    }
+    const entry = startChained(callee, runner, chain, origin);
+    chained.set(calleeId, entry);
+    void entry.result.then(() => {
+      if (chained.get(calleeId) === entry) chained.delete(calleeId);
+    });
+    return waitFor(chain, calleeId, callee.name, false, entry.result, entry);
+  }
+
+  function startChained(
+    callee: Workflow,
+    runner: PreScriptRunner,
+    chain: readonly string[],
+    origin: RunOrigin,
+  ): ChainedRun {
+    let abandoned = false;
+    let started = false;
+    const asking = new AbortController();
+    const { trigger } = callee;
+    const start = async (): Promise<RunResult> => {
+      if (trigger.kind === 'manual' && trigger.confirm) {
+        const confirmed =
+          (await deps.confirmWorkflow?.(callee, origin, asking.signal)) ??
+          false;
+        if (!confirmed || abandoned) return CANCELLED;
+        const other = runner.current();
+        if (other) return other;
+      }
+      started = true;
+      return run(callee.id, 'chained', origin, {
+        chain: [...chain, callee.id],
+      });
+    };
+    const entry: ChainedRun = {
+      result: start(),
+      waiters: 0,
+      cancel: () => {
+        abandoned = true;
+        if (started) return runner.cancel().ok;
+        asking.abort();
+        if (chained.get(callee.id) === entry) chained.delete(callee.id);
+        return false;
+      },
+    };
+    return entry;
+  }
+
+  function waitFor(
+    chain: readonly string[],
+    calleeId: string,
+    name: string,
+    adopted: boolean,
+    result: Promise<RunResult>,
+    entry: ChainedRun | null,
+  ): WorkflowCall {
+    const callerId = chain.at(-1) ?? '';
+    waitingOn.set(callerId, [...(waitingOn.get(callerId) ?? []), calleeId]);
+    if (entry) entry.waiters++;
+    let waiting = true;
+    const release = (): boolean => {
+      if (!waiting) return false;
+      waiting = false;
+      if (entry) entry.waiters--;
+      const callees = waitingOn.get(callerId) ?? [];
+      callees.splice(callees.indexOf(calleeId), 1);
+      if (callees.length === 0) waitingOn.delete(callerId);
+      return true;
+    };
+    void result.then(release);
+    return {
+      ok: true,
+      name,
+      adopted,
+      result,
+      cancel: () => {
+        if (!release() || !entry || entry.waiters > 0) return false;
+        return entry.cancel();
+      },
+    };
   }
 
   async function run(
     workflowId: string,
     cause: WorkflowRunCause = 'manual',
     origin: RunOrigin = CAUSE_ORIGINS[cause],
+    options: WorkflowRunOptions = {},
   ): Promise<RunResult> {
     const workflow = find(workflowId);
     if (closing) return CLOSING;
@@ -170,10 +311,10 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
       const confirmed = deps.confirmWorkflow
         ? await deps.confirmWorkflow(workflow, origin)
         : false;
-      if (!confirmed) return { ok: false, error: 'cancelled', cancelled: true };
+      if (!confirmed) return CANCELLED;
     }
     // The quit may have begun while it asked.
-    return closing ? CLOSING : runner.run(origin);
+    return closing ? CLOSING : runner.run({ ...options, origin });
   }
 
   const live = (): [string, PreScriptRunner][] => {
@@ -206,6 +347,20 @@ export function createWorkflowRunner(deps: WorkflowRunnerDeps): WorkflowRunner {
         if (runner.isRunning()) runner.cancel();
     },
     current: (id) => runners.get(id)?.current() ?? null,
+    heldProcessIds: (workflowIds) =>
+      live().flatMap(([id, runner]) => {
+        if (workflowIds && !workflowIds.has(id)) return [];
+        const state = runner.getSnapshot();
+        if (state?.status !== 'running') return [];
+        return [
+          ...state.scripts.flatMap((node) =>
+            isActionRef(node) && node.status === 'running'
+              ? [makeActionId(node.groupId, node.actionId)]
+              : [],
+          ),
+          ...runner.commandsToStop(),
+        ];
+      }),
     shutdown: () => {
       closing = true;
     },

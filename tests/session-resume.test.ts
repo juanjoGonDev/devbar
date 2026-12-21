@@ -15,6 +15,14 @@ import {
   type ResumeSnapshot,
   type Timers,
 } from '../src/session-resume.js';
+import type { CommandNodeRef } from '../src/domain-types.js';
+import { defaultCommandNode } from '../src/pipeline-graph.js';
+import {
+  flush,
+  nodeBlock,
+  nodeRunner,
+  nodeWorkflow,
+} from './helpers/node-runtime.js';
 
 /** Epoch ms that all "now" calculations in this file agree on. */
 const NOW = 1_800_000_000_000;
@@ -792,6 +800,7 @@ describe('runningSet', () => {
             { workflowId: 'wf3', status: 'success' },
           ],
           workflow,
+          heldProcessIds: () => [],
         },
       ),
     ).toEqual({
@@ -801,6 +810,91 @@ describe('runningSet', () => {
       // For the install dialog: what each re-run is called.
       labels: ['Build', 'Deploy'],
     });
+  });
+
+  it('leaves an action a running workflow runs as a node to that workflow', async () => {
+    const { runner } = nodeRunner([
+      nodeWorkflow('w', [
+        nodeBlock('b', [{ kind: 'action', groupId: 'g', actionId: 'A' }]),
+      ]),
+    ]);
+    void runner.run('w');
+    await flush();
+    const set = runningSet(
+      {
+        runningCommandIds: () => [],
+        runningActionIds: () => ['act:g:A', 'act:g:B'],
+        resolveTarget: (id) => ({
+          kind: 'action',
+          target: { name: id, command: 'x' },
+        }),
+      },
+      runner,
+    );
+    expect(set.actions).toEqual(['act:g:B']);
+    expect(set.workflows).toEqual(['w']);
+    runner.cancelAll();
+  });
+
+  it('still resumes the action of a workflow that will not be resumed itself', async () => {
+    const { runner } = nodeRunner([
+      nodeWorkflow(
+        'w',
+        [nodeBlock('b', [{ kind: 'action', groupId: 'g', actionId: 'A' }])],
+        { trigger: { kind: 'manual', confirm: true } },
+      ),
+    ]);
+    void runner.run('w', 'schedule');
+    await flush();
+    const set = runningSet(
+      {
+        runningCommandIds: () => [],
+        runningActionIds: () => ['act:g:A'],
+        resolveTarget: (id) => ({
+          kind: 'action',
+          target: { name: id, command: 'x' },
+        }),
+      },
+      runner,
+    );
+    expect(set.workflows).toEqual([]);
+    expect(set.actions).toEqual(['act:g:A']);
+    runner.cancelAll();
+  });
+
+  it('leaves a command a running workflow stops at its end to that workflow', async () => {
+    const web: CommandNodeRef = {
+      ...defaultCommandNode('g', 'web'),
+      ready: { on: 'spawn' },
+      afterRun: 'stopIfStartedHere',
+    };
+    const api: CommandNodeRef = {
+      ...defaultCommandNode('g', 'api'),
+      ready: { on: 'spawn' },
+    };
+    const { pm, runner } = nodeRunner([
+      nodeWorkflow('w', [
+        nodeBlock('b', [web, api]),
+        nodeBlock('c', [{ groupId: 'g', scriptId: 'S' }]),
+      ]),
+    ]);
+    void runner.run('w');
+    await flush();
+    expect(pm.started).toContain('pre:g:S');
+    const set = runningSet(
+      {
+        runningCommandIds: () => ['cmd:g:web', 'cmd:g:api'],
+        runningActionIds: () => [],
+        resolveTarget: (id) => ({
+          kind: 'command',
+          target: { name: id, command: 'x' },
+        }),
+      },
+      runner,
+    );
+    expect(set.services).toEqual(['cmd:g:api']);
+    expect(set.workflows).toEqual(['w']);
+    runner.cancelAll();
   });
 
   it('shares its gate with the relaunch', () => {

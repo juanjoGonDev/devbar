@@ -88,7 +88,7 @@ const SCOPES: Readonly<Record<ScopeKey, ScopeMeta>> = {
   },
   workflows: {
     icon: 'workflow',
-    hint: 'Lanzar, detener y seguir workflows.',
+    hint: 'Lanzar, detener y seguir workflows. Los que lanzan acciones o comandos necesitan también Control.',
     policies: CHOICES,
   },
   config: {

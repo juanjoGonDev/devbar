@@ -11,7 +11,7 @@ import type {
   Pipeline,
   PipelineBlock,
   PipelineEdge,
-  PreStepScriptRef,
+  PipelineNodeRef,
 } from '../domain-types.js';
 import {
   PIPELINE_TRIGGER,
@@ -21,6 +21,7 @@ import {
   pipelineRefKey,
 } from './graph.js';
 import { connect, newBlockId } from './edit.js';
+import { normalizeNodeRef, parseNodeRef } from './node-ref.js';
 
 type Raw = Record<string, unknown>;
 
@@ -43,18 +44,11 @@ function requireAllOf(value: unknown): boolean {
   return value !== false;
 }
 
-function scriptRef(value: unknown): PreStepScriptRef | null {
-  const raw = record(value);
-  const groupId = text(raw.groupId);
-  const scriptId = text(raw.scriptId);
-  return groupId && scriptId ? { groupId, scriptId } : null;
-}
-
-function refsOf(value: unknown): PreStepScriptRef[] {
+function refsOf(value: unknown): PipelineNodeRef[] {
   return Array.isArray(value)
     ? value
-        .map(scriptRef)
-        .filter((ref): ref is PreStepScriptRef => ref !== null)
+        .map(normalizeNodeRef)
+        .filter((ref): ref is PipelineNodeRef => ref !== null)
     : [];
 }
 
@@ -124,7 +118,7 @@ const CONNECT_ERRORS = {
 
 function validateBlocks(
   rawBlocks: readonly unknown[],
-  resolves: (ref: PreStepScriptRef) => boolean,
+  resolves: (ref: PipelineNodeRef) => boolean,
   newId: () => string,
 ): { ok: true; blocks: PipelineBlock[] } | { ok: false; error: string } {
   const usedIds = new Set<string>();
@@ -133,12 +127,13 @@ function validateBlocks(
   for (const candidate of rawBlocks) {
     const rawBlock = record(candidate);
     const rawScripts = Array.isArray(rawBlock.scripts) ? rawBlock.scripts : [];
-    const scripts = refsOf(rawScripts);
-    if (scripts.length === 0 || scripts.length !== rawScripts.length)
-      return scripts.length === 0
-        ? { ok: false, error: 'Un bloque no tiene scripts' }
-        : { ok: false, error: 'Un bloque tiene una referencia inválida' };
-    for (const ref of scripts) {
+    if (rawScripts.length === 0)
+      return { ok: false, error: 'Un bloque no tiene scripts' };
+    const scripts: PipelineNodeRef[] = [];
+    for (const rawRef of rawScripts) {
+      const parsed = parseNodeRef(rawRef);
+      if (!parsed.ok) return parsed;
+      const ref = parsed.value;
       if (!resolves(ref))
         return {
           ok: false,
@@ -148,6 +143,7 @@ function validateBlocks(
       if (placed.has(key))
         return { ok: false, error: 'Un script aparece en más de un bloque' };
       placed.add(key);
+      scripts.push(ref);
     }
     const wanted = text(rawBlock.id);
     if (wanted === PIPELINE_TRIGGER)
@@ -176,7 +172,7 @@ export function validatePipeline(
   value: unknown,
   options: {
     /** Defaults to accepting every ref. */
-    resolves?: (ref: PreStepScriptRef) => boolean;
+    resolves?: (ref: PipelineNodeRef) => boolean;
     newId?: () => string;
   } = {},
 ): PipelineValidation {
@@ -257,7 +253,7 @@ export function fromLegacySteps(
  */
 export function pruneRefs(
   pipeline: Pipeline,
-  exists: (ref: PreStepScriptRef) => boolean,
+  exists: (ref: PipelineNodeRef) => boolean,
 ): Pipeline {
   if (pipeline.blocks.every((block) => block.scripts.every(exists)))
     return pipeline;

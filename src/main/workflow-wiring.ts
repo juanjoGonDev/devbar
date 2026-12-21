@@ -1,11 +1,9 @@
 import type { PreScript, Workflow } from '../domain-types.js';
-import { runnableScriptCount } from '../pipeline-graph.js';
-import {
-  formatPipelineFailure,
-  formatScriptCount,
-} from '../pipeline-labels.js';
+import { runnableScriptCount, runsOnlyScripts } from '../pipeline-graph.js';
+import { formatPipelineFailure, formatStepCount } from '../pipeline-labels.js';
 import type { RunOrigin } from '../run-origin.js';
 import type { WorkflowRunnerDeps } from '../workflow-runner.js';
+import type { ConfirmQueue } from './confirm-queue.js';
 
 /**
  * What the user hears about a workflow run — the error toast, the completion
@@ -23,7 +21,11 @@ export interface WorkflowFeedbackDeps {
   toast: (kind: string, message: string) => void;
   notify: (title: string, body: string) => void;
   /** The confirmation modal, as a manual command's would open. */
-  confirm: (script: ConfirmableScript, origin: RunOrigin) => Promise<boolean>;
+  confirm: (
+    script: ConfirmableScript,
+    origin: RunOrigin,
+    signal?: AbortSignal,
+  ) => Promise<boolean>;
   /**
    * During boot, the startup workflow's failure is reported by the more
    * informative message naming the withheld groups.
@@ -47,25 +49,51 @@ export function workflowFeedback(deps: WorkflowFeedbackDeps): WorkflowFeedback {
         return;
       const detail =
         failedScripts !== undefined
-          ? (formatPipelineFailure(err, deps.totalScripts(workflow.id)) ?? err)
+          ? (formatPipelineFailure(
+              err,
+              deps.totalScripts(workflow.id),
+              runsOnlyScripts(workflow.graph),
+            ) ?? err)
           : err;
       deps.toast('error', `Workflow «${workflow.name}»: ${detail}`);
     },
     onSuccess: (workflow, { scriptCount, warned }) =>
       deps.notify(
         'DevBar — workflows',
-        `«${workflow.name}» completado${warned ? ' con avisos' : ''} (${formatScriptCount(scriptCount)})`,
+        `«${workflow.name}» completado${warned ? ' con avisos' : ''} (${formatStepCount(scriptCount, runsOnlyScripts(workflow.graph))})`,
       ),
-    confirmWorkflow: (workflow: Workflow, origin: RunOrigin) =>
+    confirmWorkflow: (
+      workflow: Workflow,
+      origin: RunOrigin,
+      signal?: AbortSignal,
+    ) =>
       deps.confirm(
         {
           name: workflow.name,
-          command: `Workflow · ${formatScriptCount(runnableScriptCount(workflow.graph))}`,
+          command: `Workflow · ${formatStepCount(runnableScriptCount(workflow.graph), runsOnlyScripts(workflow.graph))}`,
           args: [],
           confirmSecs: null,
           confirmOnTimeout: 'cancel',
         },
         origin,
+        signal,
       ),
+  };
+}
+
+export function nodeConfirmations(
+  confirms: () => Pick<
+    ConfirmQueue,
+    'confirmScript' | 'confirmNode' | 'cancelConfirm'
+  >,
+): Required<
+  Pick<WorkflowRunnerDeps, 'confirmScript' | 'confirmTarget' | 'cancelConfirm'>
+> {
+  return {
+    confirmScript: (script, group, _groupId, origin) =>
+      confirms().confirmScript(script, group, origin),
+    confirmTarget: (target, group, origin) =>
+      confirms().confirmNode(target, group, origin),
+    cancelConfirm: () => confirms().cancelConfirm(),
   };
 }

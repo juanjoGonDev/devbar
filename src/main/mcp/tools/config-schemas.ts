@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { CONFIRM_REASON_MAX } from '../../../domain-types.js';
 import type { TemporaryLifetime } from '../../../ipc-contract/mcp-api.js';
+import {
+  DEFAULT_COMMAND_READY_TIMEOUT_SECS,
+  MAX_COMMAND_READY_DELAY_SECS,
+  MAX_COMMAND_READY_PATTERN_LENGTH,
+  MAX_COMMAND_READY_TIMEOUT_SECS,
+} from '../../../pipeline-graph/node-ref.js';
 
 /**
  * The input shapes of the configuration tools. They check types and ranges so
@@ -179,6 +185,36 @@ export const COMMAND_INPUT = {
       url: z.string().max(2000).optional(),
     })
     .optional(),
+  lifecycle: z
+    .object({
+      persistent: z
+        .boolean()
+        .optional()
+        .describe(
+          'false: the command ends but leaves something running outside DevBar (e.g. `docker compose up -d`). On update, omitted lifecycle fields keep their value and null clears check or stop.',
+        ),
+      check: z
+        .string()
+        .max(4000)
+        .nullable()
+        .optional()
+        .describe(
+          'Command that exits 0 while the service is up; also usable as a workflow readiness check.',
+        ),
+      checkNeedsOutput: z
+        .boolean()
+        .optional()
+        .describe('The check also has to print something to count as up.'),
+      stop: z
+        .string()
+        .max(4000)
+        .nullable()
+        .optional()
+        .describe(
+          'Command DevBar runs when it is stopped, after ending its process if still alive (e.g. `docker compose down`). It asks first when the command asks before starting. Quitting DevBar does not run it.',
+        ),
+    })
+    .optional(),
   warnRegex: z.string().max(1000).optional(),
   errorRegex: z.string().max(1000).optional(),
   maxLogLines: z.number().int().min(100).max(50_000).nullable().optional(),
@@ -218,6 +254,111 @@ const trigger = z.discriminatedUnion('kind', [
   }),
 ]);
 
+const scriptNode = z
+  .object({
+    kind: z.literal('script').optional(),
+    group: z.string().describe('Group id or name.'),
+    script: z.string().describe('Pre-script id or name in that group.'),
+  })
+  .describe(
+    'Runs a pre-script and waits for it to exit; a non-zero exit fails the node. `kind` may be left out.',
+  );
+
+const actionNode = z
+  .object({
+    kind: z.literal('action'),
+    group: z.string().describe('Group id or name.'),
+    action: z.string().describe('Action id or name in that group.'),
+  })
+  .describe(
+    'Runs an action (a one-off task) and waits for it to exit; a non-zero exit fails the node.',
+  );
+
+const ready = z
+  .discriminatedUnion('on', [
+    z.object({ on: z.literal('spawn') }).describe('As soon as it spawned.'),
+    z
+      .object({
+        on: z.literal('port'),
+        port: z
+          .number()
+          .int()
+          .min(1)
+          .max(65535)
+          .nullable()
+          .optional()
+          .describe('The port to wait for; null or absent: any port.'),
+      })
+      .describe('Once its process tree listens on a port.'),
+    z
+      .object({
+        on: z.literal('log'),
+        pattern: z
+          .string()
+          .min(1)
+          .max(MAX_COMMAND_READY_PATTERN_LENGTH)
+          .describe('A JavaScript regular expression.'),
+      })
+      .describe('Once a line it prints matches `pattern`.'),
+    z
+      .object({
+        on: z.literal('delay'),
+        secs: z.number().int().min(1).max(MAX_COMMAND_READY_DELAY_SECS),
+      })
+      .describe('Once `secs` seconds have gone by since it started.'),
+    z
+      .object({ on: z.literal('check') })
+      .describe(
+        "Once the command's own check command passes (only for commands that have one).",
+      ),
+  ])
+  .describe(
+    'When a started command counts as ready, so the blocks after it may run (default: it listens on any port).',
+  );
+
+const commandNode = z
+  .object({
+    kind: z.literal('command'),
+    group: z.string().describe('Group id or name.'),
+    command: z.string().describe('Command id or name in that group.'),
+    op: z
+      .enum(['start', 'stop', 'restart'])
+      .describe(
+        '`start`: start it, unless already running, and wait until `ready` holds. `restart`: stop it if running, start it and wait until `ready` holds. `stop`: stop it, if running, and wait until it has exited.',
+      ),
+    ready: ready.optional(),
+    readyTimeoutSecs: z
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_COMMAND_READY_TIMEOUT_SECS)
+      .nullable()
+      .optional()
+      .describe(
+        `Fails the node when \`ready\` has not held after this many seconds (default ${DEFAULT_COMMAND_READY_TIMEOUT_SECS}); null waits forever. Must be greater than a \`delay\` readiness's \`secs\`.`,
+      ),
+    afterRun: z
+      .enum(['keep', 'stopIfStartedHere'])
+      .optional()
+      .describe(
+        'Once the whole run ends: `keep` (default) leaves the command running, as a dev server should; `stopIfStartedHere` stops it, but only when this run started it.',
+      ),
+  })
+  .describe(
+    'Starts, stops or restarts a long-running command (a service such as a dev server). A start does not wait for the process to exit, only for `ready`.',
+  );
+
+const workflowNode = z
+  .object({
+    kind: z.literal('workflow'),
+    workflow: z.string().describe('Workflow id or name.'),
+  })
+  .describe(
+    'Runs another workflow and waits for its result; its failure fails the node. Refused when it would close a loop (a workflow reaching itself, directly or through others).',
+  );
+
+const node = z.union([actionNode, commandNode, workflowNode, scriptNode]);
+
 const graph = z
   .object({
     blocks: z
@@ -225,10 +366,10 @@ const graph = z
         z.object({
           id: z.string().min(1).max(100),
           scripts: z
-            .array(z.object({ group: z.string(), script: z.string() }))
+            .array(node)
             .min(1)
             .describe(
-              'Pre-scripts by group and script id or name; two or more run in parallel.',
+              'The nodes of the block (pre-scripts, actions, commands or workflows); two or more run in parallel. One item appears in one block at most, though a command may be started in one block and stopped in another.',
             ),
           requireAll: z
             .boolean()
@@ -248,7 +389,7 @@ const graph = z
         '`to` waits for `from`; `from` may be "trigger". A block with no incoming edge never runs.',
       ),
   })
-  .describe('The pre-script graph (a DAG). Replaces the whole graph.');
+  .describe('The workflow graph (a DAG of blocks). Replaces the whole graph.');
 
 export const WORKFLOW_INPUT = {
   name: z.string().min(1).max(200).optional(),
@@ -259,5 +400,6 @@ export const WORKFLOW_INPUT = {
 };
 
 export type GraphInput = z.infer<typeof graph>;
+export type NodeInput = z.infer<typeof node>;
 export type TriggerInput = z.infer<typeof trigger>;
 export type ImageInput = z.infer<typeof image>;
