@@ -203,13 +203,13 @@ export function createScheduleRunner(deps: ScheduleRunnerDeps): ScheduleRunner {
           if (!(await confirmIfNeeded(cmd, group, SCHEDULE_ORIGIN)))
             return false;
           if (
-            !(await stopSingleModeSiblings(
+            (await stopSingleModeSiblings(
               group,
               pid,
               processManager,
               undefined,
               SCHEDULE_ORIGIN,
-            ))
+            )) !== null
           )
             return false;
           try {

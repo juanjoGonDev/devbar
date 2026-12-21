@@ -40,9 +40,9 @@ function setup(
   let child = false;
   let current = lifecycle;
   let asks = true;
+  let cwd = '/tmp';
   const host: ExternalHost = {
-    target: () =>
-      current ? { lifecycle: current, cwd: '/tmp', env: {}, asks } : null,
+    target: () => (current ? { lifecycle: current, cwd, env: {}, asks } : null),
     status: (id) => status.get(id) ?? 'stopped',
     hasChild: () => child,
     update: (id, patch) => {
@@ -77,6 +77,7 @@ function setup(
     setChild: (value: boolean) => (child = value),
     setLifecycle: (value: CommandLifecycle | null) => (current = value),
     setAsks: (value: boolean) => (asks = value),
+    setCwd: (value: string) => (cwd = value),
     lines: () => logs.map((entry) => entry.line),
   };
 }
@@ -275,6 +276,20 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.lines().at(-1)).toBe(
       '■ Detenido; no se ha ejecutado su comando de parada',
     );
+  });
+
+  it('runs no stop command whose folder changed while it was being confirmed', async () => {
+    const t = setup();
+    t.status.set('cmd:g:c', 'running');
+    await t.external.launched('cmd:g:c');
+    t.external.confirmStop = () => {
+      t.setCwd('/srv/other');
+      return Promise.resolve(true);
+    };
+
+    expect(await t.external.stop('cmd:g:c')).toMatchObject({ ok: false });
+    expect(t.calls).not.toContain(DOCKER.stop);
+    t.external.shutdown();
   });
 
   it('hands the stop origin to its question', async () => {

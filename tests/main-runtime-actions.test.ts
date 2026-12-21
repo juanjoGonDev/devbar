@@ -216,6 +216,23 @@ describe('src/main/runtime-actions.ts', () => {
       expect(calls).toEqual(['stop:cmd:g1:api', 'broadcast']);
     });
 
+    it('says the start stopped at a sibling whose stop command was declined', async () => {
+      const group = makeGroup({
+        id: 'g1',
+        mode: 'single',
+        commands: [makeCommand({ id: 'web' }), makeCommand({ id: 'api' })],
+      });
+      const { runtime, states, ended } = harness([group]);
+      states.set('cmd:g1:api', makeState({ status: 'running' }));
+      ended.set('cmd:g1:api', { ok: false, cancelled: true });
+
+      await expect(runtime.startProcess('cmd:g1:web')).resolves.toEqual({
+        ok: false,
+        error:
+          'No se ha arrancado: se ha cancelado el comando de parada de otro comando del grupo',
+      });
+    });
+
     it('does not start when another command of the group came up while it stopped the first', async () => {
       const group = makeGroup({
         id: 'g1',

@@ -12,6 +12,9 @@ interface SiblingStopper {
 }
 
 const LIVE = ['running', 'stopping'];
+export const SIBLING_LIVE = 'otro comando del grupo sigue en marcha';
+const SIBLING_KEPT =
+  'se ha cancelado el comando de parada de otro comando del grupo';
 
 export function singleModeSiblings(
   group: Group,
@@ -30,7 +33,7 @@ export async function stopSingleModeSiblings(
   processManager: SiblingStopper,
   signal?: AbortSignal,
   origin?: RunOrigin,
-): Promise<boolean> {
+): Promise<string | null> {
   const siblings = singleModeSiblings(
     group,
     processId,
@@ -41,17 +44,13 @@ export async function stopSingleModeSiblings(
       signal || origin
         ? await processManager.stop(pid, signal, origin)
         : await processManager.stop(pid);
-    if (
-      result.cancelled === true ||
-      processManager.getState(pid).status !== 'stopped'
-    )
-      return false;
+    if (processManager.getState(pid).status !== 'stopped') return SIBLING_LIVE;
+    if (result.cancelled === true) return SIBLING_KEPT;
   }
-  return (
-    singleModeSiblings(
-      group,
-      processId,
-      (pid) => processManager.getState(pid).status,
-    ).length === 0
+  const left = singleModeSiblings(
+    group,
+    processId,
+    (pid) => processManager.getState(pid).status,
   );
+  return left.length === 0 ? null : SIBLING_LIVE;
 }

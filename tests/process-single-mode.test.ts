@@ -39,7 +39,7 @@ describe('src/process/single-mode.ts', () => {
       getState: (pid) => ({ status: live[pid] ?? 'stopped' }),
       stop,
     });
-    expect(alone).toBe(true);
+    expect(alone).toBeNull();
     expect(stop.mock.calls).toEqual([['cmd:g:a'], ['cmd:g:b']]);
   });
 
@@ -50,7 +50,7 @@ describe('src/process/single-mode.ts', () => {
       getState: (pid) => ({ status: statusOf(pid) }),
       stop,
     });
-    expect(alone).toBe(false);
+    expect(alone).toBe('otro comando del grupo sigue en marcha');
     expect(stop.mock.calls).toEqual([['cmd:g:a']]);
   });
 
@@ -65,7 +65,7 @@ describe('src/process/single-mode.ts', () => {
       getState: (pid) => ({ status: live[pid] ?? 'stopped' }),
       stop,
     });
-    expect(alone).toBe(false);
+    expect(alone).toMatch(/cancelado el comando de parada/);
     expect(stop.mock.calls).toEqual([['cmd:g:a']]);
   });
 
@@ -80,6 +80,6 @@ describe('src/process/single-mode.ts', () => {
       getState: (pid) => ({ status: live[pid] ?? 'stopped' }),
       stop,
     });
-    expect(alone).toBe(true);
+    expect(alone).toBeNull();
   });
 });

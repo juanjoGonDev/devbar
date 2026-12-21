@@ -258,7 +258,7 @@ async function prepareStart(
     if (target.ref.op === 'restart' && !stopped.ok)
       return stopped.error ?? 'error desconocido';
   }
-  const alone = await stopSingleModeSiblings(
+  return stopSingleModeSiblings(
     target.group,
     target.pid,
     {
@@ -268,7 +268,6 @@ async function prepareStart(
     asking(deps),
     handle.origin,
   );
-  return alone ? null : 'no se ha podido detener otro comando del grupo';
 }
 
 async function settleReady(

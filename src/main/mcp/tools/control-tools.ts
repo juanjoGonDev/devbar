@@ -38,6 +38,16 @@ const reason = z
 
 const CANCELLED = 'Cancelado en el diálogo de confirmación de DevBar.';
 
+function outcomeOf(
+  result: { ok: boolean; error?: string | undefined; cancelled?: boolean },
+  target: string,
+  verb: string,
+): void {
+  if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', target);
+  if (!result.ok)
+    throw new ToolError(result.error ?? `No se pudo ${verb}`, 'error', target);
+}
+
 function commandTarget(ctx: ToolContext, groupRef: string, commandRef: string) {
   const group = findGroup(ctx, groupRef);
   const command = findCommand(group, commandRef);
@@ -47,17 +57,6 @@ function commandTarget(ctx: ToolContext, groupRef: string, commandRef: string) {
     processId: makeCommandId(group.id, command.id),
     target: label(group.name, command.name),
   };
-}
-
-async function stopOrAsk(
-  ctx: ToolContext,
-  t: ReturnType<typeof commandTarget>,
-): Promise<void> {
-  const stopping = ctx.runtime.stopProcess(t.processId, ctx.origin);
-  const result = await awaitOrAsk(ctx, stopping, t.target);
-  if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', t.target);
-  if (!result.ok)
-    throw new ToolError(result.error ?? 'No se pudo parar', 'error', t.target);
 }
 
 const NOUNS = {
@@ -111,15 +110,11 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         args.reason,
       );
       const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
-      const result = await awaitOrAsk(ctx, starting, t.target);
-      if (result.cancelled)
-        throw new ToolError(CANCELLED, 'rejected', t.target);
-      if (!result.ok)
-        throw new ToolError(
-          result.error ?? 'No se pudo arrancar',
-          'error',
-          t.target,
-        );
+      outcomeOf(
+        await awaitOrAsk(ctx, starting, t.target),
+        t.target,
+        'arrancar',
+      );
       return {
         data: { ok: true, status: 'running' },
         target: t.target,
@@ -149,7 +144,16 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      await stopOrAsk(ctx, t);
+      const stopping = ctx.runtime.stopProcess(t.processId, ctx.origin);
+      const result = await awaitOrAsk(ctx, stopping, t.target);
+      const ended = ctx.runtime.processState(t.processId).status === 'stopped';
+      if (!(result.cancelled && ended)) outcomeOf(result, t.target, 'parar');
+      if (!result.ok)
+        return {
+          data: { ok: true, status: 'stopped', note: result.error },
+          target: t.target,
+          summary: 'parado sin su comando de parada',
+        };
       return {
         data: { ok: true, status: 'stopped' },
         target: t.target,
@@ -174,17 +178,15 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         t.processId,
         args.reason,
       );
-      await stopOrAsk(ctx, t);
-      const starting = ctx.runtime.startProcess(t.processId, ctx.origin);
-      const started = await awaitOrAsk(ctx, starting, t.target);
-      if (started.cancelled)
-        throw new ToolError(CANCELLED, 'rejected', t.target);
-      if (!started.ok)
-        throw new ToolError(
-          started.error ?? 'No se pudo arrancar',
-          'error',
-          t.target,
+      const restarting = ctx.runtime
+        .stopProcess(t.processId, ctx.origin)
+        .then((stopped) =>
+          stopped.ok
+            ? ctx.runtime.startProcess(t.processId, ctx.origin)
+            : stopped,
         );
+      const restarted = await awaitOrAsk(ctx, restarting, t.target);
+      outcomeOf(restarted, t.target, 'reiniciar');
       return {
         data: { ok: true, status: 'running' },
         target: t.target,

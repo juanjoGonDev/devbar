@@ -2,6 +2,7 @@ import { makeActionId, makeCommandId, parseProcessId } from '../compound-id.js';
 import type { Action, Command, Group, ProcessState } from '../domain-types.js';
 import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
 import {
+  SIBLING_LIVE,
   singleModeSiblings,
   stopSingleModeSiblings,
 } from '../process/single-mode.js';
@@ -184,26 +185,25 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       // indefinitely, and the mode may have been edited while it was up.
       if (parsed.kind === 'command') {
         const group = configStore.getGroup(parsed.groupId);
-        if (
-          group &&
-          (!(await stopSingleModeSiblings(
-            group,
-            processId,
-            processManager,
-            undefined,
-            origin,
-          )) ||
-            singleModeSiblings(
+        const kept = group
+          ? ((await stopSingleModeSiblings(
+              group,
+              processId,
+              processManager,
+              undefined,
+              origin,
+            )) ??
+            (singleModeSiblings(
               group,
               processId,
               (pid) => processManager.getState(pid).status,
-            ).length > 0)
-        ) {
+            ).length > 0
+              ? SIBLING_LIVE
+              : null))
+          : null;
+        if (kept !== null) {
           broadcast();
-          return {
-            ok: false,
-            error: 'No se ha podido detener otro comando del grupo',
-          };
+          return { ok: false, error: `No se ha arrancado: ${kept}` };
         }
       }
 
@@ -285,7 +285,7 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         (pids.some((pid) => processManager.getState(pid).status !== 'stopped')
           ? (stops.find((stop) => !stop.ok) ?? {
               ok: false,
-              error: 'otro comando del grupo sigue en marcha',
+              error: SIBLING_LIVE,
             })
           : undefined);
       if (refused) {

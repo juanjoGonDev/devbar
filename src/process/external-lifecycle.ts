@@ -83,6 +83,18 @@ function untilAborted(
   return Promise.race([stopping, aborted]);
 }
 
+function sameTarget(
+  before: ExternalTarget,
+  after: ExternalTarget | null,
+): boolean {
+  return (
+    after !== null &&
+    after.lifecycle.stop === before.lifecycle.stop &&
+    after.cwd === before.cwd &&
+    JSON.stringify(after.env) === JSON.stringify(before.env)
+  );
+}
+
 export class ExternalLifecycle {
   private readonly up = new Set<string>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -339,7 +351,7 @@ export class ExternalLifecycle {
     if (asks) {
       if (!(await this.confirmed(id, line, signal, origin)))
         return this.decline(id, onFailure, DECLINED);
-      if (this.host.target(id)?.lifecycle.stop !== line)
+      if (!sameTarget(target, this.host.target(id)))
         return this.decline(id, onFailure, CHANGED);
     }
     if (waits) this.host.update(id, { status: 'stopping', lastError: null });

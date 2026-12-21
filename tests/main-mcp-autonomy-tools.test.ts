@@ -170,8 +170,56 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
     expect(stopped).toEqual(['cmd:back:normal']);
   });
 
+  it('starts the command again once its restart stop question is answered', async () => {
+    const { h, started, stopped } = await harness();
+    const result = resultData(
+      await call(h, 'restart', { group: 'Back', command: 'Normal' }),
+    ) as { status: string; pending: { id: string } };
+    expect(result.status).toBe('needs_answer');
+
+    await call(h, 'answer_pending', {
+      id: result.pending.id,
+      decision: 'accept',
+      reason: 'the user asked me to restart the backend',
+    });
+    await settle();
+    expect(stopped).toEqual(['cmd:back:normal']);
+    const next = h.prompts.prompts()[0];
+    await call(h, 'answer_pending', {
+      id: next?.id ?? '',
+      decision: 'accept',
+      reason: 'the user asked me to restart the backend',
+    });
+    await settle();
+    expect(started).toEqual(['cmd:back:normal']);
+  });
+
+  it('reports a stop as done when only its stop command was declined', async () => {
+    const { h } = await harness();
+    h.runtime.stopProcess = () =>
+      Promise.resolve({
+        ok: false,
+        error: 'Detenido; no se ha ejecutado su comando de parada',
+        cancelled: true,
+      });
+    const result = resultData(
+      await call(h, 'stop', { group: 'Back', command: 'Normal' }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      status: 'stopped',
+      note: 'Detenido; no se ha ejecutado su comando de parada',
+    });
+  });
+
   it('reports a declined stop command question as a cancellation', async () => {
     const { h } = await harness();
+    h.runtime.processState = () => ({
+      status: 'running',
+      lastExitCode: null,
+      lastFinishedAt: null,
+      startedAt: null,
+    });
     h.runtime.stopProcess = () =>
       Promise.resolve({
         ok: false,
