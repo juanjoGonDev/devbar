@@ -296,6 +296,19 @@ describe('src/pre-script/run-command.ts', () => {
     expect(await runner.run('w')).toMatchObject({ ok: true });
   });
 
+  it('counts a stop whose stop command was declined after its process ended as done', async () => {
+    const stop = command({ on: 'spawn' }, { op: 'stop' });
+    const { pm, runner, nodes } = single(stop);
+    pm.states.set(WEB, 'running');
+    pm.stop.mockImplementationOnce((id: string) => {
+      pm.states.set(id, 'stopped');
+      return Promise.resolve({ ok: false, cancelled: true });
+    });
+
+    expect(await runner.run('w')).toMatchObject({ ok: true });
+    expect(nodes('w')[0]).toMatchObject({ status: 'success' });
+  });
+
   it('gives a stop a signal that a cancel aborts', async () => {
     const stop = command({ on: 'spawn' }, { op: 'stop' });
     const { pm, runner, nodes } = single(stop);

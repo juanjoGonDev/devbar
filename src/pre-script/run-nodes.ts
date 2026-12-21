@@ -5,6 +5,7 @@ import {
   isScriptRef,
   pipelineRefKey,
 } from '../pipeline-graph/node-ref.js';
+import type { RunOrigin } from '../run-origin.js';
 import type { PushSysLog, RunOneDeps } from './node-contract.js';
 import type { LiveRun } from './run-state.js';
 
@@ -13,7 +14,11 @@ export type NodeRuntime = Pick<
   'confirmTarget' | 'portsOf' | 'portOpen' | 'callWorkflow'
 >;
 
-type Stop = (processId: string, signal?: AbortSignal) => Promise<unknown>;
+type Stop = (
+  processId: string,
+  signal?: AbortSignal,
+  origin?: RunOrigin,
+) => Promise<unknown>;
 
 function exitingProcessId(ref: PipelineNodeRef): string | null {
   if (isScriptRef(ref)) return makePreScriptId(ref.groupId, ref.scriptId);
@@ -65,6 +70,8 @@ export async function stopCommandsStartedHere(
   );
   const asking = new AbortController();
   run.aborts.set('stop-at-end', () => asking.abort());
-  await Promise.all(pids.map((pid) => stop(pid, asking.signal)));
+  await Promise.all(
+    pids.map((pid) => stop(pid, asking.signal, run.handle.origin)),
+  );
   run.aborts.delete('stop-at-end');
 }

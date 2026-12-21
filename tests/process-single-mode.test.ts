@@ -65,7 +65,7 @@ describe('src/process/single-mode.ts', () => {
       getState: (pid) => ({ status: live[pid] ?? 'stopped' }),
       stop,
     });
-    expect(alone).toMatch(/cancelado el comando de parada/);
+    expect(alone).toMatch(/no se ha ejecutado el comando de parada/);
     expect(stop.mock.calls).toEqual([['cmd:g:a']]);
   });
 
@@ -81,5 +81,15 @@ describe('src/process/single-mode.ts', () => {
       stop,
     });
     expect(alone).toBeNull();
+  });
+
+  it('names a declined sibling stop even when the sibling keeps running', async () => {
+    const group = normalizeGroup({ id: 'g', mode: 'single', commands });
+    const stop = vi.fn(() => Promise.resolve({ ok: false, cancelled: true }));
+    const alone = await stopSingleModeSiblings(group, 'cmd:g:c', {
+      getState: (pid) => ({ status: statusOf(pid) }),
+      stop,
+    });
+    expect(alone).toMatch(/no se ha ejecutado el comando de parada/);
   });
 });

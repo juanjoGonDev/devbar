@@ -231,6 +231,10 @@ async function stopNode(
   );
   if (!result.ok && deps.shouldAbort?.() === true)
     return failure('Cancelado', 'aborted', { cancelled: true });
+  if (result.cancelled === true && statusOf(deps, target.pid) === 'stopped') {
+    say(`${target.label} detenido; no se ha ejecutado su comando de parada`);
+    return { ok: true, code: null };
+  }
   if (!result.ok) {
     const reason = `No se ha podido detener: ${result.error ?? 'error desconocido'}`;
     say(`${target.label}: ${reason}`, 'error');

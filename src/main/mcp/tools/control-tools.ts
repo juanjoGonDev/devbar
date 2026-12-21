@@ -16,6 +16,7 @@ import {
 } from './tool-kit.js';
 import { lineView, runResult } from './views.js';
 import { awaitOrAsk } from './autonomy-tools.js';
+import { CANCELLED, outcomeOf, stoppedAnyway } from './control-outcomes.js';
 
 /**
  * The `control` and `workflows` scopes: start, stop and restart commands, run
@@ -35,18 +36,6 @@ const reason = z
   .max(500)
   .optional()
   .describe('Why, in a few words: shown to the user if DevBar asks first.');
-
-const CANCELLED = 'Cancelado en el diálogo de confirmación de DevBar.';
-
-function outcomeOf(
-  result: { ok: boolean; error?: string | undefined; cancelled?: boolean },
-  target: string,
-  verb: string,
-): void {
-  if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', target);
-  if (!result.ok)
-    throw new ToolError(result.error ?? `No se pudo ${verb}`, 'error', target);
-}
 
 function commandTarget(ctx: ToolContext, groupRef: string, commandRef: string) {
   const group = findGroup(ctx, groupRef);
@@ -146,14 +135,9 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
       );
       const stopping = ctx.runtime.stopProcess(t.processId, ctx.origin);
       const result = await awaitOrAsk(ctx, stopping, t.target);
-      const ended = ctx.runtime.processState(t.processId).status === 'stopped';
-      if (!(result.cancelled && ended)) outcomeOf(result, t.target, 'parar');
-      if (!result.ok)
-        return {
-          data: { ok: true, status: 'stopped', note: result.error },
-          target: t.target,
-          summary: 'parado sin su comando de parada',
-        };
+      const ended = stoppedAnyway(ctx, t, result);
+      if (ended) return ended;
+      outcomeOf(result, t.target, 'parar');
       return {
         data: { ok: true, status: 'stopped' },
         target: t.target,
@@ -165,7 +149,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
     name: 'restart',
     scope: 'control',
     title: 'Restart a command',
-    description: 'Stop a command (if running) and start it again.',
+    description:
+      'Stop a command (if running) and start it again. In autonomous mode its questions come back as needs_answer.',
     input: { group: z.string(), command: z.string(), reason },
     annotations: { destructiveHint: true, openWorldHint: false },
     run: async (args, ctx) => {
@@ -186,6 +171,8 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
             : stopped,
         );
       const restarted = await awaitOrAsk(ctx, restarting, t.target);
+      const ended = stoppedAnyway(ctx, t, restarted);
+      if (ended) return ended;
       outcomeOf(restarted, t.target, 'reiniciar');
       return {
         data: { ok: true, status: 'running' },

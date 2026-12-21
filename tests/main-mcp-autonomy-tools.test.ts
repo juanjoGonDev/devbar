@@ -212,6 +212,20 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
     });
   });
 
+  it('reports a restart that only got as far as stopping as stopped', async () => {
+    const { h } = await harness();
+    h.runtime.stopProcess = () =>
+      Promise.resolve({
+        ok: false,
+        error: 'Detenido; no se ha ejecutado su comando de parada',
+        cancelled: true,
+      });
+    const result = resultData(
+      await call(h, 'restart', { group: 'Back', command: 'Normal' }),
+    );
+    expect(result).toMatchObject({ ok: true, status: 'stopped' });
+  });
+
   it('reports a declined stop command question as a cancellation', async () => {
     const { h } = await harness();
     h.runtime.processState = () => ({
@@ -231,7 +245,7 @@ describe('src/main/mcp/tools/autonomy-tools.ts', () => {
       command: 'Normal',
     });
     expect(rejected.isError).toBe(true);
-    expect(JSON.stringify(rejected.content)).toMatch(/Cancelado en el diálogo/);
+    expect(JSON.stringify(rejected.content)).toMatch(/Parada cancelada/);
   });
 
   it('blocks as today when autonomous mode is off', async () => {

@@ -14,7 +14,7 @@ interface SiblingStopper {
 const LIVE = ['running', 'stopping'];
 export const SIBLING_LIVE = 'otro comando del grupo sigue en marcha';
 const SIBLING_KEPT =
-  'se ha cancelado el comando de parada de otro comando del grupo';
+  'no se ha ejecutado el comando de parada de otro comando del grupo';
 
 export function singleModeSiblings(
   group: Group,
@@ -44,8 +44,8 @@ export async function stopSingleModeSiblings(
       signal || origin
         ? await processManager.stop(pid, signal, origin)
         : await processManager.stop(pid);
-    if (processManager.getState(pid).status !== 'stopped') return SIBLING_LIVE;
     if (result.cancelled === true) return SIBLING_KEPT;
+    if (processManager.getState(pid).status !== 'stopped') return SIBLING_LIVE;
   }
   const left = singleModeSiblings(
     group,

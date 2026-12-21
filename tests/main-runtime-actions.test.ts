@@ -229,7 +229,7 @@ describe('src/main/runtime-actions.ts', () => {
       await expect(runtime.startProcess('cmd:g1:web')).resolves.toEqual({
         ok: false,
         error:
-          'No se ha arrancado: se ha cancelado el comando de parada de otro comando del grupo',
+          'No se ha arrancado: no se ha ejecutado el comando de parada de otro comando del grupo',
       });
     });
 
