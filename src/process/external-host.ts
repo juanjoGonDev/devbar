@@ -22,6 +22,7 @@ export function externalHost(source: ExternalHostSource): ExternalHost {
         lifecycle: lifecycleOf(target),
         cwd: expandTilde(target.cwd || group.path) || process.cwd(),
         env: resolveSpawnEnv(resolved),
+        asks: target.confirm === true,
       };
     },
     status: (id) => source.getState(id).status,

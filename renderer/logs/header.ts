@@ -122,7 +122,8 @@ export function renderHeaderRunState(): void {
 
 /** Stop, then start again — the same two calls the tray makes. */
 async function restart(id: string): Promise<void> {
-  await window.api.stopProcess(id);
+  const stopped = await window.api.stopProcess(id);
+  if (!stopped.ok && stopped.cancelled === true) return;
   await window.api.startProcess(id);
 }
 

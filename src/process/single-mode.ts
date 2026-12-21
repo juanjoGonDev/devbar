@@ -3,7 +3,10 @@ import type { Group } from '../domain-types.js';
 
 interface SiblingStopper {
   getState(processId: string): { status: string };
-  stop(processId: string, signal?: AbortSignal): Promise<{ ok: boolean }>;
+  stop(
+    processId: string,
+    signal?: AbortSignal,
+  ): Promise<{ ok: boolean; cancelled?: boolean | undefined }>;
 }
 
 const LIVE = ['running', 'stopping'];
@@ -34,8 +37,17 @@ export async function stopSingleModeSiblings(
     const result = signal
       ? await processManager.stop(pid, signal)
       : await processManager.stop(pid);
-    if (!result.ok || processManager.getState(pid).status !== 'stopped')
+    if (
+      result.cancelled === true ||
+      processManager.getState(pid).status !== 'stopped'
+    )
       return false;
   }
-  return true;
+  return (
+    singleModeSiblings(
+      group,
+      processId,
+      (pid) => processManager.getState(pid).status,
+    ).length === 0
+  );
 }

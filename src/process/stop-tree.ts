@@ -19,6 +19,7 @@ const STOP_GAVE_UP_ERROR = 'No se pudo detener: queda algún proceso';
 export interface StopResult {
   ok: boolean;
   error?: string | undefined;
+  cancelled?: boolean;
 }
 
 /** How often a stop checks whether its service's job has emptied. */

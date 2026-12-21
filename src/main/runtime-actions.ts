@@ -1,7 +1,10 @@
 import { makeActionId, makeCommandId, parseProcessId } from '../compound-id.js';
 import type { Action, Command, Group, ProcessState } from '../domain-types.js';
 import { USER_ORIGIN, type RunOrigin } from '../run-origin.js';
-import { stopSingleModeSiblings } from '../process/single-mode.js';
+import {
+  singleModeSiblings,
+  stopSingleModeSiblings,
+} from '../process/single-mode.js';
 
 /**
  * Starting and stopping things — commands, actions, workflows —
@@ -24,7 +27,7 @@ export interface RuntimeActionsDeps {
   };
   processManager: {
     start: (processId: string, origin?: RunOrigin) => Outcome;
-    stop: (id: string) => Promise<Outcome>;
+    stop: (id: string) => Promise<Outcome & { cancelled?: boolean }>;
     getState: (id: string) => Pick<ProcessState, 'status'>;
   };
   workflowRunner: {
@@ -176,7 +179,12 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         const group = configStore.getGroup(parsed.groupId);
         if (
           group &&
-          !(await stopSingleModeSiblings(group, processId, processManager))
+          (!(await stopSingleModeSiblings(group, processId, processManager)) ||
+            singleModeSiblings(
+              group,
+              processId,
+              (pid) => processManager.getState(pid).status,
+            ).length > 0)
         ) {
           broadcast();
           return {
@@ -208,7 +216,14 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
         ids.map((pid) => processManager.stop(pid)),
       );
       broadcast();
-      const failed = results.filter((r) => !r.ok).length;
+      const failed = results.filter(
+        (r, i) =>
+          !r.ok &&
+          !(
+            r.cancelled === true &&
+            processManager.getState(ids[i] ?? '').status === 'stopped'
+          ),
+      ).length;
       return { ok: failed === 0, stopped: ids.length - failed, failed };
     },
 
@@ -250,7 +265,14 @@ export function createRuntimeActions(deps: RuntimeActionsDeps): RuntimeActions {
       const stops = await Promise.all(
         pids.filter(running).map((pid) => processManager.stop(pid)),
       );
-      const refused = stops.find((stop) => !stop.ok);
+      const refused =
+        stops.find((stop) => stop.cancelled === true) ??
+        (pids.some((pid) => processManager.getState(pid).status !== 'stopped')
+          ? (stops.find((stop) => !stop.ok) ?? {
+              ok: false,
+              error: 'otro comando del grupo sigue en marcha',
+            })
+          : undefined);
       if (refused) {
         for (const pid of runningPids)
           if (processManager.getState(pid).status === 'stopped')

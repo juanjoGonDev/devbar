@@ -20,6 +20,8 @@ import {
 function harness(groups: Group[]) {
   /** Services whose stop fails. */
   const failing = new Set<string>();
+  const ended = new Map<string, { ok: boolean; cancelled?: boolean }>();
+  const sideEffects = new Map<string, () => void>();
   const calls: string[] = [];
   const states = new Map<string, ProcessState>();
   const origins: string[] = [];
@@ -36,9 +38,10 @@ function harness(groups: Group[]) {
       },
       stop: (pid) => {
         calls.push(`stop:${pid}`);
+        sideEffects.get(pid)?.();
         if (!failing.has(pid))
           states.set(pid, makeState({ id: pid, status: 'stopped' }));
-        return Promise.resolve({ ok: !failing.has(pid) });
+        return Promise.resolve(ended.get(pid) ?? { ok: !failing.has(pid) });
       },
       getState: (id) => states.get(id) ?? makeState({ id }),
     },
@@ -74,6 +77,8 @@ function harness(groups: Group[]) {
     calls,
     states,
     failing,
+    ended,
+    sideEffects,
     origins,
   };
 }
@@ -160,6 +165,18 @@ describe('src/main/runtime-actions.ts', () => {
         failed: 1,
       });
     });
+
+    it('counts as stopped a command whose stop command was declined after its process ended', async () => {
+      const { runtime, states, ended } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      ended.set('cmd:g1:web', { ok: false, cancelled: true });
+
+      await expect(runtime.stopAll()).resolves.toEqual({
+        ok: true,
+        stopped: 1,
+        failed: 0,
+      });
+    });
   });
 
   describe('switchBranch', () => {
@@ -197,9 +214,61 @@ describe('src/main/runtime-actions.ts', () => {
       expect(result).toMatchObject({ ok: false });
       expect(calls).toEqual(['stop:cmd:g1:api', 'broadcast']);
     });
+
+    it('does not start when another command of the group came up while it stopped the first', async () => {
+      const group = makeGroup({
+        id: 'g1',
+        mode: 'single',
+        commands: [
+          makeCommand({ id: 'web' }),
+          makeCommand({ id: 'api' }),
+          makeCommand({ id: 'db' }),
+        ],
+      });
+      const { runtime, calls, states, sideEffects } = harness([group]);
+      states.set('cmd:g1:api', makeState({ status: 'running' }));
+      sideEffects.set('cmd:g1:api', () =>
+        states.set('cmd:g1:db', makeState({ status: 'running' })),
+      );
+
+      const result = await runtime.startProcess('cmd:g1:web');
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).not.toContain('start:cmd:g1:web');
+    });
   });
 
   describe('switchBranch refused', () => {
+    it('switches when a stop command failed after its process ended', async () => {
+      const { runtime, calls, states, ended } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      ended.set('cmd:g1:web', { ok: false });
+
+      await expect(runtime.switchBranch('g1', 'dev')).resolves.toEqual({
+        ok: true,
+      });
+      expect(calls).toEqual([
+        'stop:cmd:g1:web',
+        'start:cmd:g1:web',
+        'broadcast',
+      ]);
+    });
+
+    it('keeps the branch and brings the command back when its stop command was declined', async () => {
+      const { runtime, calls, states, ended } = harness([guarded]);
+      states.set('cmd:g1:web', makeState({ status: 'running' }));
+      ended.set('cmd:g1:web', { ok: false, cancelled: true });
+
+      const result = await runtime.switchBranch('g1', 'dev');
+
+      expect(result).toMatchObject({ ok: false });
+      expect(calls).toEqual([
+        'stop:cmd:g1:web',
+        'start:cmd:g1:web',
+        'broadcast',
+      ]);
+    });
+
     it('keeps the branch when a command refuses to stop', async () => {
       const { runtime, calls, states, failing } = harness([guarded]);
       states.set('cmd:g1:web', makeState({ status: 'running' }));

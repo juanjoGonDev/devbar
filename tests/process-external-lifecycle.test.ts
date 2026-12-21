@@ -39,9 +39,10 @@ function setup(
   const calls: string[] = [];
   let child = false;
   let current = lifecycle;
+  let asks = true;
   const host: ExternalHost = {
     target: () =>
-      current ? { lifecycle: current, cwd: '/tmp', env: {} } : null,
+      current ? { lifecycle: current, cwd: '/tmp', env: {}, asks } : null,
     status: (id) => status.get(id) ?? 'stopped',
     hasChild: () => child,
     update: (id, patch) => {
@@ -75,6 +76,7 @@ function setup(
     calls,
     setChild: (value: boolean) => (child = value),
     setLifecycle: (value: CommandLifecycle | null) => (current = value),
+    setAsks: (value: boolean) => (asks = value),
     lines: () => logs.map((entry) => entry.line),
   };
 }
@@ -247,6 +249,7 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(result).toEqual({
       ok: false,
       error: 'Parada cancelada: no se ha ejecutado su comando',
+      cancelled: true,
     });
     expect(t.calls).not.toContain(DOCKER.stop);
     expect(t.status.get('cmd:g:c')).toBe('running');
@@ -272,6 +275,25 @@ describe('src/process/external-lifecycle.ts', () => {
     expect(t.lines().at(-1)).toBe(
       '■ Detenido; no se ha ejecutado su comando de parada',
     );
+  });
+
+  it('still runs the stop command of a command that never asks while DevBar is quitting', async () => {
+    const t = setup({ ...DOCKER, persistent: true });
+    t.setAsks(false);
+    const confirmStop = vi.fn(() => Promise.resolve(false));
+    t.external.confirmStop = confirmStop;
+    t.status.set('cmd:g:c', 'running');
+    t.external.shutdown();
+
+    const result = await t.external.after(
+      'cmd:g:c',
+      true,
+      Promise.resolve({ ok: true }),
+    );
+
+    expect(result).toEqual({ ok: true });
+    expect(confirmStop).not.toHaveBeenCalled();
+    expect(t.calls).toContain(DOCKER.stop);
   });
 
   it('still runs the stop command of a command that never asks when the caller has given up', async () => {

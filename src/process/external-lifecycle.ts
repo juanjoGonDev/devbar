@@ -21,6 +21,7 @@ interface ExternalTarget {
   lifecycle: CommandLifecycle;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  asks: boolean;
 }
 
 export interface ExternalHost {
@@ -73,7 +74,8 @@ function untilAborted(
   signal: AbortSignal,
 ): Promise<StopResult> {
   const aborted = new Promise<StopResult>((resolve) => {
-    const done = (): void => resolve({ ok: false, error: DECLINED });
+    const done = (): void =>
+      resolve({ ok: false, error: DECLINED, cancelled: true });
     if (signal.aborted) done();
     else signal.addEventListener('abort', done, { once: true });
   });
@@ -320,18 +322,20 @@ export class ExternalLifecycle {
       this.host.update(id, { status: 'stopped', lastError: null });
       return { ok: true };
     }
-    const waits = onFailure === 'running' && this.confirmStop !== null;
+    const asks = target.asks && this.confirmStop !== null;
+    const waits = asks && onFailure === 'running';
     if (!waits) this.host.update(id, { status: 'stopping', lastError: null });
-    if (!(await this.confirmed(id, line, signal)))
-      return this.decline(id, onFailure, DECLINED);
-    const fresh = this.host.target(id);
-    if (!fresh || fresh.lifecycle.stop !== line)
-      return this.decline(id, onFailure, CHANGED);
+    if (asks) {
+      if (!(await this.confirmed(id, line, signal)))
+        return this.decline(id, onFailure, DECLINED);
+      if (this.host.target(id)?.lifecycle.stop !== line)
+        return this.decline(id, onFailure, CHANGED);
+    }
     if (waits) this.host.update(id, { status: 'stopping', lastError: null });
     this.host.log(id, sysLine(`■ Deteniendo con: ${line}`));
     const result = await this.run(line, {
-      cwd: fresh.cwd,
-      env: fresh.env,
+      cwd: target.cwd,
+      env: target.env,
       timeoutMs: STOP_TIMEOUT_MS,
       onLine: (text, stream) =>
         this.host.log(id, { ts: Date.now(), stream, level: null, line: text }),
@@ -355,8 +359,7 @@ export class ExternalLifecycle {
     line: string,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    if (this.closed) return false;
-    if (!this.confirmStop) return true;
+    if (this.closed || !this.confirmStop) return false;
     this.asking.add(id);
     try {
       return (await this.confirmStop(id, line, signal)) && !this.closed;
@@ -373,15 +376,13 @@ export class ExternalLifecycle {
     if (onFailure === 'running') {
       this.host.log(id, sysLine(`■ ${error}`, 'warn'));
       this.settle(id, onFailure, null);
-    } else {
-      this.forget(id);
-      this.host.log(
-        id,
-        sysLine(`■ ${error === DECLINED ? LEFT_OUTSIDE : error}`, 'warn'),
-      );
-      this.host.update(id, { status: 'stopped', lastError: null });
+      return { ok: false, error, cancelled: true };
     }
-    return { ok: false, error };
+    const shown = error === DECLINED ? LEFT_OUTSIDE : error;
+    this.forget(id);
+    this.host.log(id, sysLine(`■ ${shown}`, 'warn'));
+    this.host.update(id, { status: 'stopped', lastError: null });
+    return { ok: false, error: shown, cancelled: true };
   }
 
   private settle(

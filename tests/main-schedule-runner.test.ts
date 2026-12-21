@@ -59,6 +59,7 @@ function harness(groups: Group[] = [], workflows: Workflow[] = []) {
           states.set(pid, makeState({ id: pid, status: 'stopped' }));
         return Promise.resolve({
           ok: !refusedStops.has(pid) && !endedRefusals.has(pid),
+          cancelled: endedRefusals.has(pid),
         });
       },
       pushLog: (id, entry) => logs.push({ id, line: entry.line }),
