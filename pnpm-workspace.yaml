@@ -89,7 +89,7 @@ overrides:
   '@hono/node-server@>=2.0.0 <2.1.6': 2.1.8
   'vite@>=8.0.0 <8.1.6': 8.3.8
   '@electron/asar@>=4.0.0 <4.3.2': 4.3.2
-  '@types/electron-positioner>electron': 45.5.0
+  '@types/electron-positioner>electron': '-'
   tar@<8.0.2: 8.0.2
   glob@<=14.0.5: 14.0.6
   semver@>=7.0.0 <7.8.6: 7.8.6
