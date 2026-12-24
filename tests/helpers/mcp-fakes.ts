@@ -28,7 +28,7 @@ import { createAuditLog } from '../../src/main/mcp/audit-log.js';
 import { createClientStore } from '../../src/main/mcp/client-store.js';
 import { createConfirmDesk } from '../../src/main/mcp/confirm-desk.js';
 import { createConfigChanges } from '../../src/main/mcp/config-changes.js';
-import type { McpRuntime } from '../../src/main/mcp/runtime.js';
+import type { McpRuntime, RunEvent } from '../../src/main/mcp/runtime.js';
 import {
   createTemporaryItems,
   type TemporaryItems,
@@ -58,12 +58,19 @@ export interface FakeRuntime extends McpRuntime {
   calls: string[];
   /** Simulates the bus pulse. */
   emit(what: 'groups' | 'workflows'): void;
+  emitRun(run: RunEvent): void;
+  runListeners: Set<(run: RunEvent) => void>;
 }
 
 export function fakeRuntime(groups: Group[] = defaultGroups()): FakeRuntime {
   const listeners = new Set<(what: 'groups' | 'workflows') => void>();
+  const runListeners = new Set<(run: RunEvent) => void>();
   const runtime: FakeRuntime = {
     groups,
+    runListeners,
+    emitRun: (run) => {
+      for (const listener of runListeners) listener(run);
+    },
     workflows: [],
     logLines: new Map(),
     states: new Map(),
@@ -166,7 +173,10 @@ export function fakeRuntime(groups: Group[] = defaultGroups()): FakeRuntime {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    onRun: () => () => undefined,
+    onRun: (listener) => {
+      runListeners.add(listener);
+      return () => runListeners.delete(listener);
+    },
   };
   return runtime;
 }
