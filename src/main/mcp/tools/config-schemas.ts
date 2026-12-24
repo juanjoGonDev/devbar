@@ -128,7 +128,9 @@ const confirmFields = {
     .string()
     .max(CONFIRM_REASON_MAX)
     .optional()
-    .describe('Why it asks first: shown in the confirmation dialog.'),
+    .describe(
+      'Why it asks first: shown in the confirmation dialog. Needs `confirm: true`; empty = no reason.',
+    ),
 };
 
 const runFields = {
