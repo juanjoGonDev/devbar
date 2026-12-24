@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runAsk } from '../src/ask/client.js';
 import { askDevBar, AskUsageError } from '../src/ask/library.js';
-import { askTokenPath } from '../src/ask/protocol.js';
+import { askTokenPath, tokenFileContent } from '../src/ask/protocol.js';
 import { connectSocket } from '../src/mcp/bridge.js';
 import { createConfirmQueue } from '../src/main/confirm-queue.js';
 import {
@@ -79,7 +79,7 @@ describe('src/main/ask/ask-endpoint.ts', () => {
       writeToken: (file, token) => fs.writeFileSync(file, token),
       removeSocket: (file) => fs.rmSync(file, { force: true }),
       restrictSocket: () => undefined,
-      newToken: () => 'external-token',
+      newToken: () => 'external-token-0001',
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (handle) =>
         clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -121,7 +121,7 @@ describe('src/main/ask/ask-endpoint.ts', () => {
 
   it('writes the external token next to the socket', () => {
     expect(fs.readFileSync(askTokenPath(home, process.platform), 'utf8')).toBe(
-      'external-token',
+      tokenFileContent('external-token-0001', endpoint.socketPath),
     );
   });
 
@@ -264,7 +264,7 @@ describe('src/main/ask/ask-endpoint.ts', () => {
     socket.write(
       JSON.stringify({
         devbarAsk: 1,
-        token: 'external-token',
+        token: 'external-token-0001',
         kind: 'confirm',
         title: '¿Sí?',
         pid: 1,
