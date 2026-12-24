@@ -119,6 +119,43 @@ describe('src/main/mcp/tools/read-tools.ts', () => {
     });
   });
 
+  describe('list_groups confirmations', () => {
+    const asks = {
+      confirm: true,
+      confirmSecs: 30,
+      confirmOnTimeout: 'confirm',
+      confirmReason: 'Uses hunter2-secret',
+    } as const;
+    const masked = { ...asks, confirmReason: 'Uses ••••••' };
+    const none = {
+      confirm: false,
+      confirmSecs: null,
+      confirmOnTimeout: 'cancel',
+      confirmReason: '',
+    };
+
+    it('shows how each item asks before it runs, and why', async () => {
+      const h = await harness();
+      const [back] = h.runtime.groups;
+      if (!back) throw new Error('no group');
+      const [normal] = back.commands;
+      if (!normal) throw new Error('no command');
+      back.commands = [{ ...normal, ...asks }];
+      back.actions = [
+        makeAction({ id: 'a1', ...asks }),
+        makeAction({ id: 'a2' }),
+      ];
+      back.preScripts = [makePreScript({ id: 'p1', ...asks })];
+
+      const { data } = await call(h, 'list_groups');
+
+      expect(data).toMatchObject([
+        { commands: [masked], actions: [masked, none], preScripts: [masked] },
+        {},
+      ]);
+    });
+  });
+
   describe('get_status', () => {
     it('masks secrets in the last errors it reports', async () => {
       const h = await harness();

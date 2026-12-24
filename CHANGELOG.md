@@ -3,6 +3,18 @@
 Todas las novedades relevantes de DevBar. El formato sigue
 [Keep a Changelog](https://keepachangelog.com/es/1.1.0/) y versionado semántico.
 
+## [0.20.1] - 2026-12-24
+
+### Corregido
+
+- **Una acción temporal que termina bien ya no figura como fallida.** Si un
+  asistente lanzaba por MCP una acción que se borra tras ejecutarse y esperaba
+  a su resultado, recibía «detenida» y ningún código de salida aunque hubiera
+  terminado con 0. Ahora recibe su estado, su código de salida y su log.
+- **Tu IA ve cómo pide confirmación cada elemento.** Al listar los grupos por
+  MCP, cada comando, acción y pre-script incluye el motivo de la confirmación,
+  los segundos de espera y qué pasa si nadie responde.
+
 ## [0.20.0] - 2026-12-19
 
 ### Añadido

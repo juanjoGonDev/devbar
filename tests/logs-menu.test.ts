@@ -166,7 +166,7 @@ describe('renderer/logs/menu.ts', () => {
       ]);
       // The run entry's icon is the button's own glyph.
       const run = items().find((item) => labelOf(item) === 'Detener');
-      expect(iconText(run as HTMLElement)).toContain('[square]');
+      expect(iconText(run)).toContain('[square]');
       // Set apart from the view's own actions by a line of their own.
       // (The sidebar's resize handle is a separator too, outside the menu.)
       expect(

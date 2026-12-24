@@ -272,6 +272,116 @@ describe('src/main/mcp/tools/control-tools.ts', () => {
     expect(h.audit.list({ limit: 1 })[0]?.summary).toBe('código de salida 0');
   });
 
+  it.each([
+    [0, true],
+    [2, false],
+  ])(
+    'reports exit code %i of an action removed as soon as it ends',
+    async (exitCode, ok) => {
+      const h = await harness();
+      const processId = 'act:back:build';
+      h.runtime.runAction = () => {
+        h.runtime.states.set(processId, {
+          status: 'done',
+          lastExitCode: exitCode,
+        });
+        h.runtime.logLines.set(processId, [logLine('done')]);
+        h.runtime.emitRun({
+          kind: 'action',
+          groupId: 'back',
+          id: 'build',
+          running: false,
+        });
+        h.runtime.states.delete(processId);
+        h.runtime.logLines.delete(processId);
+        return Promise.resolve({ ok: true, processId });
+      };
+
+      const result = await call(h, 'run_action', {
+        group: 'Back',
+        action: 'Build',
+        wait: 30,
+      });
+
+      expect(resultData(result)).toMatchObject({
+        ok,
+        finished: true,
+        status: 'done',
+        exitCode,
+        logs: [expect.objectContaining({ line: 'done' })],
+      });
+      expect(h.runtime.runListeners.size).toBe(0);
+    },
+  );
+
+  it('waits for its own run when an earlier one ends before it starts', async () => {
+    const h = await harness();
+    const processId = 'act:back:build';
+    const run = { kind: 'action', groupId: 'back', id: 'build' } as const;
+    h.runtime.runAction = () => {
+      h.runtime.states.set(processId, { status: 'done', lastExitCode: 1 });
+      h.runtime.emitRun({ ...run, running: false });
+      h.runtime.states.set(processId, { status: 'running' });
+      h.runtime.emitRun({ ...run, running: true });
+      return Promise.resolve({ ok: true, processId });
+    };
+    let polls = 0;
+    const realState = h.runtime.processState.bind(h.runtime);
+    h.runtime.processState = (id) => {
+      polls += 1;
+      if (polls === 4)
+        h.runtime.states.set(id, { status: 'done', lastExitCode: 0 });
+      return realState(id);
+    };
+
+    const result = await call(h, 'run_action', {
+      group: 'Back',
+      action: 'Build',
+      wait: 30,
+    });
+
+    expect(resultData(result)).toMatchObject({ ok: true, exitCode: 0 });
+  });
+
+  it("ignores the end of another group's action with the same id", async () => {
+    const h = await harness();
+    h.runtime.runAction = (groupId, actionId) => {
+      const processId = `act:${groupId}:${actionId}`;
+      h.runtime.states.set(processId, { status: 'running' });
+      h.runtime.emitRun({
+        kind: 'action',
+        groupId: 'front',
+        id: actionId,
+        running: false,
+      });
+      h.runtime.states.set(processId, { status: 'done', lastExitCode: 0 });
+      return Promise.resolve({ ok: true, processId });
+    };
+
+    const result = await call(h, 'run_action', {
+      group: 'Back',
+      action: 'Build',
+      wait: 30,
+    });
+
+    expect(resultData(result)).toMatchObject({ status: 'done', exitCode: 0 });
+  });
+
+  it('stops watching an action that could not be launched', async () => {
+    const h = await harness();
+    h.runtime.runAction = () =>
+      Promise.resolve({ ok: false, processId: '', error: 'nope' });
+
+    const result = await call(h, 'run_action', {
+      group: 'Back',
+      action: 'Build',
+      wait: 30,
+    });
+
+    expect(resultData(result)).toBe('nope');
+    expect(h.runtime.runListeners.size).toBe(0);
+  });
+
   it('says an action is still running when the wait runs out', async () => {
     const h = await harness();
     h.runtime.runAction = (groupId, actionId) => {
