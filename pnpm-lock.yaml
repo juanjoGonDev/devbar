@@ -219,7 +219,7 @@ importers:
         version: 3.5.0
       menubar:
         specifier: 9.5.3
-        version: 9.5.3(electron@45.7.0(supports-color@7.2.0))
+        version: 9.5.3(electron@45.8.1(supports-color@7.2.0))
       node-pty:
         specifier: 1.2.0-beta.19
         version: 1.2.0-beta.19
@@ -273,8 +273,8 @@ importers:
         specifier: 18.9.1
         version: 18.9.1
       electron:
-        specifier: 45.7.0
-        version: 45.7.0(supports-color@7.2.0)
+        specifier: 45.8.1
+        version: 45.8.1(supports-color@7.2.0)
       electron-builder:
         specifier: 26.18.0
         version: 26.18.0(electron-builder-squirrel-windows@26.18.0)(supports-color@7.2.0)
@@ -294,14 +294,14 @@ importers:
         specifier: 31.3.0
         version: 31.3.0(@noble/hashes@2.5.0)
       knip:
-        specifier: 6.56.0
-        version: 6.56.0
+        specifier: 6.56.2
+        version: 6.56.2
       lefthook:
         specifier: 2.3.3
         version: 2.3.3
       lucide-static:
-        specifier: 1.92.0
-        version: 1.92.0
+        specifier: 1.94.0
+        version: 1.94.0
       prettier:
         specifier: 3.10.3
         version: 3.10.3
@@ -1782,8 +1782,8 @@ packages:
     resolution: {integrity: sha512-bO3y10YikuUwUuDUQRM4KfwNkKhnpVO7IPdbsrejwN9/AABJzzTQ4GeHwyzNSrVO+tEH3/Np255a3sVZpZDjvg==}
     engines: {node: '>=8.0.0'}
 
-  electron@45.7.0:
-    resolution: {integrity: sha512-NLIUxheb2Q0rw7f046PrNmL/ZcS16PVq3baFNS2qBkfnvB6W2KQc6vYxaUlbmWHHlQI7zagLGajCxzaXRwCxxw==}
+  electron@45.8.1:
+    resolution: {integrity: sha512-3d2izUW6e6NBlGMToQLQ6PUj4/MJx2xNmxpLjIC21cLIa012dkSgjbtmBnrmASXxmxhtDdXKh2TBLUe1YX3nyA==}
     engines: {node: '>= 22.12.0'}
     hasBin: true
 
@@ -2076,8 +2076,8 @@ packages:
     resolution: {integrity: sha512-DpLKbNU4WylpxJykQujfCcwYWiV/Jhm50Goo0wrVILAv5jOr9d+H+UR3PhSCD2rCCEIg0uc+G+muBTwD54JhDQ==}
     engines: {node: '>= 0.4'}
 
-  globster@1.0.2:
-    resolution: {integrity: sha512-v8H9jN8c5LfRsefPOHfLctPjjH1+HpsdF+p0GrhuCC7Nnk/Ha51m1+xto9oB172tWyVyQB/1AzucWwVXW7FTwA==}
+  globster@1.0.1:
+    resolution: {integrity: sha512-vQKXkjX2W/gG5tm4ONpQTQe/7kDnij4Zb7M+QD7px80jVo9xZLwep2jz3UuYvY18WrsJkzKPGafp1nvwshe/0w==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
   gopd@1.2.0:
@@ -2330,8 +2330,8 @@ packages:
     resolution: {integrity: sha512-eTIzlVOSUR+JxdDFepEYcBMtZ9Qqdef+rnzWdRZuMbOywu5tO2w2N7rqjoANZ5k9vywhL6Br1VRjUIgTQx4E8w==}
     engines: {node: '>=6'}
 
-  knip@6.56.0:
-    resolution: {integrity: sha512-G4J4elDW07P/LHRQosNL2UZghTN+0sjYYaY0dg8e6+gbqhoddguY0oLv0gz4Eb3oUhX0cHTs2N51AInFqD0Ehg==}
+  knip@6.56.2:
+    resolution: {integrity: sha512-N20BDG8LLMj8x6KdNuEmzvXvYyJO/iEeCjNwcbt4SZ4Elx3ziWPrwqwtVpoXCssAi5sqdoM+8GD3FRZyPqLjJw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
@@ -2501,8 +2501,8 @@ packages:
     resolution: {integrity: sha512-Jo6dJ04CmSjuznwJSS3pUeWmd/H0ffTlkXXgwZi+eq1UCmqQwCh+eLsYOYCwY991i2Fah4h1BEMCx4qThGbsiA==}
     engines: {node: '>=10'}
 
-  lucide-static@1.92.0:
-    resolution: {integrity: sha512-MEcHLzHewcNABIscsl7c/t9gFpx4SFsCaAE/S0oHBc/oD3+0+Xig6gDMyJNzR+gSoNd5GrPr8IAIrldXKpA49A==}
+  lucide-static@1.94.0:
+    resolution: {integrity: sha512-g/BZwgqPboPZwtf7CUJgHCK//zBBzVB4xbFRSBEgY6vad5fFY+YkgIWvRtsxQHnW8QM1WlAkrL/wD48xk8QmuQ==}
 
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
@@ -3025,9 +3025,9 @@ packages:
     resolution: {integrity: sha512-vavAMRXOgBVNF6nyEEmL3DBK19iRpDcoIwW+swQ+CbGiu7lju6t+JklA1MHweoWtadgt4ISVUsXLyDq34ddcwA==}
     engines: {node: '>=4'}
 
-  strip-json-comments@5.1.0:
-    resolution: {integrity: sha512-ErcwpJBYr8EfX/Br7JauOIGXoRE92w0hVtuS9j92UFgbATxA+WRSIZksSUDzEeItfWB/0QCEprTZT55RSINUHQ==}
-    engines: {node: '>=22'}
+  strip-json-comments@5.0.3:
+    resolution: {integrity: sha512-1tB5mhVo7U+ETBKNf92xT4hrQa3pm0MZ0PQvuDnWgAAGHDsfp4lPSpiS6psrSiet87wyGPh9ft6wmhOMQ0hDiw==}
+    engines: {node: '>=14.16'}
 
   stubborn-fs@2.0.0:
     resolution: {integrity: sha512-Y0AvSwDw8y+nlSNFXMm2g6L51rBGdAQT20J3YSOqxC53Lo3bjWRtr2BKcfYoAf352WYpsZSTURrA0tqhfgudPA==}
@@ -4850,7 +4850,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  electron@45.7.0(supports-color@7.2.0):
+  electron@45.8.1(supports-color@7.2.0):
     dependencies:
       '@electron-internal/extract-zip': 1.0.5
       '@electron/get': 5.1.0(supports-color@7.2.0)
@@ -5244,7 +5244,7 @@ snapshots:
       gopd: 1.2.0
     optional: true
 
-  globster@1.0.2:
+  globster@1.0.1:
     dependencies:
       picomatch: 4.0.7
 
@@ -5481,17 +5481,17 @@ snapshots:
 
   kleur@3.0.3: {}
 
-  knip@6.56.0:
+  knip@6.56.2:
     dependencies:
       formatly: 0.12.3
       get-tsconfig: 4.14.7
-      globster: 1.0.2
+      globster: 1.0.1
       jiti: 2.7.0
       oxc-parser: 0.162.0
       oxc-resolver: 11.25.0
       picomatch: 4.0.7
       smol-toml: 1.9.1
-      strip-json-comments: 5.1.0
+      strip-json-comments: 5.0.3
       unbash: 6.0.6
       yaml: 2.9.1
     transitivePeerDependencies:
@@ -5639,7 +5639,7 @@ snapshots:
     dependencies:
       yallist: 4.0.0
 
-  lucide-static@1.92.0: {}
+  lucide-static@1.94.0: {}
 
   magic-string@1.4.5:
     dependencies:
@@ -5660,9 +5660,9 @@ snapshots:
 
   media-typer@1.1.1: {}
 
-  menubar@9.5.3(electron@45.7.0(supports-color@7.2.0)):
+  menubar@9.5.3(electron@45.8.1(supports-color@7.2.0)):
     dependencies:
-      electron: 45.7.0(supports-color@7.2.0)
+      electron: 45.8.1(supports-color@7.2.0)
       electron-positioner: 4.1.0
 
   merge-descriptors@2.0.0: {}
@@ -6205,7 +6205,7 @@ snapshots:
 
   strip-bom@3.0.0: {}
 
-  strip-json-comments@5.1.0: {}
+  strip-json-comments@5.0.3: {}
 
   stubborn-fs@2.0.0:
     dependencies:
