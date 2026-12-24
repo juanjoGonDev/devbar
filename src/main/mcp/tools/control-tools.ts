@@ -16,7 +16,12 @@ import {
 } from './tool-kit.js';
 import { lineView, runResult } from './views.js';
 import { awaitOrAsk } from './autonomy-tools.js';
-import { CANCELLED, outcomeOf, stoppedAnyway } from './control-outcomes.js';
+import {
+  CANCELLED,
+  outcomeOf,
+  stoppedAnyway,
+  watchActionEnd,
+} from './control-outcomes.js';
 
 /**
  * The `control` and `workflows` scopes: start, stop and restart commands, run
@@ -222,51 +227,58 @@ export const CONTROL_TOOLS: readonly ToolDef[] = [
         processId,
         args.reason,
       );
-      const launching = ctx.runtime.runAction(group.id, action.id, ctx.origin);
-      const result = await awaitOrAsk(ctx, launching, target);
-      if (result.cancelled) throw new ToolError(CANCELLED, 'rejected', target);
-      if (!result.ok)
-        throw new ToolError(
-          result.error ?? 'No se pudo lanzar',
-          'error',
-          target,
+      const run = watchActionEnd(ctx, group.id, action.id);
+      try {
+        const launching = ctx.runtime.runAction(
+          group.id,
+          action.id,
+          ctx.origin,
         );
-      if (!args.wait)
+        const result = await awaitOrAsk(ctx, launching, target);
+        if (result.cancelled)
+          throw new ToolError(CANCELLED, 'rejected', target);
+        if (!result.ok)
+          throw new ToolError(
+            result.error ?? 'No se pudo lanzar',
+            'error',
+            target,
+          );
+        if (!args.wait)
+          return {
+            data: { ok: true, status: 'running' },
+            target,
+            summary: 'lanzada',
+          };
+        const deadline = ctx.now() + args.wait * 1000;
+        while (!settled(run.now().state.status) && ctx.now() < deadline)
+          await ctx.sleep(POLL_MS);
+        const { state, logs: lines } = run.now();
+        const logs = lines
+          .slice(-(args.tail ?? DEFAULT_TAIL))
+          .map((entry) => lineView(ctx, entry));
+        if (!settled(state.status))
+          return {
+            data: { ok: true, status: 'running', finished: false, logs },
+            target,
+            summary: `sigue en marcha tras ${args.wait} s`,
+            result: 'warning',
+          };
+        const exitCode = state.lastExitCode;
         return {
-          data: { ok: true, status: 'running' },
+          data: {
+            ok: exitCode === 0,
+            finished: true,
+            status: state.status,
+            exitCode,
+            logs,
+          },
           target,
-          summary: 'lanzada',
+          summary: `código de salida ${String(exitCode)}`,
+          result: exitCode === 0 ? 'ok' : 'error',
         };
-      const deadline = ctx.now() + args.wait * 1000;
-      let state = ctx.runtime.processState(processId);
-      while (!settled(state.status) && ctx.now() < deadline) {
-        await ctx.sleep(POLL_MS);
-        state = ctx.runtime.processState(processId);
+      } finally {
+        run.stop();
       }
-      const logs = ctx.runtime
-        .logs(processId)
-        .slice(-(args.tail ?? DEFAULT_TAIL))
-        .map((entry) => lineView(ctx, entry));
-      if (!settled(state.status))
-        return {
-          data: { ok: true, status: 'running', finished: false, logs },
-          target,
-          summary: `sigue en marcha tras ${args.wait} s`,
-          result: 'warning',
-        };
-      const exitCode = state.lastExitCode;
-      return {
-        data: {
-          ok: exitCode === 0,
-          finished: true,
-          status: state.status,
-          exitCode,
-          logs,
-        },
-        target,
-        summary: `código de salida ${String(exitCode)}`,
-        result: exitCode === 0 ? 'ok' : 'error',
-      };
     },
   }),
   defineTool({
