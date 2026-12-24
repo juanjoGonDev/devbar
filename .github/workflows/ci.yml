@@ -202,6 +202,7 @@ jobs:
           tests/prescript-confirm-window.test.ts
           tests/main-confirm-queue.test.ts
           tests/main-startup.test.ts
+          tests/main-ask-endpoint.test.ts
           tests/postpone-choices.test.ts
           tests/gh-issue.test.ts
 
