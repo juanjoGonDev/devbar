@@ -9,6 +9,7 @@ import type {
   Action,
   Command,
   CommandLifecycle,
+  ConfirmConfig,
   Group,
   LogEntry,
   Pipeline,
@@ -49,6 +50,15 @@ function lifecycleView(ctx: Redacting, lifecycle: CommandLifecycle): View {
   };
 }
 
+function confirmView(ctx: Redacting, item: ConfirmConfig): View {
+  return {
+    confirm: item.confirm,
+    confirmSecs: item.confirmSecs,
+    confirmOnTimeout: item.confirmOnTimeout,
+    confirmReason: ctx.redact.text(item.confirmReason ?? ''),
+  };
+}
+
 export function commandView(ctx: Redacting, command: Command): View {
   return {
     id: command.id,
@@ -60,7 +70,7 @@ export function commandView(ctx: Redacting, command: Command): View {
     cwd: command.cwd,
     env: envView(ctx, command.env),
     autoStart: command.autoStart,
-    confirm: command.confirm,
+    ...confirmView(ctx, command),
     schedule: command.schedule,
     link: command.link ?? { mode: 'auto' },
     terminal: command.terminal ?? 'default',
@@ -78,7 +88,7 @@ export function actionView(ctx: Redacting, action: Action): View {
     args: action.args.map((arg) => ctx.redact.text(arg)),
     env: envView(ctx, action.env),
     inheritGroupEnv: action.inheritGroupEnv,
-    confirm: action.confirm,
+    ...confirmView(ctx, action),
     schedule: action.schedule,
     terminal: action.terminal ?? 'default',
   };
@@ -93,6 +103,7 @@ export function preScriptView(ctx: Redacting, script: PreScript): View {
     env: envView(ctx, script.env),
     inheritGroupEnv: script.inheritGroupEnv,
     timeoutMs: script.timeoutMs,
+    ...confirmView(ctx, script),
     terminal: script.terminal ?? 'default',
   };
 }
